@@ -148,6 +148,12 @@ fn compression_on_ordinary_profiles() {
                 elapsed.as_secs_f64() * 1000.0
             );
         }
+        let (body, chars) = measure_extensible(&share).unwrap();
+        println!(
+            "{:>20}  {chars:>5} chars  body {body} bytes against {}",
+            "format 3",
+            pack_body(&share).unwrap().1.len()
+        );
     }
 }
 
@@ -256,8 +262,9 @@ fn packed_header_rejects_malformed_fields_and_lengths() {
 #[test]
 fn packed_header_rejects_unsupported_format_revision_or_compression() {
     for header in [
-        [8, 3, 16, 1, 24, 1], // Unknown format.
+        [8, 4, 16, 1, 24, 1], // Unknown format.
         [8, 2, 16, 4, 24, 1], // Unknown revision of the positional body.
+        [8, 3, 16, 2, 24, 1], // Unknown revision of the extensible body.
         [8, 2, 16, 1, 24, 4], // Unknown compression.
     ] {
         // Unsupported values are rejected before CRC and before consulting the body.
@@ -558,6 +565,102 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
     );
 }
 
+// Fixed vectors of a complete share code in format 3. Clients that know the format write it
+// only for a scheme with a field the earlier revisions do not carry.
+const EXTENSIBLE_VERSION: BodyVersion = BodyVersion {
+    format: 3,
+    revision: 1,
+};
+const EXTENSIBLE_RAW_SHARE: &str = "POE2F2.CAgDEAEYASABAt-uwk8G5omT5a6dJOW8gOiNkuWIsOe7iOWxgO-8jOiHquWKqOi3n-maj-eJqeS7twsMAghTdGFuZGFyZAAGFIYCCwEF";
+const EXTENSIBLE_BROTLI_SHARE: &str = "POE2F2.CAgDEAEYAiABAt-uwgAEEE8G5omT5a6dJOW8gOiNkuWIsOe7iOWxgO-8jOiHquWKqOi3n-maj-eJqeS7twsMAghTdGFuZGFyZAAGFIYCCwEFAw";
+const EXTENSIBLE_DEFLATE_SHARE: &str = "POE2F2.CAgDEAEYAyABAt-uwgFBAL7_TwbmiZPlrp0k5byA6I2S5Yiw57uI5bGA77yM6Ieq5Yqo6Lef6ZqP54mp5Lu3CwwCCFN0YW5kYXJkAAYUhgILAQU";
+
+#[test]
+fn extensible_format_vectors_keep_wire_and_decoded_shares() {
+    let share = described(&plain(), "开荒到终局，自动跟随物价");
+    // The same scheme as on revision 2.
+    let expected = decode(DESCRIBED_BROTLI_SHARE).unwrap().share;
+    for code in [
+        EXTENSIBLE_RAW_SHARE,
+        EXTENSIBLE_BROTLI_SHARE,
+        EXTENSIBLE_DEFLATE_SHARE,
+    ] {
+        let decoded = decode(code).unwrap();
+        assert_eq!((decoded.share, decoded.ignored), (expected.clone(), 0));
+        let wire = decode_base64(code.split_once('.').unwrap().1, MAX_PAYLOAD).unwrap();
+        assert_eq!(frame::Frame::read(&wire).unwrap().version, EXTENSIBLE_VERSION);
+    }
+    for (candidate, fixture) in [
+        (Encoder::Raw, EXTENSIBLE_RAW_SHARE),
+        (Encoder::brotli(11, 16), EXTENSIBLE_BROTLI_SHARE),
+        (Encoder::Deflate(6), EXTENSIBLE_DEFLATE_SHARE),
+    ] {
+        let bytes = (positional::EXTENSIBLE_CODEC.pack)(&share).unwrap();
+        assert_eq!(
+            frame::encode(
+                &bytes,
+                EXTENSIBLE_VERSION,
+                crc32fast::hash(&bytes),
+                candidate,
+                1
+            )
+            .unwrap(),
+            fixture
+        );
+    }
+}
+
+#[test]
+fn extensible_codes_count_what_a_later_client_wrote_and_the_reader_left_out() {
+    let source = with_server();
+    let expected = decode(&encode(&source).unwrap()).unwrap().share;
+    let body = (positional::EXTENSIBLE_CODEC.pack)(&source).unwrap();
+    // A section after the lists: the mask names it and its bytes follow the lists.
+    assert_eq!(body[0], 0x4d);
+    let mut later = vec![0xcd, 0x01];
+    later.extend_from_slice(&body[1..]);
+    later.extend_from_slice(&[0xde, 0xad]);
+    let header = [8, 3, 16, 1, 24, 1, 32, 1];
+    let decoded = decode(&raw_frame(&header, &body)).unwrap();
+    assert_eq!((decoded.share, decoded.ignored), (expected.clone(), 0));
+    let decoded = decode(&raw_frame(&header, &later)).unwrap();
+    assert_eq!((decoded.share, decoded.ignored), (expected, 1));
+    // The earlier revisions cannot read the body, and the body cannot take their place.
+    assert!((positional::EDITED_CODEC.unpack)(&body).is_err());
+    assert!((positional::EXTENSIBLE_CODEC.unpack)(&(positional::EDITED_CODEC.pack)(&source).unwrap()).is_err());
+}
+
+#[test]
+fn export_keeps_the_oldest_revision_until_a_field_needs_format_3() {
+    let bytes = vec![1];
+    let oldest = Ok((DESCRIBED_VERSION, Packed::Bytes(bytes.clone())));
+    assert_eq!(
+        oldest_or_extensible(oldest, || panic!("revision 2 carries the scheme")).unwrap(),
+        (DESCRIBED_VERSION, bytes)
+    );
+    let later = Ok((
+        DESCRIBED_VERSION,
+        Packed::Unsupported("laterField".into()),
+    ));
+    assert_eq!(
+        oldest_or_extensible(later, || Ok((EXTENSIBLE_VERSION, vec![3]))).unwrap(),
+        (EXTENSIBLE_VERSION, vec![3])
+    );
+    let error = Err(SHARE_TOO_LARGE.into());
+    assert_eq!(
+        oldest_or_extensible(error, || panic!("an error stops the export")).unwrap_err(),
+        SHARE_TOO_LARGE
+    );
+    // A field outside every format still names itself.
+    let mut share = plain();
+    share.profile["rules"] = json!([{"id":"r", "name":"R", "enabled":true, "hidden":false,
+        "target":{"itemIds":[]}, "effects":{"laterField":true}}]);
+    assert_eq!(
+        encode(&share).unwrap_err(),
+        "当前分享码格式不支持方案字段「laterField」"
+    );
+}
+
 #[cfg(test)]
 const BENCHMARK_CANDIDATES: &[(&str, Encoder)] = &[
     ("raw", Encoder::Raw),
@@ -589,6 +692,18 @@ const BENCHMARK_CANDIDATES: &[(&str, Encoder)] = &[
 #[cfg(test)]
 pub(crate) fn measure_body_sections(share: &Share) -> Result<(usize, usize)> {
     positional::section_sizes(&pack_body(share)?.1)
+}
+
+/// Body and full-code length of the scheme in format 3, with the production encoders.
+#[cfg(test)]
+pub(crate) fn measure_extensible(share: &Share) -> Result<(usize, usize)> {
+    let bytes = (positional::EXTENSIBLE_CODEC.pack)(share)?;
+    let code = encode_shortest(
+        &bytes,
+        positional::EXTENSIBLE_CODEC.version,
+        positional::catalog_version()?,
+    )?;
+    Ok((bytes.len(), code.len()))
 }
 
 /// Full share-code length and per-candidate encoding time for the same packed body.

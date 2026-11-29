@@ -31,6 +31,7 @@ impl ShareDecoder for Codec {
         Ok(DecodedShare {
             share,
             needs_rule_ids: false,
+            ignored: 0,
         })
     }
 }

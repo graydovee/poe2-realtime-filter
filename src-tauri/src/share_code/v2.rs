@@ -10,7 +10,7 @@ use super::{
     ShareDecoder, ShareEncoder, INFLATED_TOO_LARGE, MAX_JSON, MAX_PAYLOAD, SHARE_TOO_LARGE,
 };
 use crate::engine::Result;
-use serde_json::Value;
+use self::positional::Packed;
 
 const PREFIX: &str = "POE2F2";
 const UNSUPPORTED_HEADER: &str = "不支持的分享码格式、正文版本或压缩算法，请升级客户端";
@@ -22,10 +22,17 @@ struct BodyVersion {
     revision: u32,
 }
 
+/// A body read from a code. `ignored` counts the records whose unknown fields the reader
+/// left out.
+struct Unpacked {
+    share: Share,
+    ignored: usize,
+}
+
 struct BodyCodec {
     version: BodyVersion,
     pack: fn(&Share) -> Result<Vec<u8>>,
-    unpack: fn(&[u8]) -> Result<Share>,
+    unpack: fn(&[u8]) -> Result<Unpacked>,
 }
 
 // Read every released layout.
@@ -33,24 +40,8 @@ const BODY_CODECS: &[&BodyCodec] = &[
     &positional::CODEC,
     &positional::DESCRIBED_CODEC,
     &positional::EDITED_CODEC,
+    &positional::EXTENSIBLE_CODEC,
 ];
-
-/// The writer uses the oldest revision that carries the scheme. Only a scheme with edits of
-/// base filter rules, or with their switch written off, needs revision 3; every other scheme
-/// stays on revision 2.
-fn export_body(share: &Share) -> &'static BodyCodec {
-    let edits = share
-        .profile
-        .get("overlays")
-        .and_then(Value::as_array)
-        .is_some_and(|edits| !edits.is_empty());
-    let switched_off = share.profile.get("editsEnabled") == Some(&Value::Bool(false));
-    if edits || switched_off {
-        &positional::EDITED_CODEC
-    } else {
-        &positional::DESCRIBED_CODEC
-    }
-}
 
 pub(super) struct Codec;
 
@@ -65,11 +56,12 @@ impl ShareDecoder for Codec {
         let frame = frame::Frame::read(&bytes)?;
         let body = body_codec(frame.version)?;
         positional::check_catalog_version(frame.catalog)?;
-        let share = (body.unpack)(&frame.inflate()?)?;
-        check_json_size(&share, INFLATED_TOO_LARGE)?;
+        let unpacked = (body.unpack)(&frame.inflate()?)?;
+        check_json_size(&unpacked.share, INFLATED_TOO_LARGE)?;
         Ok(DecodedShare {
-            share,
+            share: unpacked.share,
             needs_rule_ids: true,
+            ignored: unpacked.ignored,
         })
     }
 }
@@ -94,12 +86,28 @@ fn pack_body(share: &Share) -> Result<(BodyVersion, Vec<u8>)> {
     if let Some(server) = share.profile.get("server") {
         validate_server(server)?;
     }
-    let body = export_body(share);
-    let bytes = (body.pack)(share)?;
+    let (version, bytes) = oldest_or_extensible(positional::pack_oldest(share), || {
+        Ok((
+            positional::EXTENSIBLE_CODEC.version,
+            (positional::EXTENSIBLE_CODEC.pack)(share)?,
+        ))
+    })?;
     if bytes.len() > MAX_JSON {
         return Err(SHARE_TOO_LARGE.into());
     }
-    Ok((body.version, bytes))
+    Ok((version, bytes))
+}
+
+/// The oldest revision carries the scheme unless it uses a field that only format 3
+/// writes. Clients before format 3 read every scheme that stays on an older revision.
+fn oldest_or_extensible(
+    oldest: Result<(BodyVersion, Packed)>,
+    extensible: impl FnOnce() -> Result<(BodyVersion, Vec<u8>)>,
+) -> Result<(BodyVersion, Vec<u8>)> {
+    match oldest? {
+        (version, Packed::Bytes(bytes)) => Ok((version, bytes)),
+        (_, Packed::Unsupported(_)) => extensible(),
+    }
 }
 
 fn encode_shortest(bytes: &[u8], version: BodyVersion, catalog: u32) -> Result<String> {

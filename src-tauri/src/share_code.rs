@@ -48,6 +48,9 @@ pub struct Share {
 pub struct DecodedShare {
     pub share: Share,
     needs_rule_ids: bool,
+    /// Records of the code that carry fields this client does not know. Their known fields
+    /// were read; the rest was left out.
+    pub ignored: usize,
 }
 
 impl DecodedShare {

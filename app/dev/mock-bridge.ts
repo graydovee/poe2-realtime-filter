@@ -568,7 +568,7 @@ const handlers: Record<string, Handler> = {
       installed: null,
       status: "",
     });
-    return { missing: [] };
+    return { missing: [], ignored: 0 };
   },
   scan_base_filters: async () => {
     await delay(700);

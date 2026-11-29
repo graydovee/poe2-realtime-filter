@@ -134,14 +134,15 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
   /** 确认后的分享码导入。直接导入和从确认框导入共用。 */
   const importConfirmed = async (server: GameServer, league?: string) => {
     const { shareCode, importName } = get();
-    const { missing } = await local<{ missing: string[] }>("scheme_import", {
+    const { missing, ignored } = await local<{ missing: string[]; ignored: number }>("scheme_import", {
       code: shareCode,
       name: importName.trim() || null,
       server,
       league: league || null,
     });
     set({ shareCode: "", importName: "", importTarget: null, importOpen: false, intervalDraft: undefined });
-    toast.success(missing.length ? `已导入方案，请在编辑器里补齐自定义音效：${missing.join("、")}` : "方案已导入到方案库");
+    const note = missing.length ? `已导入方案，请在编辑器里补齐自定义音效：${missing.join("、")}` : "方案已导入到方案库";
+    toast.success(ignored > 0 ? `${note}；分享码里有 ${ignored} 处当前版本不认识的内容，已忽略` : note);
   };
 
   return {

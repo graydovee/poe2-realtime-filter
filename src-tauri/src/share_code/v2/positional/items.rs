@@ -551,10 +551,15 @@ fn check_count(count: usize, cap: usize) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{pack_with, unpack_with, Layout};
+    use super::super::{metadata::carried, pack_with, unpack_with, Layout};
     use super::*;
     use crate::share_code::Share;
     use serde_json::{json, Value};
+
+    /// The revision 1 body of a scheme, as a caller outside the positional module gets it.
+    fn pack_body(share: &Share, catalog: &Catalog) -> Vec<u8> {
+        carried(pack_with(share, catalog, Layout::Plain).unwrap()).unwrap()
+    }
 
     fn groups(slots: &[Vec<Option<String>>]) -> Catalog {
         let mut groups = slots
@@ -662,7 +667,7 @@ mod tests {
             description: String::new(),
             profile: json!({"rules":[],"skippedItemIds":["test-0","test-1","test-2"]}),
         };
-        assert_eq!(pack_with(&share, &catalog, Layout::Plain).unwrap(), BYTES);
+        assert_eq!(pack_body(&share, &catalog), BYTES);
         assert_eq!(unpack_with(BYTES, &catalog, Layout::Plain).unwrap(), share);
     }
 
@@ -771,7 +776,7 @@ mod tests {
                 "skippedItemIds":[]}),
         };
         share.profile["rules"][0]["baselineEffectItemId"] = json!("test-0");
-        let data = pack_with(&share, &catalog, Layout::Plain).unwrap();
+        let data = pack_body(&share, &catalog);
         let mut lists = Reader(&data);
         lists.segment().unwrap();
         assert_eq!(lists.uint().unwrap(), 0);
@@ -878,7 +883,7 @@ mod tests {
             description: String::new(),
             profile: json!({"rules":[],"skippedItemIds":[]}),
         };
-        let mut body = pack_with(&share, &catalog, Layout::Plain).unwrap();
+        let mut body = pack_body(&share, &catalog);
         body.push(0);
         assert!(unpack_with(&body, &catalog, Layout::Plain).is_err());
         share.profile["skippedItemIds"] = json!(["test-99"]);

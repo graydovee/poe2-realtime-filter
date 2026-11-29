@@ -15,7 +15,7 @@ package poe2filter.share;
 // 提示升级。新增正文版本时，解码器读取全部已发布版本。
 message ShareHeader {
   Format format = 1;
-  // 正文格式的版本。新增布局时分配新版本号。
+  // 正文格式的版本。布局不兼容变更时分配新版本号；格式 3 靠追加字段扩展，不需要新版本号。
   uint32 revision = 2;
   Compression compression = 3;
   // 分享码写入时的物品目录版本，非零。省略表示第 1 版。
@@ -25,6 +25,8 @@ message ShareHeader {
 enum Format {
   FORMAT_UNSPECIFIED = 0;
   FORMAT_POSITIONAL_CATALOG_LISTS = 2;
+  // 记录带长度前缀和 uvarint 位图。新字段追加在字段表末尾，读端跳过不认识的位。
+  FORMAT_POSITIONAL_EXTENSIBLE = 3;
 }
 
 enum Compression {

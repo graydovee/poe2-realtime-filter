@@ -1,19 +1,20 @@
-//! Format 2, revisions 1, 2 and 3. A length-prefixed metadata record, then the skip list and one
-//! item list per rule. Revision 2 writes the scheme description after the name. Revision 3 writes
-//! the edits of base filter rules after the rules. Keep these layouts readable when later versions
-//! are added.
+//! The positional bodies of the POE2F2 frame: metadata records, then the item lists. Format 2
+//! comes in revisions 1, 2 and 3, whose records are frozen. Format 3 writes records that
+//! carry their length, so that later fields can be added without a new format or revision.
+//! Keep the released layouts readable.
 
 mod items;
 mod metadata;
 mod wire;
 
-use super::{BodyCodec, BodyVersion};
+use super::{BodyCodec, BodyVersion, Unpacked};
 use crate::{
     engine::Result,
     share_code::{Share, MAX_JSON},
 };
 use items::{catalog, read_list, write_list, Catalog};
 use metadata::Layout;
+pub(super) use metadata::Packed;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use wire::{invalid, put_uint, Reader};
@@ -52,32 +53,92 @@ pub(super) const EDITED_CODEC: BodyCodec = BodyCodec {
     pack: pack_edited,
     unpack: unpack_edited,
 };
+pub(super) const EXTENSIBLE_CODEC: BodyCodec = BodyCodec {
+    version: BodyVersion {
+        format: 3,
+        revision: 1,
+    },
+    pack: pack_extensible,
+    unpack: unpack_extensible,
+};
 const MAX_RULES: usize = 100;
 const MAX_SELECTED: usize = 2000;
 const MAX_SKIPPED: usize = 5000;
 
 fn pack(share: &Share) -> Result<Vec<u8>> {
-    pack_with(share, catalog()?, Layout::Plain)
+    metadata::carried(pack_with(share, catalog()?, Layout::Plain)?)
 }
 
-fn unpack(bytes: &[u8]) -> Result<Share> {
-    unpack_with(bytes, catalog()?, Layout::Plain)
+fn unpack(bytes: &[u8]) -> Result<Unpacked> {
+    Ok(Unpacked {
+        share: unpack_with(bytes, catalog()?, Layout::Plain)?,
+        ignored: 0,
+    })
 }
 
 fn pack_described(share: &Share) -> Result<Vec<u8>> {
-    pack_with(share, catalog()?, Layout::Described)
+    metadata::carried(pack_with(share, catalog()?, Layout::Described)?)
 }
 
-fn unpack_described(bytes: &[u8]) -> Result<Share> {
-    unpack_with(bytes, catalog()?, Layout::Described)
+fn unpack_described(bytes: &[u8]) -> Result<Unpacked> {
+    Ok(Unpacked {
+        share: unpack_with(bytes, catalog()?, Layout::Described)?,
+        ignored: 0,
+    })
 }
 
 fn pack_edited(share: &Share) -> Result<Vec<u8>> {
-    pack_with(share, catalog()?, Layout::Edits)
+    metadata::carried(pack_with(share, catalog()?, Layout::Edits)?)
 }
 
-fn unpack_edited(bytes: &[u8]) -> Result<Share> {
-    unpack_with(bytes, catalog()?, Layout::Edits)
+fn unpack_edited(bytes: &[u8]) -> Result<Unpacked> {
+    Ok(Unpacked {
+        share: unpack_with(bytes, catalog()?, Layout::Edits)?,
+        ignored: 0,
+    })
+}
+
+fn pack_extensible(share: &Share) -> Result<Vec<u8>> {
+    metadata::carried(pack_extensible_with(share, catalog()?)?)
+}
+
+fn unpack_extensible(bytes: &[u8]) -> Result<Unpacked> {
+    let (share, ignored) = unpack_extensible_with(bytes, catalog()?)?;
+    Ok(Unpacked { share, ignored })
+}
+
+/// The oldest revision that carries the scheme, with its body. `Unsupported` names a
+/// field that only format 3 writes.
+pub(super) fn pack_oldest(share: &Share) -> Result<(BodyVersion, Packed)> {
+    let layout = oldest_layout(share);
+    let catalog = catalog()?;
+    Ok((
+        BodyVersion {
+            format: 2,
+            revision: match layout {
+                Layout::Plain => 1,
+                Layout::Described => 2,
+                Layout::Edits => 3,
+            },
+        },
+        pack_with(share, catalog, layout)?,
+    ))
+}
+
+/// Only a scheme with edits of base filter rules, or with their switch written off, needs
+/// revision 3; every other scheme stays on revision 2.
+fn oldest_layout(share: &Share) -> Layout {
+    let edits = share
+        .profile
+        .get("overlays")
+        .and_then(Value::as_array)
+        .is_some_and(|edits| !edits.is_empty());
+    let switched_off = share.profile.get("editsEnabled") == Some(&Value::Bool(false));
+    if edits || switched_off {
+        Layout::Edits
+    } else {
+        Layout::Described
+    }
 }
 
 /// A stored profile can carry null for empty font and sound settings.
@@ -91,7 +152,9 @@ fn drop_empty_effects(fields: &mut Map<String, Value>) {
     }
 }
 
-fn pack_with(share: &Share, catalog: &Catalog, layout: Layout) -> Result<Vec<u8>> {
+/// The scheme as the metadata carries it, without rule and edit IDs and without item
+/// lists, together with the bytes of those lists.
+fn prepare(share: &Share, catalog: &Catalog, edits: bool) -> Result<(Share, Vec<u8>)> {
     let mut metadata = share.clone();
     for rule in rules_mut(&mut metadata.profile)? {
         let fields = rule.as_object_mut().ok_or_else(invalid)?;
@@ -104,7 +167,7 @@ fn pack_with(share: &Share, catalog: &Catalog, layout: Layout) -> Result<Vec<u8>
             drop_empty_effects(fields);
         }
     }
-    if layout == Layout::Edits {
+    if edits {
         // Edits get their IDs on import, like rules.
         if let Some(edits) = metadata.profile.get_mut("overlays").and_then(Value::as_array_mut) {
             for edit in edits {
@@ -132,7 +195,15 @@ fn pack_with(share: &Share, catalog: &Catalog, layout: Layout) -> Result<Vec<u8>
         write_list(&mut lists, slots, &mut prior, index, catalog)?;
         Ok(())
     })?;
-    let metadata = metadata::pack(metadata, MAX_RULES, layout)?;
+    Ok((metadata, lists))
+}
+
+fn pack_with(share: &Share, catalog: &Catalog, layout: Layout) -> Result<Packed> {
+    let (metadata, lists) = prepare(share, catalog, layout == Layout::Edits)?;
+    let metadata = match metadata::pack_frozen(metadata, MAX_RULES, layout)? {
+        Packed::Bytes(bytes) => bytes,
+        packed => return Ok(packed),
+    };
     if metadata.len() + lists.len() > MAX_JSON {
         return Err(invalid());
     }
@@ -143,7 +214,7 @@ fn pack_with(share: &Share, catalog: &Catalog, layout: Layout) -> Result<Vec<u8>
     if out.len() > MAX_JSON {
         return Err(invalid());
     }
-    Ok(out)
+    Ok(Packed::Bytes(out))
 }
 
 fn unpack_with(bytes: &[u8], catalog: &Catalog, layout: Layout) -> Result<Share> {
@@ -152,7 +223,40 @@ fn unpack_with(bytes: &[u8], catalog: &Catalog, layout: Layout) -> Result<Share>
     }
     let mut reader = Reader(bytes);
     let mut share = metadata::unpack(reader.segment()?, MAX_RULES, layout)?;
-    for rule in rules_mut(&mut share.profile)? {
+    check_unbound_effects(&share)?;
+    read_lists(&mut share, reader.0, catalog)?;
+    Ok(share)
+}
+
+fn pack_extensible_with(share: &Share, catalog: &Catalog) -> Result<Packed> {
+    let (metadata, lists) = prepare(share, catalog, true)?;
+    let body = metadata::pack_extensible(metadata, MAX_RULES, &lists)?;
+    if matches!(&body, Packed::Bytes(bytes) if bytes.len() > MAX_JSON) {
+        return Err(invalid());
+    }
+    Ok(body)
+}
+
+/// Returns the scheme and the number of records with fields this client does not know.
+fn unpack_extensible_with(bytes: &[u8], catalog: &Catalog) -> Result<(Share, usize)> {
+    if bytes.len() > MAX_JSON {
+        return Err(invalid());
+    }
+    let mut ignored = 0;
+    let (mut share, lists) = metadata::unpack_extensible(bytes, MAX_RULES, &mut ignored)?;
+    check_unbound_effects(&share)?;
+    read_lists(&mut share, lists, catalog)?;
+    Ok((share, ignored))
+}
+
+/// A rule either follows the effects of a baseline item or carries its own.
+fn check_unbound_effects(share: &Share) -> Result<()> {
+    let rules = share
+        .profile
+        .get("rules")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
+    for rule in rules {
         let fields = rule.as_object().ok_or_else(invalid)?;
         if fields.contains_key("baselineEffectItemId")
             && (fields.contains_key("effects") || fields.contains_key("effectPresetId"))
@@ -160,6 +264,12 @@ fn unpack_with(bytes: &[u8], catalog: &Catalog, layout: Layout) -> Result<Share>
             return Err(invalid());
         }
     }
+    Ok(())
+}
+
+/// Expands the item lists after the metadata into the skip list and each rule's items.
+fn read_lists(share: &mut Share, lists: &[u8], catalog: &Catalog) -> Result<()> {
+    let mut reader = Reader(lists);
     let mut prior = Vec::new();
     let mut remaining = MAX_JSON;
     visit_lists(&mut share.profile, |object, key, cap, _| {
@@ -179,8 +289,7 @@ fn unpack_with(bytes: &[u8], catalog: &Catalog, layout: Layout) -> Result<Share>
         prior.push(ids);
         Ok(())
     })?;
-    reader.finish()?;
-    Ok(share)
+    reader.finish()
 }
 
 fn rules_mut(profile: &mut Value) -> Result<&mut Vec<Value>> {

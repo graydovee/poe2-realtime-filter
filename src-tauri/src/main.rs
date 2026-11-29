@@ -707,13 +707,14 @@ async fn scheme_import(
         fields.insert("server".into(), json!(server));
         let _guard = state.changes.lock().map_err(|e| e.to_string())?;
         let mut library = state.store.load()?;
+        let ignored = decoded.ignored;
         let id = state.store.import_decoded(&mut library, decoded, name)?;
         if library.server != server {
             library.server = server;
             state.store.persist(&library)?;
         }
         let missing = state.store.missing(Store::get(&library, &id)?);
-        Ok(json!({ "id": id, "missing": missing }))
+        Ok(json!({ "id": id, "missing": missing, "ignored": ignored }))
     })
     .await
 }
