@@ -11,6 +11,7 @@ import {
   supportsDropField,
 } from "../../lib/drop-conditions";
 import type { DropConditions, DropField, DropNumber, DropOperator, FilterRule, ItemRarity } from "../../lib/types";
+import { CopyPasteButtons } from "./editor/copy-paste-buttons";
 import { Button } from "./ui/button";
 import { Disclosure } from "./ui/collapsible";
 import { Input } from "./ui/input";
@@ -105,7 +106,10 @@ export function DropConditionsEditor({
     <div className="space-y-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold text-ink">掉落条件</h4>
-        <span className="text-xs text-ink-faint">可选。按堆叠数量、物品等级等进一步筛选。</span>
+        <div className="flex items-center gap-2">
+          <CopyPasteButtons ruleId={rule.id} module="drop" title="掉落条件" />
+          <span className="text-xs text-ink-faint">可选。按堆叠数量、物品等级等进一步筛选。</span>
+        </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {numberControl("stackSize")}

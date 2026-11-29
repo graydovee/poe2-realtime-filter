@@ -164,6 +164,13 @@ function conditionUse(rule: FilterRule) {
   };
 }
 
+/** 规则参与生成：启用了，并且物品条件或价格条件有一个在起作用。两个条件都没启用的规则按停用处理。 */
+function inEffect(rule: FilterRule) {
+  if (!rule.enabled) return false;
+  const { useItems, usePrice } = conditionUse(rule);
+  return useItems || usePrice;
+}
+
 function matches(rule: FilterRule, item: ItemDefinition, exaltedValue: number | undefined, snapshot: MarketSnapshot): boolean {
   const { useItems, usePrice } = conditionUse(rule);
   if (!useItems && !usePrice) return false;
@@ -293,7 +300,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     : { ...FALLBACK_SNAPSHOT, league };
   const skipped = new Set(standalone ? [] : profile.skippedItemIds ?? []);
   const rawRules = profile.rules ?? [];
-  const rules = rawRules.filter((rule) => rule.enabled);
+  const rules = rawRules.filter(inEffect);
 
   const overrides: string[] = [];
   const hidden: Array<{ item: ItemDefinition; exaltedValue?: number }> = [];
@@ -375,7 +382,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   }
 
   const defaultDisplay = standalone ? "使用游戏默认显示" : "沿用基础过滤器规则";
-  if (!rawRules.some((rule) => rule.enabled)) warnings.push("当前未启用规则，所有物品" + defaultDisplay + "。");
+  if (!rawRules.some(inEffect)) warnings.push("当前未启用规则，所有物品" + defaultDisplay + "。");
   const unused = rules.filter((rule) => !applied.has(rule.id) && !coveredRules.some((entry) => entry.ruleId === rule.id)).map((rule) => rule.name);
   if (unused.length) warnings.push(unused.join("、") + " 没有命中任何物品（价格区间或物品选择可能为空）。");
   if (!snapshot.rates || snapshot.source === FALLBACK_SNAPSHOT.source) {

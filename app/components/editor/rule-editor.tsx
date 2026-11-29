@@ -14,6 +14,7 @@ import { Button, IconButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { CopyPasteButtons } from "./copy-paste-buttons";
 import { EffectSection } from "./effect-section";
 
 /** 物品条件里最多直接展示多少个已选物品，其余折叠成数量。 */
@@ -99,9 +100,6 @@ export function RuleEditor({
   const hasPrice = Boolean(rule.target.range);
   const itemConditionOn = rule.target.itemEnabled !== false && hasItems;
   const priceConditionOn = rule.target.priceEnabled !== false && hasPrice;
-  // 物品条件和价格条件至少要保留一个启用。
-  const itemConditionLocked = itemConditionOn && !priceConditionOn;
-  const priceConditionLocked = priceConditionOn && !itemConditionOn;
   // 换算成崇高石比较，两个端点单位不同（比如 1 C 对 1 枚剥离石）时也能看出区间是否反了。
   const inExalted = (point: PricePoint | undefined) => (point ? toExalted(point, market.rates, market.prices) : undefined);
   const lower = inExalted(rule.target.range?.min);
@@ -140,6 +138,12 @@ export function RuleEditor({
         </p>
       )}
 
+      {rule.enabled && !itemConditionOn && !priceConditionOn && (hasItems || hasPrice) && (
+        <p className="border-b border-line px-1 py-2 text-xs leading-relaxed text-ink-muted">
+          物品条件和价格条件都没有启用，这条规则不生效。
+        </p>
+      )}
+
       <section aria-labelledby={conditionId + "-title"} className="space-y-3 p-1 pt-4">
         <h3 id={conditionId + "-title"} className="text-xs font-semibold tracking-wide text-ink-muted">
           匹配条件
@@ -148,13 +152,16 @@ export function RuleEditor({
           <div className="min-w-0 rounded-md border border-line bg-surface-2/70 p-3">
             <div className="flex items-center justify-between gap-3">
               <h4 className="text-sm font-semibold text-ink">物品条件</h4>
-              <Switch
-                checked={itemConditionOn}
-                disabled={!hasItems || itemConditionLocked}
-                onCheckedChange={(next) => editTarget({ itemEnabled: next })}
-                label="启用"
-                describedBy={conditionId + "-items"}
-              />
+              <div className="flex shrink-0 items-center gap-2">
+                <CopyPasteButtons ruleId={rule.id} module="item" title="物品条件" />
+                <Switch
+                  checked={itemConditionOn}
+                  disabled={!hasItems}
+                  onCheckedChange={(next) => editTarget({ itemEnabled: next })}
+                  label="启用"
+                  describedBy={conditionId + "-items"}
+                />
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
@@ -176,24 +183,25 @@ export function RuleEditor({
             <p id={conditionId + "-items"} className="mt-2 text-xs leading-relaxed text-ink-muted">
               {!hasItems
                 ? "先选择物品，再启用此条件。"
-                : itemConditionLocked
-                  ? "当前唯一启用的条件。启用价格条件后可关闭。"
-                  : itemConditionOn
-                    ? "只匹配所选物品与价格区间的交集。"
-                    : "已关闭。所选物品已保留。"}
+                : itemConditionOn
+                  ? "只匹配所选物品与价格区间的交集。"
+                  : "已关闭。所选物品已保留。"}
             </p>
           </div>
 
           <div className="min-w-0 rounded-md border border-line bg-surface-2/70 p-3">
             <div className="flex items-center justify-between gap-3">
               <h4 className="text-sm font-semibold text-ink">价格条件</h4>
-              <Switch
-                checked={priceConditionOn}
-                disabled={!hasPrice || priceConditionLocked}
-                onCheckedChange={(next) => editTarget({ priceEnabled: next })}
-                label="启用"
-                describedBy={conditionId + "-price"}
-              />
+              <div className="flex shrink-0 items-center gap-2">
+                <CopyPasteButtons ruleId={rule.id} module="price" title="价格条件" />
+                <Switch
+                  checked={priceConditionOn}
+                  disabled={!hasPrice}
+                  onCheckedChange={(next) => editTarget({ priceEnabled: next })}
+                  label="启用"
+                  describedBy={conditionId + "-price"}
+                />
+              </div>
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <PriceBoundEditor
@@ -214,11 +222,9 @@ export function RuleEditor({
                 ? "下限不低于上限，这条规则不会命中任何物品。请调整数值或单位。"
                 : !hasPrice
                   ? "先填写价格区间，再启用此条件。"
-                  : priceConditionLocked
-                    ? "当前唯一启用的条件。启用物品条件后可关闭。"
-                    : !priceConditionOn
-                      ? "已关闭。填写的价格区间已保留。"
-                      : "留空上限表示不封顶。"}
+                  : !priceConditionOn
+                    ? "已关闭。填写的价格区间已保留。"
+                    : "留空上限表示不封顶。"}
             </p>
           </div>
         </div>

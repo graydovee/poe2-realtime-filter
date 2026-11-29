@@ -7,6 +7,7 @@ import { explain, fileToBase64, local, readSound, type LocalScheme, type SavedSc
 import { DEFAULT_PROFILE } from "../../lib/default-profile";
 import { FALLBACK_SNAPSHOT, legacyEffectItemId } from "../../lib/data";
 import { normalizeProfile } from "../../lib/profile";
+import { copiedRuleName, copyRuleModule, pasteRuleModule, type ModuleCopy } from "../../lib/rule-clipboard";
 import { newRuleId } from "../../lib/rule-id";
 import { customSoundFileName, customSoundOptions } from "../../lib/sound-library";
 import type { BaseFilter, BaseOverlay, FilterProfile, FilterRule, GameServer, LeagueCatalog, MarketSnapshot, PresetSound, RuleEffects } from "../../lib/types";
@@ -19,6 +20,16 @@ type RemovedOverlay = { overlay: BaseOverlay; index: number; sound?: File };
 /** 还原基础规则时去掉的修改，连同它们的自定义音效，供「撤销」恢复。 */
 type RestoredOverlays = { overlays: BaseOverlay[]; sounds: Record<string, File> };
 type RuleAppearance = { itemId: string } | { effects: RuleEffects; presetId?: string; file?: File };
+/** 规则内置粘贴板：每个模块一格，连同用到的自定义音效文件。 */
+type RuleClipboard = {
+  item?: ModuleCopy;
+  price?: ModuleCopy;
+  drop?: ModuleCopy;
+  effects?: { effects: RuleEffects; file?: File };
+  rule?: { rule: FilterRule; file?: File };
+};
+/** 卡片标题栏里可以单独复制、粘贴的模块。 */
+export type RuleClipboardModule = "item" | "price" | "drop" | "effects";
 /** 改一条基础规则时能改的部分。 */
 export type OverlayPatch = Partial<Pick<BaseOverlay, "hidden" | "conditionLines" | "effects">>;
 
@@ -84,6 +95,8 @@ export type EditorState = {
   baseRulesError: string;
   /** 复制的基础规则修改。离开编辑器后仍保留，可以粘贴到别的方案。 */
   overlayClipboard: Array<{ overlay: BaseOverlay; file?: File }> | null;
+  /** 规则内置粘贴板，每个模块一格，互不覆盖。离开编辑器后仍保留，可以粘贴到别的方案。 */
+  ruleClipboard: RuleClipboard;
   /** 最近删除的修改，供「撤销」恢复。 */
   lastRemovedOverlay: RemovedOverlay | null;
   /** 最近一次还原基础规则时去掉的修改，供「撤销」恢复。 */
@@ -125,6 +138,13 @@ export type EditorActions = {
   setRuleAppearance: (id: string, appearance: RuleAppearance) => void;
   setRuleSound: (id: string, file: File | undefined) => void;
   pickRuleSound: (id: string, option: { fileName: string; file: File }) => void;
+  /** 把规则的一个模块写进内置粘贴板对应的格子。 */
+  copyRuleModule: (id: string, module: RuleClipboardModule) => void;
+  /** 把内置粘贴板里的一个模块原样写回规则。那一格是空的时返回 false。 */
+  pasteRuleModule: (id: string, module: RuleClipboardModule) => boolean;
+  copyRule: (id: string) => void;
+  /** 把内置粘贴板里的规则加成一条新规则，排在当前规则后面并选中它。返回新规则，粘贴板里没有规则时返回 null。 */
+  pasteRule: () => FilterRule | null;
   setBaseFilter: (base?: BaseFilter) => void;
   setBaseFilterOpen: (open: boolean) => void;
   loadBaseInspection: () => Promise<void>;
@@ -177,6 +197,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   baseRules: undefined,
   baseRulesError: "",
   overlayClipboard: null,
+  ruleClipboard: {},
   lastRemovedOverlay: null,
   lastRestoredBaseRules: null,
 
@@ -554,6 +575,68 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     if (!rule || ruleEffectsPending(rule, state)) return;
     const effects = shownRuleEffects(rule, state.baseInspection);
     state.setRuleAppearance(id, { effects: { ...effects, sound: { type: "custom", fileName: option.fileName } }, file: option.file });
+  },
+
+  copyRuleModule: (id, module) =>
+    set((state) => {
+      const rule = state.profile.rules.find((entry) => entry.id === id);
+      if (!rule) return state;
+      if (module === "effects") {
+        const effects = shownRuleEffects(rule, state.baseInspection);
+        return {
+          ruleClipboard: {
+            ...state.ruleClipboard,
+            effects: { effects: structuredClone(effects), file: effects.sound?.type === "custom" ? state.customSounds[id] : undefined },
+          },
+        };
+      }
+      return { ruleClipboard: { ...state.ruleClipboard, [module]: copyRuleModule(rule, module) } };
+    }),
+
+  pasteRuleModule: (id, module) => {
+    const state = get();
+    const rule = state.profile.rules.find((entry) => entry.id === id);
+    if (!rule) return false;
+    if (module === "effects") {
+      const copied = state.ruleClipboard.effects;
+      if (!copied) return false;
+      state.setRuleAppearance(id, { effects: structuredClone(copied.effects), file: copied.file });
+      return true;
+    }
+    const copied = state.ruleClipboard[module];
+    if (!copied) return false;
+    state.updateRule(id, { target: pasteRuleModule(rule, module, copied).target });
+    return true;
+  },
+
+  copyRule: (id) =>
+    set((state) => {
+      const rule = state.profile.rules.find((entry) => entry.id === id);
+      if (!rule) return state;
+      return {
+        ruleClipboard: {
+          ...state.ruleClipboard,
+          rule: { rule: structuredClone(rule), file: rule.effects.sound?.type === "custom" ? state.customSounds[id] : undefined },
+        },
+      };
+    }),
+
+  pasteRule: () => {
+    const state = get();
+    const copied = state.ruleClipboard.rule;
+    if (!copied) return null;
+    // 避开已有规则和「撤销删除」暂存的那一条，免得撤销之后出现重复 id。
+    const id = newRuleId([...takenIds(state.profile), ...(state.lastRemoved ? [state.lastRemoved.rule.id] : [])]);
+    const name = copiedRuleName(copied.rule.name, state.profile.rules.map((rule) => rule.name));
+    const pasted: FilterRule = { ...structuredClone(copied.rule), id, name };
+    const customSounds = { ...state.customSounds };
+    if (copied.file && pasted.effects.sound?.type === "custom") customSounds[id] = copied.file;
+    const rules = [...state.profile.rules];
+    // 排在当前规则后面；选中的是基础规则时加在列表末尾。
+    const current = state.activeBase ? undefined : rules.find((rule) => rule.id === state.activeRuleId) ?? rules[0];
+    rules.splice(current ? rules.indexOf(current) + 1 : rules.length, 0, pasted);
+    set({ dirty: true, activeRuleId: id, activeBase: null, customSounds, profile: { ...state.profile, rules } });
+    return pasted;
   },
 
   setBaseFilter: (base) => {

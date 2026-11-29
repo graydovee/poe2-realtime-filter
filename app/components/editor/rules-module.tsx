@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ChevronDown, ClipboardPaste, Copy, Plus, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 
-import type { FilterRule, RuleEffects } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
 import { useActiveEntry } from "../../state/active-entry";
-import { ruleEffectsPending, shownRuleEffects } from "../../state/editor";
 import { useAppStore, useEditorMarket } from "../../state/store";
 import { Button } from "../ui/button";
 import {
@@ -40,25 +38,23 @@ export function RulesModule() {
   const setShowBaseRules = useAppStore((state) => state.setShowBaseRules);
   const loadBaseRules = useAppStore((state) => state.loadBaseRules);
   const baseInspection = useAppStore((state) => state.baseInspection);
-  const customSounds = useAppStore((state) => state.customSounds);
   const activeBase = useAppStore((state) => state.activeBase);
   const clipboard = useAppStore((state) => state.overlayClipboard);
+  const ruleClipboard = useAppStore((state) => state.ruleClipboard);
   const updateRule = useAppStore((state) => state.updateRule);
   const removeRule = useAppStore((state) => state.removeRule);
   const undoRemoveRule = useAppStore((state) => state.undoRemoveRule);
-  const setRuleAppearance = useAppStore((state) => state.setRuleAppearance);
   const addRule = useAppStore((state) => state.addRule);
+  const copyRule = useAppStore((state) => state.copyRule);
+  const pasteRule = useAppStore((state) => state.pasteRule);
   const copyOverlays = useAppStore((state) => state.copyOverlays);
   const pasteOverlays = useAppStore((state) => state.pasteOverlays);
   const setEditsEnabled = useAppStore((state) => state.setEditsEnabled);
   const restoreBaseRules = useAppStore((state) => state.restoreBaseRules);
   const undoRestoreBaseRules = useAppStore((state) => state.undoRestoreBaseRules);
   const { selected: market } = useEditorMarket();
-  const [copiedTarget, setCopiedTarget] = useState<Pick<FilterRule, "target">>();
-  const [copiedEffects, setCopiedEffects] = useState<{ effects: RuleEffects; file?: File }>();
 
   const { rule: active, baseSelected } = useActiveEntry();
-  const awaitingEffects = useAppStore((state) => Boolean(active && ruleEffectsPending(active, state)));
   const enabledEdits = overlays.filter((overlay) => overlay.enabled).length;
   const invalidEdits = editsOn
     ? (baseRules ? Object.values(baseRules.overlays) : []).filter((status) => status.state === "invalid").length
@@ -137,7 +133,8 @@ export function RulesModule() {
     </>
   );
 
-  const batch = (active || base || overlays.length > 0) && (
+  // 菜单里是规则和基础规则修改两组复制、粘贴；条件和特效在各张卡片的标题栏里复制、粘贴。
+  const batch = (active || base || overlays.length > 0 || Boolean(ruleClipboard.rule)) && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="ghost" className="text-ink-muted">
@@ -151,50 +148,22 @@ export function RulesModule() {
           disabled={!active}
           onSelect={() => {
             if (!active) return;
-            setCopiedTarget({ target: structuredClone(active.target) });
-            toast.success("已复制条件");
+            copyRule(active.id);
+            toast.success(`已复制规则「${active.name}」`);
           }}
         >
           <Copy aria-hidden="true" />
-          复制条件
+          复制规则
         </DropdownMenuItem>
         <DropdownMenuItem
-          disabled={!active || !copiedTarget}
+          disabled={!ruleClipboard.rule}
           onSelect={() => {
-            if (!active || !copiedTarget) return;
-            updateRule(active.id, structuredClone(copiedTarget));
-            toast.success("已应用条件");
+            const pasted = pasteRule();
+            if (pasted) toast.success(`已粘贴规则「${pasted.name}」`);
           }}
         >
           <ClipboardPaste aria-hidden="true" />
-          粘贴条件
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          disabled={!active || awaitingEffects}
-          onSelect={() => {
-            if (!active) return;
-            const effects = shownRuleEffects(active, baseInspection);
-            setCopiedEffects({
-              effects: structuredClone(effects),
-              file: effects.sound?.type === "custom" ? customSounds[active.id] : undefined,
-            });
-            toast.success("已复制特效");
-          }}
-        >
-          <Copy aria-hidden="true" />
-          复制特效
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={!active || !copiedEffects}
-          onSelect={() => {
-            if (!active || !copiedEffects) return;
-            setRuleAppearance(active.id, { effects: structuredClone(copiedEffects.effects), file: copiedEffects.file });
-            toast.success("已应用特效");
-          }}
-        >
-          <ClipboardPaste aria-hidden="true" />
-          粘贴特效
+          粘贴规则
         </DropdownMenuItem>
         {editItems}
       </DropdownMenuContent>

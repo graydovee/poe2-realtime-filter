@@ -12,6 +12,7 @@ import { Disclosure } from "../ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { effectSourceLabel } from "./appearance-preview";
 import { BeamField, FontSizeField, MapIconField, RgbColorField, SoundField } from "./appearance-fields";
+import { CopyPasteButtons } from "./copy-paste-buttons";
 import { PresetGallery } from "./preset-gallery";
 
 /** 「显示与特效」：完整特效预设，以及逐项的高级外观设置。 */
@@ -98,6 +99,7 @@ export function EffectSection({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <CopyPasteButtons ruleId={rule.id} module="effects" title="特效" copyDisabled={awaitingEffects} />
             {presets.length > 0 && <span className="font-mono text-xs text-ink-faint">{presets.length} 种可用</span>}
             <Popover open={galleryOpen} onOpenChange={setGalleryOpen}>
               <PopoverTrigger asChild>

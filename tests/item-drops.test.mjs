@@ -213,8 +213,8 @@ test("读取方案时去掉目录里已经没有的物品，不认识的仍然�
   assert.deepEqual(profile.skippedItemIds, ["divine-orb"]);
   assert.throws(() => build([itemRule("rule", ["not-a-real-item"])]), /规则物品无效/);
   assert.throws(() => build([itemRule("rule", ["exalted-orb"])], ["not-a-real-item"]), /跳过物品无效/);
-  // 一条启用的规则去掉之后没有任何物品，也没有价格条件。
-  assert.throws(() => build([itemRule("rule", ["base:runic-fork"])]), /规则至少要选择物品或价格区间/);
+  // 去掉之后没有任何物品、也没有价格条件的规则保留下来，它的两个条件都没有启用。
+  assert.deepEqual(build([itemRule("rule", ["base:runic-fork"])]).rules.map((rule) => rule.target.itemIds), [[]]);
 });
 
 test("分享码目录带着物品目录的版本", () => {

@@ -117,7 +117,7 @@ test("规则按列表顺序首个命中，后面的规则不覆盖", () => {
   assert.deepEqual(generated.appliedRules.map((entry) => entry.ruleId), ["first"]);
 });
 
-test("物品条件与价格条件可以单独关闭，但不会两个都关", () => {
+test("物品条件与价格条件可以单独关闭，都关闭的规则按停用处理", () => {
   const priced = withPrice(snapshot, "gnawed-jawbone", 0.5);
   const target = { itemIds: ["gnawed-jawbone"], range: { min: { amount: 1, currency: "divine" } } };
   const both = generateFilter(profile({ rules: [makeRule({ target })] }), priced);
@@ -128,8 +128,20 @@ test("物品条件与价格条件可以单独关闭，但不会两个都关", ()
   const blocks = ruleBlocks(priceOnly.filterFile);
   assert.ok(blocks.some((block) => block.includes("Divine Orb")), "关闭物品条件后应按价格命中 1D 以上物品");
   assert.ok(!blocks.some((block) => block.includes("Gnawed Jawbone")), "价格条件仍然生效（骨骸低于 1D）");
-  const neither = generateFilter(profile({ rules: [makeRule({ target: { ...target, itemEnabled: false, priceEnabled: false } })] }), priced);
+  const neitherRule = makeRule({ target: { ...target, itemEnabled: false, priceEnabled: false } });
+  const neither = generateFilter(validateProfile(profile({ rules: [neitherRule] })), priced);
   assert.equal(ruleBlocks(neither.filterFile).length, 0, "两个条件都关闭时规则不命中任何物品");
+  // 按停用处理：不算进文件头的规则数，不报「没有命中任何物品」，一条规则都没启用时照常提示。
+  const warnings = neither.safetyReport.warnings;
+  assert.deepEqual(neither.appliedRules, []);
+  assert.ok(!warnings.some((warning) => warning.includes("没有命中任何物品")));
+  assert.ok(warnings.some((warning) => warning.startsWith("当前未启用规则")));
+  assert.ok(neither.filterFile.includes("# Rules: 0 enabled /"));
+
+  const active = makeRule({ id: "active", target: { itemIds: ["gnawed-jawbone"] } });
+  const mixed = generateFilter(validateProfile(profile({ rules: [neitherRule, active] })), priced);
+  assert.deepEqual(mixed.appliedRules.map((entry) => entry.ruleId), ["active"]);
+  assert.ok(mixed.filterFile.includes("# Rules: 1 enabled /"));
 });
 
 test("隐藏是规则选项，隐藏块仍可带特效", () => {

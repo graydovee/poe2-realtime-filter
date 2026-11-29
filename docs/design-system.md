@@ -107,15 +107,17 @@ Windows 客户端使用深色工作台：铺满窗口的应用框架、右侧常
   - `badge`（Badge / Chip / StatusDot）、`panel`（Panel / CollapsiblePanel）、`progress`（ProgressBar）、`alert`、`empty-state`、`separator`、`kbd`、`segmented`、`error-boundary`、`toast`
 - `app/components/layout/`：`app-frame`、`top-bar`、`status-bar`、`inspector`。
 - `app/components/manager/`：`scheme-library`（按赛季分组的列表）、`scheme-row`、`scheme-info-dialog`（名称和描述）、`scheme-dialogs`（卸载、删除、分享码导入）、`package-dialogs`（导出方案包、导入方案包）、`manager-inspector`（方案详情 + 刷新、启动、过滤器目录三张设置卡片）。
-- `app/components/editor/`：`season-module`、`base-filter-module`、`rules-module`、`rule-list`、`rule-editor`、`effect-section`、`appearance-fields`（光柱、地图图标、字号、颜色、音效的字段）、`base-rule-list`、`base-rule-editor`、`preset-gallery`、`appearance-preview`、`editor-inspector`。
+- `app/components/editor/`：`season-module`、`base-filter-module`、`rules-module`、`rule-list`、`rule-editor`、`effect-section`、`copy-paste-buttons`、`appearance-fields`（光柱、地图图标、字号、颜色、音效的字段）、`base-rule-list`、`base-rule-editor`、`preset-gallery`、`appearance-preview`、`editor-inspector`。
 - `app/components/`：`item-picker`（选择物品对话框）、`preview-view`（生成预览）、`sound-preview`、`desktop-update`、`command-palette`。
 - `app/state/`：zustand store，分界面、编辑器、方案库三个切片；`bridge.ts` 负责把 Tauri 事件接到 store。`app/page.tsx` 只负责选择视图。
 - 纯函数放在 `lib/`：`effect-labels.ts`（特效描述与颜色转换）、`color.ts`（过滤器颜色的读写和取色器换算）、`map-icon.ts`（地图图标形状的轮廓）、`filter-highlight.ts`（过滤器语法分词）。
 
 自定义规则编辑器的交互约定：
 
-- 每条规则由匹配条件、特效和隐藏开关组成。可以按物品、价格或两项同时筛选；物品条件和价格条件至少保留一个启用。
+- 每条规则由匹配条件、特效和隐藏开关组成。可以按物品、价格或两项同时筛选。两个条件可以都关着：规则保留着物品或价格区间时，规则名下面有一行「物品条件和价格条件都没有启用，这条规则不生效。」，规则列表的摘要写「条件已关闭」；生成时这样的规则按停用处理。
 - 选择物品在对话框里完成（`item-picker`），选好的物品以标签形式显示在条件卡片里，可以逐个移除。
+- 「物品条件」「价格条件」「掉落条件」和「完整特效预设」卡片的标题栏右侧各有复制、粘贴两个图标按钮（`copy-paste-buttons`），排在各自的开关、提示文字和「选择预设」前面。每个模块各用内置粘贴板的一格，互不覆盖；那一格是空的时粘贴禁用。粘贴原样写回内容和启用状态。
+- 「批量操作」里的「复制规则」「粘贴规则」把一条规则加成一条新规则：名字沿用原来的，方案里已有同名规则时依次试「原名 副本」「原名 副本 2」……取第一个没被占用的，和复制方案一个写法；排在当前规则后面并选中，选中的是基础规则时加在列表末尾，自定义音效沿用原来那条的。
 - 「完整特效预设」一次应用光柱、地图图标、字体和音效；预设画廊是非模态弹层，点选即应用，右侧检查器的实时预览跟着更新。展开「高级外观设置」可以调整单项特效。
 - 「高级外观设置」里的颜色都用色块选。光柱和地图图标的颜色点开固定调色盘：游戏给的 11 种颜色每格一种，下面标着名字，光柱的调色盘多一格「沿用基础」。文字、边框、背景颜色在文本框旁点开取色器：色面选饱和度和明度，滑块调色相和透明度，下面是预设颜色，改动即时反映到实时预览。地图图标分成形状、颜色、尺寸（大 / 中 / 小）三项，选了形状才有图标；新选形状时颜色默认跟光柱一致，尺寸默认「中」。光柱带一个「临时」开关，打开后只在物品掉落时短暂显示。
 - 音效下拉分「自定义音效」和「内置音效」两组：自定义音效是方案里各条规则和修改已经选过的音频文件，规则和修改都能直接选，组里最后一项是「选择文件」。下拉旁常驻一个「选择文件」按钮，选进来的文件立刻成为当前规则（或修改）的自定义音效；它和方案里别的音效同名但内容不同时，自动另起一个名字，粘贴过来的修改也一样。

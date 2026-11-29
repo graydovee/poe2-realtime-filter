@@ -39,10 +39,6 @@ function validateRule(rule:FilterRule,ids:Set<string>){
  }
  if(rule.target.itemEnabled!==undefined&&typeof rule.target.itemEnabled!=='boolean')throw new Error('无效规则');
  if(rule.target.priceEnabled!==undefined&&typeof rule.target.priceEnabled!=='boolean')throw new Error('无效规则');
- if(rule.target.itemEnabled===false&&rule.target.priceEnabled===false)throw new Error('规则至少要启用一个条件');
- const useItems=rule.target.itemEnabled!==false&&itemIds.length>0;
- const usePrice=rule.target.priceEnabled!==false&&Boolean(range);
- if(rule.enabled&&!useItems&&!usePrice)throw new Error('规则至少要选择物品或价格区间');
  const dropIssue = dropConditionsIssue(rule);
  if (dropIssue) throw new Error(`「${rule.name}」${dropIssue}`);
  validateEffects(rule.effects??{});
