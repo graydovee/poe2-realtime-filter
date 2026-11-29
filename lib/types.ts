@@ -28,6 +28,8 @@ export type ItemMatcher = {
   gemLevel?: number;
   /** 换界石的阶数：每个阶数是一件独立物品，写出 `Class == "Waystones"` 加 `WaystoneTier = N`。 */
   waystoneTier?: number;
+  /** 传奇的名字和基底连写（如 "Megalomaniac Diamond"），按子串匹配。同一基底上有几件传奇时靠它区分。 */
+  uniqueName?: string;
 };
 
 export type ItemDefinition = {
@@ -78,6 +80,8 @@ export type MarketSnapshot = {
   capturedAt: string;
   expiresAt: string;
   source: string;
+  /** 传奇报价来自的国际服赛季：腾讯服参考国际服，永久服和赛季初用当前赛季的报价。 */
+  uniqueLeague?: string;
   rates?: MarketRates;
   prices: Record<string, MarketPrice>;
 };

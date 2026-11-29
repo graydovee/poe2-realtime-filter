@@ -67,10 +67,12 @@ test("掉落条件校验范围、离散区间、稀有度及物品适用性", ()
 
 test("基底、同基底传奇和宝石从目录生成对应游戏条件", () => {
   const base = data.FILTER_ITEMS_BY_ID.get("base:omen-crest-shield");
-  const unique = data.FILTER_ITEMS_BY_ID.get("unique:omen-crest-shield");
+  // 祭纹章盾上有两件传奇：每件一个条目，按传奇的名字和基底匹配。
+  const unique = data.FILTER_ITEMS_BY_ID.get("unique:omen-crest-shield:rise-of-the-phoenix");
   assert.equal(base.dropLevel, 36);
   assert.ok(searchCatalog(data.PICKER_ITEMS, "噩兆纹章盾").some((item) => item.id === base.id));
-  assert.match(unique.name, /Machination.*Rise of the Phoenix/);
+  assert.equal(unique.name, "Rise of the Phoenix");
+  assert.deepEqual(data.PICKER_ITEMS.filter((item) => item.matcher.baseType === "Omen Crest Shield" && item.category === "unique").map((item) => item.name), ["Mahuxotl's Machination", "Rise of the Phoenix"]);
   assert.ok(searchCatalog(data.PICKER_ITEMS, "烈炎之翼").some((item) => item.id === unique.id));
   assert.match(data.FILTER_ITEMS_BY_ID.get("gold").iconUrl, /Gold_inventory_icon/);
   // 未切割宝石每个等级是一件独立物品，生成时用 GemLevel 区分，不需要额外的掉落条件。
@@ -82,7 +84,7 @@ test("基底、同基底传奇和宝石从目录生成对应游戏条件", () =>
   assert.match(blocks.find((block) => block.includes("rule: gem / Uncut Support Gem (Level 5)")), /\n\tGemLevel = 5$/);
   assert.match(blocks.find((block) => block.includes("rule: gem / Uncut Spirit Gem (Level 19)")), /\n\tGemLevel = 19$/);
   assert.match(blocks.find((block) => block.includes("rule: gear")), /ItemLevel >= 80\n\tSockets >= 2\n\tUnidentifiedItemTier >= 4\n\tRarity Rare\n\tIdentified False/);
-  assert.match(blocks.find((block) => block.includes("rule: unique")), /BaseType == "Omen Crest Shield"\n\tRarity Unique/);
+  assert.match(blocks.find((block) => block.includes("rule: unique")), /BaseType "Rise of the Phoenix Omen Crest Shield"\n\tRarity Unique/);
   assert.match(blocks.find((block) => block.includes("rule: ordinary")), /Rarity < Unique/);
 });
 

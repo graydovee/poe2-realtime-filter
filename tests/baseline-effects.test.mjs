@@ -243,10 +243,10 @@ test('profile validation accepts a wire reference without an effect snapshot and
   assert.throws(() => validWith({ ...rule, followBaseline: true }), /无效的基础特效跟随设置/);
 });
 
-test('new price tiers cover currency, gameplay, runes and essences, skipping equipment', () => {
+test('new price tiers cover currency, uniques, gameplay, runes and essences, skipping equipment', () => {
   // 整类条目没有行情，不在默认价格档的物品范围里。
-  const pricedRoots = ['currency', 'gameplay', 'runes', 'essences'];
-  const priced = data.ITEM_CATALOG.filter((item) => pricedRoots.includes(item.categoryPath[0]) && !item.matcher.class);
+  const pricedRoots = ['currency', 'uniques', 'gameplay', 'runes', 'essences'];
+  const priced = [...data.ITEM_CATALOG, ...data.UNIQUE_ITEMS].filter((item) => pricedRoots.includes(item.categoryPath[0]) && !item.matcher.class);
   const equipment = data.ITEM_CATALOG.find((item) => item.categoryPath[0] === 'equipment' && item.categoryPath[1] === 'one-hand' && item.priceable && !item.ambiguous);
   for (const rule of DEFAULT_PROFILE.rules) {
     assert.deepEqual(rule.target.itemIds, priced.map((item) => item.id));

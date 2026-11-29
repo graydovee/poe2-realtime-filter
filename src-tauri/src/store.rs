@@ -3043,6 +3043,70 @@ mod tests {
     }
 
     #[test]
+    fn tencent_uniques_take_international_reference_prices() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = fixture(temp.path());
+        let mut library = store.load().unwrap();
+        let mut rules: Value =
+            serde_json::from_str(include_str!("../../data/default-rules.json")).unwrap();
+        for rule in rules["rules"].as_array_mut().unwrap() {
+            rule["target"]["itemIds"] = json!([
+                "exalted-orb",
+                "chaos-orb",
+                "orb-of-annulment",
+                "divine-orb",
+                "unique:silk-robe:temporalis",
+                "unique:runic-fork"
+            ]);
+            rule["followBaseline"] = json!(true);
+            rule["effects"] = json!({});
+        }
+        let input = json!({"schemaVersion":2, "server":"tencent", "league":"0.5.5", "rules":rules["rules"], "skippedItemIds":[]});
+        let id = store
+            .add(&mut library, "腾讯服传奇", "", input, BTreeMap::new())
+            .unwrap();
+        let scheme = Store::get(&library, &id).unwrap();
+        // 国服的通货按崇高石计价；传奇的参考价来自国际服的交易站，按神圣石计价。
+        let mut prices = serde_json::Map::new();
+        for (item, amount, currency) in [
+            ("exalted-orb", 1, "exalted"),
+            ("chaos-orb", 10, "exalted"),
+            ("orb-of-annulment", 100, "exalted"),
+            ("divine-orb", 1000, "exalted"),
+            ("unique:silk-robe:temporalis", 3485, "divine"),
+            ("unique:runic-fork", 2, "divine"),
+        ] {
+            prices.insert(
+                item.into(),
+                json!({"itemId":item, "amount":amount, "currency":currency, "capturedAt":"2099-01-01T00:00:00Z"}),
+            );
+        }
+        let market = json!({
+            "server":"tencent", "league":"0.5.5", "source":"poecurrency.top PoE2", "uniqueLeague":"Forbidden Rites",
+            "capturedAt":"2099-01-01T00:00:00Z", "expiresAt":"2099-01-01T00:00:00Z",
+            "rates":{"divineToExalted":1000, "divineToChaos":100}, "prices":prices,
+        });
+        let reference = "传奇报价来自 poe.ninja Forbidden Rites";
+        let preview = store.preview(scheme.profile.clone(), Some(market.clone())).unwrap();
+        let text = preview["filterFile"].as_str().unwrap();
+        assert!(text.contains("Show # poe2-filter rule: default-divine / Temporalis\n\tBaseType \"Temporalis Silk Robe\"\n\tRarity Unique\n"));
+        assert!(text.contains("rule: default-divine / Runeseeker's Call\n\tBaseType == \"Runic Fork\"\n\tRarity Unique\n"));
+        assert!(text.contains("/ Divine Orb"));
+        assert!(text.contains(reference));
+        assert_eq!(preview["market"]["uniqueLeague"], json!("Forbidden Rites"));
+
+        // 国服的行情只用 24 小时内的报价：过期的传奇参考价不再参与价格条件，其余的照常。
+        let mut stale = market;
+        stale["prices"]["unique:silk-robe:temporalis"]["capturedAt"] = json!("2020-01-01T00:00:00Z");
+        let text = store.preview(scheme.profile.clone(), Some(stale)).unwrap()["filterFile"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(!text.contains("/ Temporalis"));
+        assert!(text.contains("/ Runeseeker's Call") && text.contains("/ Divine Orb"));
+    }
+
+    #[test]
     fn imported_effect_reference_follows_the_current_baseline_and_audio() {
         let temp = tempfile::tempdir().unwrap();
         let store = fixture(temp.path());

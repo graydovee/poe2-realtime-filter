@@ -42,6 +42,18 @@ const LEAGUE: LeagueCatalog = {
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
 
+/** 腾讯服的赛季目录照 poecurrency.top 的写法，赛季 ID 沿用接口原值。 */
+const TENCENT_LEAGUE: LeagueCatalog = {
+  leagues: [
+    { id: "0.5.5", label: "0.5.5", hardcore: false, permanent: false },
+    { id: "RunesofAldur", label: "RunesofAldur", hardcore: false, permanent: false },
+    { id: "standard", label: "standard", hardcore: false, permanent: true },
+  ],
+  defaultLeague: "0.5.5",
+  capturedAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+};
+
 const BASE: BaseFilter = {
   kind: "downloaded",
   source: "neversink",
@@ -117,7 +129,7 @@ const IMPORTED: ScannedFilter = {
   registeredAt: Date.now() / 1000,
 };
 
-/** 行情照着 2026-11 的 poe.ninja 抄的（单位 E）：未切割宝石只有部分等级有报价，而且各等级价格互不相干。 */
+/** 行情照着 2026-11 的 poe.ninja 抄的（单位 E）：未切割宝石只有部分等级有报价，而且各等级价格互不相干；传奇取交易站的挂牌。 */
 const PRICES: Array<[itemId: string, exalted: number]> = [
   ["exalted-orb", 1],
   ["chaos-orb", 33.55],
@@ -134,16 +146,20 @@ const PRICES: Array<[itemId: string, exalted: number]> = [
   ["uncut-spirit-gem-20", 4962],
   ["uncut-support-gem-1", 3.063],
   ["uncut-support-gem-5", 23.97],
+  ["unique:silk-robe:temporalis", 1569937],
+  ["unique:utility-belt:mageblood", 90040],
+  ["unique:heavy-belt:headhunter", 37772],
+  ["unique:gold-ring:ventor-s-gamble", 8],
 ];
 
 function market(league: string, server: GameServer = "international"): MarketSnapshot {
   const capturedAt = new Date(Date.now() - 2 * 60_000).toISOString();
   const source = server === "tencent" ? "poecurrency.top" : "poe.ninja";
-  // 腾讯服的行情源没有宝石报价。
+  // 腾讯服的行情源没有宝石报价；传奇的报价来自国际服的交易站。
   const prices = Object.fromEntries(
     PRICES.filter(([itemId]) => server !== "tencent" || !itemId.startsWith("uncut-")).map(([itemId, amount]) => [
       itemId,
-      { itemId, amount, currency: "exalted" as Currency, confidence: 0.9, capturedAt, source },
+      { itemId, amount, currency: "exalted" as Currency, confidence: 0.9, capturedAt, source: itemId.startsWith("unique:") ? "poe.ninja PoE2 uniques" : source },
     ]),
   );
   return {
@@ -151,7 +167,9 @@ function market(league: string, server: GameServer = "international"): MarketSna
     league,
     capturedAt,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    source: `${source} PoE2 exchange`,
+    source: server === "tencent" ? "poecurrency.top PoE2" : `${source} PoE2 exchange`,
+    // 传奇的报价来自国际服当前赛季的交易站。
+    uniqueLeague: "Forbidden Rites",
     rates: { divineToChaos: 13.42, divineToExalted: 450.2, capturedAt, source: `${source} currency stats` },
     prices,
   };
@@ -307,13 +325,26 @@ let library: Library = {
       installed: null,
       status: "",
     },
+    {
+      id: "scheme-9",
+      name: "腾讯服打宝",
+      description: "腾讯服方案：通货按 poecurrency.top 的行情，传奇按国际服的报价折算。",
+      profile: profile("0.5.5", BASE, { server: "tencent", rules: clone(DEFAULT_RULES) }),
+      autoRefresh: true,
+      installed: {
+        name: "腾讯服打宝.filter",
+        directory: "C:\\Users\\grayd\\Documents\\My Games\\Path of Exile 2",
+        marketCapturedAt: "2026-11-26T08:40:00.000Z",
+      },
+      status: "过滤器已写入游戏目录",
+    },
   ],
 };
 
 /** 描述和后端一样存成一行。 */
 const oneLine = (text: unknown) => String(text).trim().split(/\s+/).join(" ");
 
-let nextId = 9;
+let nextId = 10;
 /** 最近一次解析的分享码里的描述，导入时带给新方案。 */
 let sharedDescription = "";
 /** 演示里的下载是否被取消。 */
@@ -428,12 +459,16 @@ function mockBaseline(base: BaseFilter) {
 type Handler = (args: Args) => unknown | Promise<unknown>;
 
 const handlers: Record<string, Handler> = {
-  library: () => clone(library),
+  // 和桌面端一样，只返回当前服务器的方案。
+  library: () => ({
+    ...clone(library),
+    schemes: clone(library.schemes.filter((scheme) => (scheme.profile.server ?? "international") === library.server)),
+  }),
   select_server: ({ server }) => void (library.server = server as GameServer),
   save_settings: ({ intervalMinutes, paused }) =>
     void (library.settings = { intervalMinutes: Number(intervalMinutes), paused: Boolean(paused) }),
   set_autostart: ({ enabled }) => void (library.autostart = Boolean(enabled)),
-  local_catalog: () => clone(LEAGUE),
+  local_catalog: ({ server }) => clone(server === "tencent" ? TENCENT_LEAGUE : LEAGUE),
   local_market: ({ league, server }) => market(String(league), server as GameServer | undefined),
   refresh_market: async () => delay(900),
   base_styles: ({ base }) => inspectBaseFilter(mockBaseline(base as BaseFilter), {}),

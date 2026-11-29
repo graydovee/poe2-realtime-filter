@@ -5,6 +5,7 @@ import { Copy, WrapText } from "lucide-react";
 
 import { cn } from "../../lib/cn";
 import { tokenizeFilter, type FilterLine, type FilterToken } from "../../lib/filter-highlight";
+import { marketSource } from "../../lib/pricing";
 import type { Generated } from "../state/types";
 import { Alert } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -198,7 +199,7 @@ export function PreviewView({ generated }: { generated: Generated }) {
               <Facts
                 rows={[
                   ["赛季", market.league],
-                  ["市场来源", market.rates ? market.source : "暂无可用行情"],
+                  ["市场来源", market.rates ? marketSource(market) : "暂无可用行情"],
                   ["行情时间", market.rates ? new Date(market.capturedAt).toLocaleString("zh-CN") : "尚未更新"],
                   [
                     "汇率",

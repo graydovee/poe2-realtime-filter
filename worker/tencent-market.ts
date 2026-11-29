@@ -1,6 +1,7 @@
 import type { Currency, ItemDefinition, LeagueCatalog, MarketPrice } from "../lib/types";
 import { normalizeLeague } from "../lib/profile";
-import { marketSnapshot, mergeMarketQuotes, type MarketQuotes, type MarketUpdate } from "./market-quotes";
+import { marketSnapshot, mergeMarketQuotes, mergeStashQuotes, stashQuotes, type MarketQuotes, type MarketUpdate, type QuoteResponse } from "./market-quotes";
+import { UNIQUE_SOURCE } from "./unique-market";
 
 const source = "poecurrency.top PoE2";
 const units = new Map<string, Currency>([["e", "exalted"], ["c", "chaos"], ["d", "divine"]]);
@@ -14,6 +15,17 @@ export function tencentCatalog(input: unknown): LeagueCatalog {
     leagues: ids.map((id) => ({ id, label: id, hardcore: false, permanent: id.toLowerCase() === "standard" })),
     defaultLeague: ids[0], capturedAt: new Date(now).toISOString(), expiresAt: new Date(now + 3600000).toISOString(),
   };
+}
+
+const leagueKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * 国服赛季对应的国际服赛季，传奇的参考价从那里取：名字对得上的用它（RunesofAldur 对 Runes of Aldur），
+ * 版本号这类对不上的（0.5.5）用国际服当前赛季。
+ */
+export function referenceLeague(league: string, catalog: LeagueCatalog): string {
+  const key = leagueKey(league);
+  return catalog.leagues.find((option) => leagueKey(option.id) === key)?.id ?? catalog.defaultLeague;
 }
 
 type Quote = {
@@ -56,7 +68,16 @@ function parseQuotes(body: unknown, byName: Map<string, ItemDefinition | null>, 
 }
 
 export function tencentSnapshot(
-  input: { league: string; body: unknown; previousBody?: unknown; previousQuotes?: MarketQuotes; lifetime: number },
+  input: {
+    league: string;
+    body: unknown;
+    previousBody?: unknown;
+    previousQuotes?: MarketQuotes;
+    lifetime: number;
+    /** 国际服的交易站传奇挂牌，按类型；`stashLeague` 是它来自的赛季。 */
+    stash?: Record<string, QuoteResponse>;
+    stashLeague?: string;
+  },
   items: ItemDefinition[],
   now = Date.now(),
 ): MarketUpdate {
@@ -71,8 +92,10 @@ export function tencentSnapshot(
   if (!Object.keys(incoming.prices).length) throw new Error("poecurrency.top 没有返回可用报价");
   const cached = input.previousQuotes ?? parseQuotes(input.previousBody, byName, now);
   const quotes = mergeMarketQuotes(cached, incoming);
-  const divine = quotes.prices["divine-orb"];
-  const chaos = quotes.prices["chaos-orb"];
+  // 国服没有传奇报价：传奇用国际服的交易站挂牌做参考价，下面按国服的汇率折算成崇高石。
+  const merged = input.stash ? mergeStashQuotes(quotes, stashQuotes(input.stash, items, now)) : quotes;
+  const divine = merged.prices["divine-orb"];
+  const chaos = merged.prices["chaos-orb"];
   if (!divine || !chaos) throw new Error("poecurrency.top 缺少有效的神圣石或混沌石汇率");
 
   const divineToExalted = divine.amount;
@@ -82,7 +105,7 @@ export function tencentSnapshot(
   const capturedAt = divine.capturedAt < chaos.capturedAt ? divine.capturedAt : chaos.capturedAt;
   const rates = { divineToChaos, divineToExalted, capturedAt, source };
   const prices: Record<string, MarketPrice> = {};
-  for (const [id, quote] of Object.entries(quotes.prices)) {
+  for (const [id, quote] of Object.entries(merged.prices)) {
     const multiplier = quote.currency === "divine" ? divineToExalted : quote.currency === "chaos" ? chaosInExalted : 1;
     const amount = quote.amount * multiplier;
     if (positive(amount)) prices[id] = { ...quote, amount, currency: "exalted" };
@@ -91,5 +114,7 @@ export function tencentSnapshot(
     throw new Error("poecurrency.top 缺少有效物品报价");
   }
   prices["exalted-orb"] = { itemId: "exalted-orb", amount: 1, currency: "exalted", confidence: 1, capturedAt, source };
-  return { snapshot: marketSnapshot(input, "tencent", source, { prices, rates }, now), quotes };
+  const snapshot = marketSnapshot(input, "tencent", source, { prices, rates }, now);
+  if (input.stashLeague && Object.values(merged.prices).some((quote) => quote.source === UNIQUE_SOURCE)) snapshot.uniqueLeague = input.stashLeague;
+  return { snapshot, quotes: merged };
 }

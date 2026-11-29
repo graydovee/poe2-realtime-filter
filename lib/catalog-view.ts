@@ -16,6 +16,9 @@ const iconUrl = (path?: string | null) => {
   return path.startsWith("https://") ? path : `https://www.poe2wiki.net/images/${path}`;
 };
 
+/** 传奇条目的 ID 里用的名字：小写，字母和数字以外的字符换成连字符。 */
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
 type Category = { key: string; uniques?: string; children?: Category[] };
 /** 客户端的物品类别编号里属于装备的这些类别：每一条记录都是一个装备基底，选择器把每件分成普通基底和传奇两种条目。 */
 export const EQUIPMENT_CLASSES = new Set<number>(categoryTree.itemClasses.equipment);
@@ -73,32 +76,49 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
     marketItemId: item.id,
     matcher: { ...item.matcher, nonUnique: true },
   }));
-  // 传奇条目每件出了传奇的基底一个，归到「传奇」下对应的叶子：装备、药瓶、咒符、石板和圣物都会出传奇。
-  const uniqueVariants = itemCatalog.flatMap((item): ItemDefinition[] => {
+  // 传奇条目每件传奇一个，归到「传奇」下对应的叶子：装备、药瓶、咒符、石板和圣物都会出传奇。
+  // 基底上只有一件传奇时按基底匹配，沿用这个基底的条目 ID；有几件时按传奇的名字和基底匹配，各有一个新条目。
+  const uniqueVariants: ItemDefinition[] = [];
+  // 按基底合并的旧传奇条目只留给旧方案和旧分享码：读取时展开成这个基底上的全部传奇。
+  const legacyUniqueEntries: ItemDefinition[] = [];
+  const legacyUniqueGroups = new Map<string, ItemDefinition[]>();
+  for (const item of itemCatalog) {
     const names = metadata.uniques[item.name];
     const path = UNIQUE_PATHS.get(item.categoryPath.join("/"));
-    if (!names || !path || item.ambiguous || !item.matcher.baseType) return [];
+    if (!names || !path || item.ambiguous || !item.matcher.baseType) continue;
     const variants = Object.keys(names).sort();
-    const label = variants.join(" / ");
-    return [{
+    const several = variants.length > 1;
+    const localized = (locale: "cn" | "tw") => variants.map((name) => metadata.localizedUniqueNames[name]?.[locale] ?? name).join(" / ");
+    const entries = variants.map((name): ItemDefinition => ({
       ...item,
-      id: `unique:${item.id}`,
-      name: label,
-      localeNames: {
-        cn: variants.map((name) => metadata.localizedUniqueNames[name]?.cn ?? name).join(" / "),
-        tw: variants.map((name) => metadata.localizedUniqueNames[name]?.tw ?? name).join(" / "),
-        us: label,
-      },
+      id: several ? `unique:${item.id}:${slug(name)}` : `unique:${item.id}`,
+      name,
+      localeNames: { cn: metadata.localizedUniqueNames[name]?.cn ?? name, tw: metadata.localizedUniqueNames[name]?.tw ?? name, us: name },
       baseLocaleNames: item.localeNames,
       searchNames: Object.values(item.localeNames),
       category: "unique",
       categoryPath: path,
-      matcher: { ...item.matcher, rarity: "Unique" },
-      priceable: false,
+      // 按名字匹配的条目仍带着基底名：跟随基础特效时按基底在基础过滤器里找样式。
+      matcher: several ? { ...item.matcher, rarity: "Unique", uniqueName: `${name} ${item.name}` } : { ...item.matcher, rarity: "Unique" },
+      priceable: true,
+      marketKey: `${name} ${item.name}`,
       dropLevel: undefined,
-      iconUrl: (variants.length === 1 ? iconUrl(names[variants[0]]) : undefined) ?? item.iconUrl,
-    }];
-  });
+      iconUrl: iconUrl(names[name]) ?? item.iconUrl,
+    }));
+    uniqueVariants.push(...entries);
+    if (several) {
+      legacyUniqueGroups.set(`unique:${item.id}`, entries);
+      legacyUniqueEntries.push({
+        ...entries[0],
+        id: `unique:${item.id}`,
+        name: variants.join(" / "),
+        localeNames: { cn: localized("cn"), tw: localized("tw"), us: variants.join(" / ") },
+        matcher: { ...item.matcher, rarity: "Unique" },
+        priceable: false,
+        iconUrl: item.iconUrl,
+      });
+    }
+  }
   const concreteItems = [...itemCatalog.filter((item) => !equipmentIds.has(item.id) && !item.matcher.class), ...baseVariants, ...uniqueVariants];
 
   // 登记过的整类条目：成员是它的类别里的逐件物品。装备的每个类型按普通基底、传奇各派生一个带稀有度的整类变体。
@@ -123,13 +143,13 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
     }),
   ];
 
-  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...equipmentClassVariants];
+  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...legacyUniqueEntries, ...equipmentClassVariants];
   // 只能整类选择的分类（远征日志、任务物品）没有逐件物品，登记的整类条目就是选择器里的条目，放在它所代表的分类下。
   const classOnlyItems = classMatches
     .filter((match) => !match.members.length && !equipmentClassVariants.includes(match.item))
     .map((match) => ({ ...match.item, categoryPath: match.item.categoryPath.slice(0, -1) }));
 
-  return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems] };
+  return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems], uniques: uniqueVariants, legacyUniqueGroups };
 }
 
 export type CatalogNode = { key: string; path: string[]; items: ItemDefinition[]; children: CatalogNode[] };
@@ -168,7 +188,9 @@ type ShareCatalog = {
   current: Record<string, ShareAddress>;
   tree: ShareTree;
 };
-type ShareItems = Pick<ReturnType<typeof deriveCatalogView>, "filterItems" | "pickerItems">;
+type ShareItems = Pick<ReturnType<typeof deriveCatalogView>, "filterItems" | "pickerItems"> & {
+  legacyUniqueGroups?: Map<string, ItemDefinition[]>;
+};
 
 const pathKey = (path: ShareGroup["path"]) => JSON.stringify(path);
 const validPath = (path: unknown): path is string[] => Array.isArray(path) && path.length > 0
@@ -301,12 +323,14 @@ export function allocateShareTree(previous: ShareTreeData, previousGroups: Share
 /**
  * 导出用当前槽位和分类树。导入可访问已有路径和别名，退役槽位投影为 null。
  * activeSlots 是地址表里仍然存在的物品的槽位：物品改类后，旧分享码里整选它原来的分类，展开的仍是原来那些物品。
+ * 按基底合并的旧传奇条目的槽位只留给槽位列表，不在整选范围里。
  */
 export function projectShareCatalog(groups: ShareGroups, view: ShareItems, ordinals: unknown): ShareCatalog {
   const indexed = indexShareGroups(groups);
   const { tree, groupPaths } = indexShareTree(ordinals, indexed);
   const paths = currentPaths(view);
   const current = currentAddresses(indexed, paths);
+  const legacy = view.legacyUniqueGroups;
   return {
     groups: [...indexed.values()].map(({ id, path, bySlot }) => {
       const slots = bySlot.map((itemId) => paths.has(itemId) ? itemId : null);
@@ -314,7 +338,7 @@ export function projectShareCatalog(groups: ShareGroups, view: ShareItems, ordin
         id,
         slots,
         path: path === null ? null : groupPaths.get(id)!,
-        activeSlots: slots.flatMap((itemId, slot) => itemId === null ? [] : [slot]),
+        activeSlots: slots.flatMap((itemId, slot) => itemId === null || legacy?.has(itemId) ? [] : [slot]),
       };
     }),
     current,

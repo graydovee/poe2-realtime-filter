@@ -1,9 +1,10 @@
 import type { ItemDefinition } from "../lib/types";
 import { normalizeLeague } from "../lib/profile";
 import { NINJA_TYPES, parseExchange } from "./market-adapter.mjs";
-import { marketSnapshot, mergeMarketQuotes, type MarketQuotes, type MarketUpdate } from "./market-quotes";
+import { marketSnapshot, mergeMarketQuotes, mergeStashQuotes, stashQuotes, type MarketQuotes, type MarketUpdate, type QuoteResponse } from "./market-quotes";
+import { UNIQUE_SOURCE } from "./unique-market";
 
-type ExchangeResponse = { body: unknown; quoteTime?: string | null };
+type ExchangeResponse = QuoteResponse;
 
 function exchangeQuotes(
   payloads: Record<string, ExchangeResponse>, catalog: ItemDefinition[], now: number, legacy = false,
@@ -28,11 +29,20 @@ export function internationalSnapshot(input: {
   payloads: Record<string, ExchangeResponse>;
   previous?: Record<string, ExchangeResponse>;
   previousQuotes?: MarketQuotes;
+  /** poe.ninja 交易站的传奇挂牌，按类型；`stashLeague` 是它来自的赛季。 */
+  stash?: Record<string, ExchangeResponse>;
+  stashLeague?: string;
   lifetime: number;
 }, catalog: ItemDefinition[], now = Date.now()): MarketUpdate {
   const cached = input.previousQuotes ?? exchangeQuotes(input.previous ?? {}, catalog, now, true);
-  const quotes = mergeMarketQuotes(cached, exchangeQuotes(input.payloads, catalog, now));
+  let quotes = mergeMarketQuotes(cached, exchangeQuotes(input.payloads, catalog, now));
+  if (input.stash) quotes = mergeStashQuotes(quotes, stashQuotes(input.stash, catalog, now));
   if (!quotes.rates) throw new Error("poe.ninja 未返回完整的 D/C/E 汇率");
-  const snapshot = marketSnapshot({ ...input, league: normalizeLeague(input.league) }, "international", "poe.ninja PoE2 exchange (Most Popular)", quotes, now);
+  const league = normalizeLeague(input.league);
+  const snapshot = marketSnapshot({ ...input, league }, "international", "poe.ninja PoE2 exchange (Most Popular)", quotes, now);
+  // 永久服和赛季初的交易站还没有传奇挂牌，传奇报价取自当前赛季。
+  if (input.stashLeague && input.stashLeague !== league && Object.values(quotes.prices).some((price) => price.source === UNIQUE_SOURCE)) {
+    snapshot.uniqueLeague = input.stashLeague;
+  }
   return { snapshot, quotes };
 }

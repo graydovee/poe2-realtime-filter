@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -16,6 +16,8 @@ execFileSync(
     "lib/profile-validation.ts",
     "lib/rule-id.ts",
     "worker/tencent-market.ts",
+    "worker/international-market.ts",
+    "worker/unique-market.ts",
     "--outDir", output,
     "--module", "commonjs",
     "--target", "es2021",
@@ -25,6 +27,8 @@ execFileSync(
   ],
   { stdio: "pipe" },
 );
+// 行情适配器是现成的 ESM 模块，编译出来的国际服行情要引用它。
+copyFileSync("worker/market-adapter.mjs", path.join(output, "worker/market-adapter.mjs"));
 
 const core = require(path.join(output, "lib/filter-engine.js"));
 export const engine = { ...core, generateFilter: (profile, snapshot, options) =>
@@ -82,3 +86,6 @@ export const makeRule = (overrides = {}) => ({
 });
 
 export const tencent = require(path.join(output, "worker/tencent-market.js"));
+export const international = require(path.join(output, "worker/international-market.js"));
+export const marketQuotes = require(path.join(output, "worker/market-quotes.js"));
+export const uniqueMarket = require(path.join(output, "worker/unique-market.js"));

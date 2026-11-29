@@ -1,14 +1,15 @@
 import { toExalted } from "../lib/pricing";
-import { tencentCatalog, tencentSnapshot } from "../worker/tencent-market";
+import { referenceLeague, tencentCatalog, tencentSnapshot } from "../worker/tencent-market";
 import { generateFilter } from "../lib/filter-engine";
 import { inspectBaseFilter } from "../lib/baseline-effects";
 import { inspectBaseRules } from "../lib/base-overlays";
-import { FALLBACK_SNAPSHOT, ITEM_CATALOG, shareCatalog } from "../lib/data";
+import { FALLBACK_SNAPSHOT, ITEM_CATALOG, UNIQUE_ITEMS, shareCatalog } from "../lib/data";
 import { normalizeLeague } from "../lib/profile";
 import { validateProfile } from "../lib/profile-validation";
 import type { BaseOverlay, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
 import { internationalSnapshot } from "../worker/international-market";
 import { NINJA_TYPES } from "../worker/market-adapter.mjs";
+import { NINJA_STASH_TYPES } from "../worker/unique-market";
 
 function catalog(input: { economyLeagues?: Array<{ name: string; displayName?: string; hardcore?: boolean; isPrivate?: boolean }> }): LeagueCatalog {
   const leagues = new Map<string, LeagueOption>();
@@ -24,13 +25,18 @@ function catalog(input: { economyLeagues?: Array<{ name: string; displayName?: s
   return { leagues: [...leagues.values()], defaultLeague: [...leagues.values()].find((entry) => !entry.hardcore && !entry.permanent)?.id ?? "Standard", capturedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600000).toISOString() };
 }
 
+/** 行情解析用的目录：原始物品加上每件传奇一个的派生条目，两者的价格键都在里面。 */
+const PRICED_CATALOG = [...ITEM_CATALOG, ...UNIQUE_ITEMS];
+
 const api = {
   types: () => NINJA_TYPES,
+  stashTypes: () => NINJA_STASH_TYPES,
   catalog,
   shareCatalog,
-  snapshot: (input: Parameters<typeof internationalSnapshot>[0]) => internationalSnapshot(input, ITEM_CATALOG),
+  snapshot: (input: Parameters<typeof internationalSnapshot>[0]) => internationalSnapshot(input, PRICED_CATALOG),
+  referenceLeague: ({ league, catalog }: { league: string; catalog: LeagueCatalog }) => referenceLeague(league, catalog),
   tencentCatalog,
-  tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, ITEM_CATALOG),
+  tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, PRICED_CATALOG),
   validate: validateProfile,
   baseStyles: ({ text, audio }: { text: string; audio: Record<string, string> }) => inspectBaseFilter(text, audio),
   // 草稿里的修改可以还没填完，这里只读它的结构，不跑方案校验。

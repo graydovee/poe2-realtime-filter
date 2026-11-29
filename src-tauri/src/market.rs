@@ -16,6 +16,7 @@ use std::{
 
 const INDEX: &str = "https://poe.ninja/poe2/api/data/index-state";
 const EXCHANGE: &str = "https://poe.ninja/poe2/api/economy/exchange/current/overview";
+const STASH: &str = "https://poe.ninja/poe2/api/economy/stash/current/item/overview";
 const TENCENT_INDEX: &str = "https://poecurrency.top/api/season_list";
 const TENCENT_SUMMARY: &str = "https://poecurrency.top/api/summary";
 const MAX_RESPONSE: u64 = 8 * 1024 * 1024;
@@ -101,10 +102,10 @@ impl Market {
                 request = request.header(header::IF_MODIFIED_SINCE, modified);
             }
         }
-        let source = if self.server == Server::Tencent {
-            "poecurrency.top"
-        } else {
+        let source = if url.starts_with("https://poe.ninja/") {
             "poe.ninja"
+        } else {
+            "poecurrency.top"
         };
         let response = request
             .send()
@@ -188,6 +189,62 @@ impl Market {
         })))
     }
 
+    /// poe.ninja 的赛季列表。国服的赛季目录来自 poecurrency.top，传奇的参考价要按国际服的赛季去取。
+    fn ninja_leagues(&self) -> Result<Value> {
+        let path = self.root.join("ninja-leagues.json");
+        let _network = self.network.lock().map_err(|e| e.to_string())?;
+        let cached = read_json::<QuoteResponse>(&path);
+        let response = self.request(INDEX, &[], cached.as_ref(), false)?;
+        let catalog = engine::call("catalog", &response.body)?;
+        write_json(&path, &response)?;
+        Ok(catalog)
+    }
+
+    /// poe.ninja 交易站的传奇挂牌，每个类型一项。下载后只留下报价要用的字段，缓存里也存精简后的内容。
+    /// 调用方持有 `network` 锁；单个类型失败只缺这个类型。
+    fn stash(
+        &self,
+        url: &str,
+        league: &str,
+        types: &[String],
+        previous: Option<&SnapshotCache>,
+    ) -> HashMap<String, QuoteResponse> {
+        self.workers.install(|| {
+            types
+                .par_iter()
+                .filter_map(|kind| {
+                    let old = previous.and_then(|cache| cache.responses.get(&stash_key(kind)));
+                    let response =
+                        self.request(url, &[("league", league), ("type", kind)], old, true).ok()?;
+                    let body = trim_stash(response.body).ok()?;
+                    Some((kind.clone(), QuoteResponse { body, ..response }))
+                })
+                .collect()
+        })
+    }
+
+    /// 国服传奇的参考价：国际服同名赛季的交易站挂牌，那个赛季没有时用国际服当前赛季的。
+    /// 返回报价来自的赛季和各类型的响应。任何一步失败都返回 `None`，快照里只是没有传奇报价。
+    fn reference_stash(
+        &self,
+        league: &str,
+        previous: Option<&SnapshotCache>,
+    ) -> Option<(String, HashMap<String, QuoteResponse>)> {
+        let catalog = self.ninja_leagues().ok()?;
+        let current = catalog["defaultLeague"].as_str().unwrap_or_default().to_owned();
+        let reference: String =
+            engine::call("referenceLeague", json!({ "league": league, "catalog": catalog })).ok()?;
+        let types: Vec<String> = engine::call("stashTypes", Value::Null).ok()?;
+        let _network = self.network.lock().ok()?;
+        let mut responses = self.stash(STASH, &reference, &types, previous);
+        let mut league = reference.clone();
+        if !has_listings(&responses) && current != reference {
+            responses = self.stash(STASH, &current, &types, None);
+            league = current;
+        }
+        Some((league, responses))
+    }
+
     fn refresh_tencent(&self, league: &str, minutes: u32, catalog: &Value) -> Result<Value> {
         if !catalog["leagues"]
             .as_array()
@@ -212,6 +269,7 @@ impl Market {
         if current && self.catalog(true)?["defaultLeague"] != league {
             return Err("国服当前赛季已变化，请重新选择赛季".into());
         }
+        let stash = self.reference_stash(league, previous.as_ref());
         let update: MarketUpdate = engine::call(
             "tencentSnapshot",
             json!({
@@ -220,10 +278,16 @@ impl Market {
                 "previousBody": previous_response.map(|old| &old.body),
                 "previousQuotes": previous.as_ref().and_then(|cache| cache.quotes.as_ref()),
                 "lifetime": u64::from(minutes) * 120_000,
+                "stash": stash.as_ref().map(|(_, responses)| Value::Object(stash_payloads(responses))),
+                "stashLeague": stash.as_ref().map(|(league, _)| league),
             }),
         )?;
+        let mut responses = HashMap::from([("summary".into(), response)]);
+        if let Some((_, stash)) = &stash {
+            responses.extend(stash.iter().map(|(kind, response)| (stash_key(kind), response.clone())));
+        }
         let cache = SnapshotCache {
-            responses: HashMap::from([("summary".into(), response)]),
+            responses,
             snapshot: update.snapshot,
             quotes: Some(update.quotes),
         };
@@ -258,6 +322,24 @@ impl Market {
             .as_ref()
             .filter(|_| previous_quotes.is_none())
             .map(|cache| exchange_payloads(&cache.responses));
+        let stash_types: Vec<String> = engine::call("stashTypes", Value::Null)?;
+        let mut stash_league = league.to_owned();
+        let mut stash = self.stash(STASH, league, &stash_types, previous.as_ref());
+        // 永久服和赛季初的交易站还没有传奇挂牌，改用当前赛季的报价。
+        if !has_listings(&stash) {
+            if let Some(current) = catalog
+                .as_ref()
+                .ok()
+                .and_then(|catalog| catalog["defaultLeague"].as_str())
+                .filter(|current| *current != league)
+            {
+                let latest = self.stash(STASH, current, &stash_types, None);
+                if has_listings(&latest) {
+                    stash = latest;
+                    stash_league = current.to_owned();
+                }
+            }
+        }
         let update: MarketUpdate = engine::call(
             "snapshot",
             json!({
@@ -265,11 +347,15 @@ impl Market {
                 "payloads": payloads,
                 "previous": legacy_payloads,
                 "previousQuotes": previous_quotes,
+                "stash": Value::Object(stash_payloads(&stash)),
+                "stashLeague": stash_league,
                 "lifetime": u64::from(minutes) * 120_000,
             }),
         )?;
+        let mut cached = responses;
+        cached.extend(stash.iter().map(|(kind, response)| (stash_key(kind), response.clone())));
         let cache = SnapshotCache {
-            responses,
+            responses: cached,
             snapshot: update.snapshot,
             quotes: Some(update.quotes),
         };
@@ -288,6 +374,55 @@ fn exchange_payloads(responses: &HashMap<String, QuoteResponse>) -> HashMap<&str
             )
         })
         .collect()
+}
+
+fn stash_key(kind: &str) -> String {
+    format!("stash:{kind}")
+}
+
+/// 交易站的响应只留下计价通货、汇率和每行的名字、基底、报价、挂牌数、腐化标记。
+fn trim_stash(body: Value) -> Result<Value> {
+    let lines = body
+        .get("lines")
+        .and_then(Value::as_array)
+        .ok_or("poe.ninja 交易站响应缺少 lines")?;
+    let lines = lines
+        .iter()
+        .map(|line| {
+            json!({
+                "name": line["name"],
+                "baseType": line["baseType"],
+                "primaryValue": line["primaryValue"],
+                "listingCount": line["listingCount"],
+                "corrupted": line["corrupted"],
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "core": { "primary": body["core"]["primary"], "rates": body["core"]["rates"] },
+        "lines": lines,
+    }))
+}
+
+fn stash_payloads(responses: &HashMap<String, QuoteResponse>) -> serde_json::Map<String, Value> {
+    responses
+        .iter()
+        .map(|(kind, response)| {
+            (
+                kind.clone(),
+                json!({ "body": response.body, "quoteTime": response.quote_time() }),
+            )
+        })
+        .collect()
+}
+
+/// 这批响应里有没有传奇挂牌。
+fn has_listings(responses: &HashMap<String, QuoteResponse>) -> bool {
+    responses.values().any(|response| {
+        response.body["lines"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty())
+    })
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
@@ -349,6 +484,55 @@ mod tests {
             market.snapshot_path("HC Forbidden Rites")
         );
         server.join().unwrap();
+    }
+
+    #[test]
+    fn stash_requests_keep_only_the_listing_fields_and_skip_failed_types() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let body = r#"{"core":{"items":[],"rates":{"exalted":531.7,"chaos":7.59},"primary":"divine"},"lines":[{"id":727,"itemId":"Temporalis Silk Robe","name":"Temporalis","baseType":"Silk Robe","primaryValue":6649,"listingCount":10,"corrupted":false,"flavourText":"The body is a vessel for the soul.","explicitModifiers":[{"text":"(40-50)% increased Effect of Buffs on you"}],"sparkLine":{"totalChange":2.31,"data":[0,null,-2.96]}}]}"#;
+        let server = std::thread::spawn(move || {
+            for reply in [
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"stash\"\r\nDate: Fri, 21 Nov 2025 01:00:00 GMT\r\nConnection: close\r\n\r\n{}", body.len(), body),
+                "HTTP/1.1 304 Not Modified\r\nDate: Fri, 21 Nov 2025 02:00:00 GMT\r\nConnection: close\r\n\r\n".to_owned(),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                BufReader::new(&stream)
+                    .lines()
+                    .map_while(std::result::Result::ok)
+                    .take_while(|line| !line.is_empty())
+                    .for_each(drop);
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let market = Market::new(dir.path().to_path_buf(), Server::International).unwrap();
+        let types = vec!["UniqueArmours".to_owned()];
+        let first = market.stash(&url, "Runes of Aldur", &types, None);
+        let response = &first["UniqueArmours"];
+        assert_eq!(
+            response.body,
+            json!({
+                "core": { "primary": "divine", "rates": { "exalted": 531.7, "chaos": 7.59 } },
+                "lines": [{ "name": "Temporalis", "baseType": "Silk Robe", "primaryValue": 6649, "listingCount": 10, "corrupted": false }],
+            })
+        );
+        assert_eq!(response.quote_time(), Some("Fri, 21 Nov 2025 01:00:00 GMT"));
+        let cached = SnapshotCache {
+            responses: HashMap::from([(stash_key("UniqueArmours"), response.clone())]),
+            snapshot: Value::Null,
+            quotes: None,
+        };
+        let second = market.stash(&url, "Runes of Aldur", &types, Some(&cached));
+        assert_eq!(second["UniqueArmours"].body, response.body);
+        assert_eq!(second["UniqueArmours"].quote_time(), response.quote_time());
+        server.join().unwrap();
+        // 请求失败的类型不出现在结果里，其余类型照常返回。
+        let failed = vec!["UniqueArmours".to_owned(), "UniqueWeapons".to_owned()];
+        assert!(market.stash(&url, "Runes of Aldur", &failed, Some(&cached)).is_empty());
+        assert!(trim_stash(json!({ "lines": [] })).is_ok());
+        assert!(trim_stash(json!({ "core": {} })).is_err());
+        assert!(!has_listings(&HashMap::new()) && has_listings(&second));
     }
 
     #[test]

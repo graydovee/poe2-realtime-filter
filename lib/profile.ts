@@ -1,10 +1,10 @@
 import rulesData from "../data/default-rules.json";
-import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, PICKER_ITEMS, RETIRED_ITEM_IDS, legacyEffectItemId } from "./data";
+import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, PICKER_ITEMS, RETIRED_ITEM_IDS, UNIQUE_GROUPS, legacyEffectItemId } from "./data";
 import { DEFAULT_PROFILE } from "./default-profile";
 import type { BaseOverlay, FilterProfile, FilterRule, PriceCurrency, PricePoint, PriceRange } from "./types";
 
 const legacyEffectSnapshots = new Map(rulesData.rules.map((rule) => [rule.id, rule]));
-/** 选择器里显示的条目；不在其中的整类条目读取时换成它那一类的逐件物品。 */
+/** 选择器里显示的条目。 */
 const PICKER_ITEM_IDS = new Set(PICKER_ITEMS.map((item) => item.id));
 
 /** 对比快照的完整内容；JSON 对象里的字段顺序不代表编辑。 */
@@ -67,11 +67,12 @@ export function normalizeProfile(input: unknown): FilterProfile {
   if (raw.schemaVersion !== 2 && raw.schemaVersion !== 3) throw new Error("不支持的方案格式版本");
   // 物品目录里曾经有过、后来移除的物品不会掉落，读取时去掉。不认识的 ID 原样留着，由校验报错。
   const current = (id: unknown) => typeof id === "string" && (FILTER_ITEMS_BY_ID.has(id) || !RETIRED_ITEM_IDS.has(id));
-  // 选择器里不显示的整类条目（它代表的类别有逐件物品，例如换界石）换成这些逐件物品，方案里记的就是界面上能看到的条目。
+  // 选择器里不显示的条目换成它们代表的逐件物品，方案里记的就是界面上能看到的条目：整类条目（它代表的类别有逐件物品，例如换界石），以及按基底合并的旧传奇条目。
   const expand = (id: unknown): unknown[] => {
     if (typeof id !== "string") return [id];
-    const match = CLASS_MATCH_BY_ID.get(id);
-    return match && !PICKER_ITEM_IDS.has(id) && match.members.length ? match.members.map((item) => item.id) : [id];
+    if (PICKER_ITEM_IDS.has(id)) return [id];
+    const members = CLASS_MATCH_BY_ID.get(id)?.members ?? UNIQUE_GROUPS.get(id);
+    return members?.length ? members.map((item) => item.id) : [id];
   };
   const items = (ids: unknown[] | undefined) => Array.isArray(ids) ? ids.flatMap(expand).filter(current) as string[] : [];
   const rules = raw.rules.map((entry) => {

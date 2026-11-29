@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppStore, useEditorMarket } from "../../state/store";
+import { marketSource } from "../../../lib/pricing";
 import { StatusDot } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 
@@ -24,7 +25,7 @@ function EditorStatus() {
       <StatusDot tone={usable ? "sage" : "muted"} />
       <span className="truncate">
         {usable
-          ? `行情 ${selected.source} · ${new Date(selected.capturedAt).toLocaleString("zh-CN")}`
+          ? `行情 ${marketSource(selected)} · ${new Date(selected.capturedAt).toLocaleString("zh-CN")}`
           : "暂无可用行情"}
       </span>
     </span>

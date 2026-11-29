@@ -46,6 +46,10 @@ export const marketItemId = (item: ItemDefinition) => item.marketItemId ?? item.
 export const CLASS_MATCH_BY_ID = new Map(CLASS_MATCHES.map((match) => [match.item.id, match]));
 /** 每件逐件物品属于哪条整类匹配，生成器用它判断后面的规则有没有被整类块覆盖。 */
 export const CLASS_OF_ITEM = new Map(CLASS_MATCHES.flatMap((match) => match.members.map((item) => [item.id, match] as const)));
+/** 每件传奇一个的条目，带着传奇的行情报价。 */
+export const UNIQUE_ITEMS: ItemDefinition[] = catalogView.uniques;
+/** 按基底合并的旧传奇条目，以及每一条代表的逐件传奇。 */
+export const UNIQUE_GROUPS: ReadonlyMap<string, readonly ItemDefinition[]> = catalogView.legacyUniqueGroups;
 
 /** 物品目录的版本，写在分享码里。旧的分享地址无法继续沿用时加一。 */
 export const CATALOG_VERSION: number = catalogData.catalogVersion;
@@ -60,9 +64,10 @@ export const RETIRED_ITEM_IDS: ReadonlySet<string> = new Set(
     .filter((id) => !FILTER_ITEMS_BY_ID.has(id)),
 );
 
-/** 价格档默认匹配的四个分类：通货、玩法、符文和精髓，也就是按件计价的通货和材料。 */
-const PRICED_ROOTS = new Set(["currency", "gameplay", "runes", "essences"]);
-const pricedItemIds = ITEM_CATALOG.filter((item) => PRICED_ROOTS.has(item.categoryPath[0]) && !item.matcher.class).map((item) => item.id);
+/** 价格档默认匹配的五个分类：通货、传奇、玩法、符文和精髓。 */
+const PRICED_ROOTS = new Set(["currency", "uniques", "gameplay", "runes", "essences"]);
+const pricedItemIds = [...ITEM_CATALOG, ...UNIQUE_ITEMS]
+  .filter((item) => PRICED_ROOTS.has(item.categoryPath[0]) && !item.matcher.class).map((item) => item.id);
 
 /** 四个价格档各自跟随的通货，按规则 ID 对应。 */
 export const DEFAULT_EFFECT_ITEMS = {
@@ -78,7 +83,7 @@ export function legacyEffectItemId(ruleId: string): string | undefined {
     : undefined;
 }
 
-/** 新方案的四个价格档，每档默认匹配通货、玩法、符文和精髓四个分类里的物品。 */
+/** 新方案的四个价格档，每档默认匹配通货、传奇、玩法、符文和精髓五个分类里的物品。 */
 export const DEFAULT_RULES: FilterRule[] = (rulesData as { rules: FilterRule[] }).rules.map((rule) => ({
   id: rule.id, name: rule.name, enabled: true, hidden: false, baselineEffectItemId: legacyEffectItemId(rule.id),
   target: { ...rule.target, itemIds: [...pricedItemIds], itemEnabled: true },

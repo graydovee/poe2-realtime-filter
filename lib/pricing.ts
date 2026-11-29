@@ -47,6 +47,11 @@ export function displayPrice(divines: number, rates?: MarketRates): PricePoint {
   return { amount: divines * rates.divineToExalted, currency: "exalted" };
 }
 
+/** 行情来源的显示文字。传奇的报价来自国际服的赛季时写明赛季。 */
+export function marketSource(snapshot: MarketSnapshot): string {
+  return snapshot.uniqueLeague ? `${snapshot.source}，传奇报价来自 poe.ninja ${snapshot.uniqueLeague}` : snapshot.source;
+}
+
 /** 区间端点里用到的锚点通货（没有汇率、需要行情报价才能换算的单位）。 */
 export function anchorItemIds(point?: PricePoint): string[] {
   return point?.currency === "annulment" ? [ANNULMENT_ITEM_ID] : [];

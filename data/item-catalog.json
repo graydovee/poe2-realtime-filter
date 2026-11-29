@@ -40982,7 +40982,54 @@
         "ultra-greatsword": 999,
         "vampiric-blade": 1000,
         "class-waystones": 1001,
-        "golden-obi": 1002
+        "golden-obi": 1002,
+        "unique:amber-amulet": 1003,
+        "unique:amethyst-ring": 1004,
+        "unique:azure-amulet": 1005,
+        "unique:bloodstone-amulet": 1006,
+        "unique:chiming-staff": 1007,
+        "unique:crimson-amulet": 1008,
+        "unique:diamond": 1009,
+        "unique:emerald-ring": 1010,
+        "unique:explorer-armour": 1011,
+        "unique:fine-belt": 1012,
+        "unique:garment": 1013,
+        "unique:gold-amulet": 1014,
+        "unique:gold-ring": 1015,
+        "unique:heavy-belt": 1016,
+        "unique:iron-ring": 1017,
+        "unique:irradiated-tablet": 1018,
+        "unique:jade-amulet": 1019,
+        "unique:knight-armour": 1020,
+        "unique:lapis-amulet": 1021,
+        "unique:lazuli-ring": 1022,
+        "unique:linen-belt": 1023,
+        "unique:linen-wraps": 1024,
+        "unique:moulded-mitts": 1025,
+        "unique:omen-crest-shield": 1026,
+        "unique:overseer-tablet": 1027,
+        "unique:pearl-ring": 1028,
+        "unique:prismatic-ring": 1029,
+        "unique:rawhide-belt": 1030,
+        "unique:revered-vestments": 1031,
+        "unique:ring": 1032,
+        "unique:ruby": 1033,
+        "unique:ruby-ring": 1034,
+        "unique:rusted-greathelm": 1035,
+        "unique:sapphire": 1036,
+        "unique:sapphire-ring": 1037,
+        "unique:shrine-sceptre": 1038,
+        "unique:silk-robe": 1039,
+        "unique:solar-amulet": 1040,
+        "unique:stellar-amulet": 1041,
+        "unique:timeless-jewel": 1042,
+        "unique:topaz-ring": 1043,
+        "unique:torment-club": 1044,
+        "unique:tribal-mask": 1045,
+        "unique:two-stone-ring": 1046,
+        "unique:ultimate-life-flask": 1047,
+        "unique:utility-belt": 1048,
+        "unique:wide-belt": 1049
       }
     },
     "81": {
@@ -43692,7 +43739,31 @@
         "unique:lunar-amulet": 7,
         "unique:solar-amulet": 8,
         "unique:stellar-amulet": 9,
-        "unique:veridical-chain": 10
+        "unique:veridical-chain": 10,
+        "unique:amber-amulet:carnage-heart": 11,
+        "unique:amber-amulet:revered-resin": 12,
+        "unique:amber-amulet:xoph-s-blood": 13,
+        "unique:azure-amulet:the-everlasting-gaze": 14,
+        "unique:azure-amulet:ungil-s-harmony": 15,
+        "unique:bloodstone-amulet:the-anvil": 16,
+        "unique:bloodstone-amulet:yoke-of-suffering": 17,
+        "unique:crimson-amulet:idol-of-uldurn": 18,
+        "unique:crimson-amulet:igniferis": 19,
+        "unique:gold-amulet:eye-of-chayula": 20,
+        "unique:gold-amulet:serpent-s-egg": 21,
+        "unique:jade-amulet:choir-of-the-storm": 22,
+        "unique:jade-amulet:defiance-of-destiny": 23,
+        "unique:jade-amulet:surefooted-sigil": 24,
+        "unique:lapis-amulet:ligurium-talisman": 25,
+        "unique:lapis-amulet:stone-of-lazhwar": 26,
+        "unique:lapis-amulet:the-pandemonius": 27,
+        "unique:solar-amulet:beacon-of-azis": 28,
+        "unique:solar-amulet:fireflower": 29,
+        "unique:solar-amulet:immaculate-adherence": 30,
+        "unique:stellar-amulet:astramentis": 31,
+        "unique:stellar-amulet:fixation-of-yix": 32,
+        "unique:stellar-amulet:hinekora-s-sight": 33,
+        "unique:stellar-amulet:strugglescream": 34
       }
     },
     "184": {
@@ -43712,7 +43783,22 @@
         "unique:plate-belt": 7,
         "unique:rawhide-belt": 8,
         "unique:utility-belt": 9,
-        "unique:wide-belt": 10
+        "unique:wide-belt": 10,
+        "unique:fine-belt:darkness-enthroned": 11,
+        "unique:fine-belt:shavronne-s-satchel": 12,
+        "unique:heavy-belt:headhunter": 13,
+        "unique:heavy-belt:waistgate": 14,
+        "unique:heavy-belt:zerphi-s-genesis": 15,
+        "unique:linen-belt:keelhaul": 16,
+        "unique:linen-belt:umbilicus-immortalis": 17,
+        "unique:rawhide-belt:meginord-s-girdle": 18,
+        "unique:rawhide-belt:midnight-braid": 19,
+        "unique:utility-belt:cat-o-nine-tails": 20,
+        "unique:utility-belt:ingenuity": 21,
+        "unique:utility-belt:mageblood": 22,
+        "unique:wide-belt:birthright-buckle": 23,
+        "unique:wide-belt:byrnabas": 24,
+        "unique:wide-belt:the-gnashing-sash": 25
       }
     },
     "185": {
@@ -43747,7 +43833,9 @@
         "unique:gargantuan-mana-flask": 1,
         "unique:transcendent-mana-flask": 2,
         "unique:ultimate-life-flask": 3,
-        "unique:ultimate-mana-flask": 4
+        "unique:ultimate-mana-flask": 4,
+        "unique:ultimate-life-flask:olroth-s-resolve": 5,
+        "unique:ultimate-life-flask:opportunity": 6
       }
     },
     "187": {
@@ -43762,7 +43850,20 @@
         "unique:ruby": 2,
         "unique:sapphire": 3,
         "unique:time-lost-diamond": 4,
-        "unique:timeless-jewel": 5
+        "unique:timeless-jewel": 5,
+        "unique:diamond:controlled-metamorphosis": 6,
+        "unique:diamond:flesh-crucible": 7,
+        "unique:diamond:from-nothing": 8,
+        "unique:diamond:heart-of-the-well": 9,
+        "unique:diamond:megalomaniac": 10,
+        "unique:diamond:prism-of-belief": 11,
+        "unique:diamond:the-adorned": 12,
+        "unique:ruby:grand-spectrum": 13,
+        "unique:ruby:split-personality": 14,
+        "unique:sapphire:grand-spectrum": 15,
+        "unique:sapphire:voices": 16,
+        "unique:timeless-jewel:heroic-tragedy": 17,
+        "unique:timeless-jewel:undying-hate": 18
       }
     },
     "188": {
@@ -43785,7 +43886,44 @@
         "unique:sapphire-ring": 10,
         "unique:topaz-ring": 11,
         "unique:two-stone-ring": 12,
-        "unique:unset-ring": 13
+        "unique:unset-ring": 13,
+        "unique:amethyst-ring:blackflame": 14,
+        "unique:amethyst-ring:ming-s-heart": 15,
+        "unique:amethyst-ring:original-sin": 16,
+        "unique:amethyst-ring:veilpiercer": 17,
+        "unique:emerald-ring:death-rush": 18,
+        "unique:emerald-ring:thief-s-torment": 19,
+        "unique:emerald-ring:vigilant-view": 20,
+        "unique:gold-ring:andvarius": 21,
+        "unique:gold-ring:perandus-seal": 22,
+        "unique:gold-ring:ventor-s-gamble": 23,
+        "unique:iron-ring:blackheart": 24,
+        "unique:iron-ring:icefang-orbit": 25,
+        "unique:iron-ring:prized-pain": 26,
+        "unique:iron-ring:venopuncture": 27,
+        "unique:lazuli-ring:doedre-s-damning": 28,
+        "unique:lazuli-ring:glowswarm": 29,
+        "unique:lazuli-ring:seed-of-cataclysm": 30,
+        "unique:pearl-ring:evergrasping-ring": 31,
+        "unique:pearl-ring:heartbound-loop": 32,
+        "unique:pearl-ring:snakepit": 33,
+        "unique:prismatic-ring:gifts-from-above": 34,
+        "unique:prismatic-ring:the-taming": 35,
+        "unique:ring:eshtera-s-path": 36,
+        "unique:ring:kalandra-s-touch": 37,
+        "unique:ring:safrin-s-resolve": 38,
+        "unique:ring:zaida-s-longevity": 39,
+        "unique:ruby-ring:blistering-bond": 40,
+        "unique:ruby-ring:cracklecreep": 41,
+        "unique:sapphire-ring:dream-fragments": 42,
+        "unique:sapphire-ring:polcirkeln": 43,
+        "unique:sapphire-ring:whisper-of-the-brotherhood": 44,
+        "unique:topaz-ring:call-of-the-brotherhood": 45,
+        "unique:topaz-ring:levinstone": 46,
+        "unique:topaz-ring:the-burrower": 47,
+        "unique:two-stone-ring:berek-s-grip": 48,
+        "unique:two-stone-ring:berek-s-pass": 49,
+        "unique:two-stone-ring:berek-s-respite": 50
       }
     },
     "189": {
@@ -43861,7 +43999,18 @@
         "unique:votive-raiment": 63,
         "unique:waxed-jacket": 64,
         "unique:wayfarer-jacket": 65,
-        "unique:raider-plate": 66
+        "unique:raider-plate": 66,
+        "unique:explorer-armour:belly-of-the-beast": 67,
+        "unique:explorer-armour:pragmatism": 68,
+        "unique:garment:skin-of-the-loyal": 69,
+        "unique:garment:tabula-rasa": 70,
+        "unique:knight-armour:perfidy": 71,
+        "unique:knight-armour:the-sunken-vessel": 72,
+        "unique:knight-armour:widow-s-reign": 73,
+        "unique:revered-vestments:geofri-s-sanctuary": 74,
+        "unique:revered-vestments:the-unleashed": 75,
+        "unique:silk-robe:cloak-of-flame": 76,
+        "unique:silk-robe:temporalis": 77
       }
     },
     "190": {
@@ -43940,7 +44089,11 @@
         "unique:tethering-bands": 32,
         "unique:titan-mitts": 33,
         "unique:torn-gloves": 34,
-        "unique:utility-wraps": 35
+        "unique:utility-wraps": 35,
+        "unique:linen-wraps:blessed-bonds": 36,
+        "unique:linen-wraps:killjoy": 37,
+        "unique:moulded-mitts:atziri-s-acuity": 38,
+        "unique:moulded-mitts:hateforge": 39
       }
     },
     "192": {
@@ -43998,7 +44151,11 @@
         "unique:visored-helm": 45,
         "unique:warrior-greathelm": 46,
         "unique:wicker-tiara": 47,
-        "unique:wrapped-greathelm": 48
+        "unique:wrapped-greathelm": 48,
+        "unique:rusted-greathelm:horns-of-bynden": 49,
+        "unique:rusted-greathelm:wings-of-caelyn": 50,
+        "unique:tribal-mask:glimpse-of-chaos": 51,
+        "unique:tribal-mask:the-vertex": 52
       }
     },
     "193": {
@@ -44029,7 +44186,12 @@
         "unique:irradiated-tablet": 3,
         "unique:overseer-tablet": 4,
         "unique:ritual-tablet": 5,
-        "unique:expedition-tablet": 6
+        "unique:expedition-tablet": 6,
+        "unique:irradiated-tablet:mastered-domain": 7,
+        "unique:irradiated-tablet:the-grand-project": 8,
+        "unique:irradiated-tablet:visions-of-paradise": 9,
+        "unique:overseer-tablet:cruel-hegemony": 10,
+        "unique:overseer-tablet:season-of-the-hunt": 11
       }
     },
     "195": {
@@ -44108,7 +44270,9 @@
         "unique:sigil-crest-shield": 15,
         "unique:splintered-tower-shield": 16,
         "unique:vaal-tower-shield": 17,
-        "unique:venerable-defender": 18
+        "unique:venerable-defender": 18,
+        "unique:omen-crest-shield:mahuxotl-s-machination": 19,
+        "unique:omen-crest-shield:rise-of-the-phoenix": 20
       }
     },
     "199": {
@@ -44127,7 +44291,9 @@
         "unique:spiked-club": 6,
         "unique:torment-club": 7,
         "unique:warpick": 8,
-        "unique:wooden-club": 9
+        "unique:wooden-club": 9,
+        "unique:torment-club:mj-lner": 10,
+        "unique:torment-club:olrovasara": 11
       }
     },
     "200": {
@@ -44140,7 +44306,12 @@
         "unique:omen-sceptre": 0,
         "unique:rattling-sceptre": 1,
         "unique:shrine-sceptre": 2,
-        "unique:stoic-sceptre": 3
+        "unique:stoic-sceptre": 3,
+        "unique:shrine-sceptre:guiding-palm-of-the-eye": 4,
+        "unique:shrine-sceptre:guiding-palm-of-the-heart": 5,
+        "unique:shrine-sceptre:guiding-palm-of-the-mind": 6,
+        "unique:shrine-sceptre:palm-of-the-dreamer": 7,
+        "unique:shrine-sceptre:sacred-flame": 8
       }
     },
     "201": {
@@ -44244,7 +44415,9 @@
         "unique:pyrophyte-staff": 5,
         "unique:ravenous-staff": 6,
         "unique:reflecting-staff": 7,
-        "unique:voltaic-staff": 8
+        "unique:voltaic-staff": 8,
+        "unique:chiming-staff:sire-of-shards": 9,
+        "unique:chiming-staff:the-burden-of-shadows": 10
       }
     },
     "207": {

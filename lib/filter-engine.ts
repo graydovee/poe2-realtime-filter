@@ -1,9 +1,9 @@
 import { hiddenByOverlays, inspectBaseStyles } from "./baseline-effects";
 import { applyOverlays, overlayWarnings, resolveOverlays, type OverlayState } from "./base-overlays";
-import { CLASS_MATCHES, CLASS_MATCH_BY_ID, CLASS_OF_ITEM, FALLBACK_SNAPSHOT, FILTER_ITEMS_BY_ID, ITEM_CATALOG, marketItemId, type ClassMatch } from "./data";
+import { CLASS_MATCHES, CLASS_MATCH_BY_ID, CLASS_OF_ITEM, FALLBACK_SNAPSHOT, FILTER_ITEMS_BY_ID, ITEM_CATALOG, UNIQUE_ITEMS, marketItemId, type ClassMatch } from "./data";
 import { DROP_KEYS, dropInterval, dropLines, rarityInterval, type Interval } from "./drop-conditions";
 import { parseFilterBlocks, soundLine } from "./filter-blocks";
-import { toExalted } from "./pricing";
+import { marketSource, toExalted } from "./pricing";
 import type {
   BaseOverlay,
   FilterProfile,
@@ -51,7 +51,9 @@ function quote(value: string): string {
 export function matcherLines(item: ItemDefinition, withRarity = true): string[] {
   const lines: string[] = [];
   if (item.matcher.class) lines.push("\tClass == " + quote(item.matcher.class));
-  if (item.matcher.baseType) lines.push("\tBaseType == " + quote(item.matcher.baseType));
+  // 传奇的名字和基底连写，按子串匹配，区分同一基底上的几件传奇。
+  if (item.matcher.uniqueName) lines.push("\tBaseType " + quote(item.matcher.uniqueName));
+  else if (item.matcher.baseType) lines.push("\tBaseType == " + quote(item.matcher.baseType));
   // 未切割宝石每个等级共用一个基底，靠 GemLevel 区分。
   if (item.matcher.gemLevel !== undefined) lines.push("\tGemLevel = " + item.matcher.gemLevel);
   // 换界石每个阶数是一件独立物品，靠 WaystoneTier 区分。
@@ -89,6 +91,9 @@ function encloses(outer: Interval, inner: Interval): boolean {
 
 type Candidate = { rule: FilterRule; item: ItemDefinition };
 
+/** 规则之间和跳过物品之间按它比较是不是同一件物品：逐件物品的基底，按名字匹配的传奇是名字加基底。 */
+const matchKey = (item: ItemDefinition) => item.matcher.uniqueName ?? item.matcher.baseType;
+
 function candidateRarity({ item, rule }: Candidate): Interval {
   const drop = rule.target.dropConditions;
   return rarityInterval(item, drop?.rarity?.enabled ? drop.rarity.value : drop?.unidentifiedTier?.enabled ? "Rare" : undefined);
@@ -97,7 +102,9 @@ function candidateRarity({ item, rule }: Candidate): Interval {
 function covers(earlier: Candidate, current: Candidate): boolean {
   const outer = earlier.item.matcher;
   const inner = current.item.matcher;
-  if (outer.baseType && outer.baseType !== inner.baseType) return false;
+  const outerKey = matchKey(earlier.item);
+  const innerKey = matchKey(current.item);
+  if (outerKey && outerKey !== innerKey) return false;
   if (outer.gemLevel !== inner.gemLevel) return false;
   // 整类条目不限阶数，盖得住它那一类里的每一阶换界石；选定一阶的块只盖得住同一阶。
   if (outer.waystoneTier !== undefined && outer.waystoneTier !== inner.waystoneTier) return false;
@@ -129,7 +136,7 @@ function overlapsSkipped(item: ItemDefinition, skipped: ItemDefinition[]): boole
         || other.matcher.waystoneTier === item.matcher.waystoneTier;
       return false;
     }
-    if (!other.matcher.baseType || other.matcher.baseType !== item.matcher.baseType) return false;
+    if (!matchKey(other) || matchKey(other) !== matchKey(item)) return false;
     if (other.matcher.gemLevel !== item.matcher.gemLevel) return false;
     if (item.matcher.class && other.matcher.class && item.matcher.class !== other.matcher.class) return false;
     const [lo, hi] = rarityInterval(item);
@@ -297,11 +304,15 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const warnings = Object.values(inherited).flatMap(({ warning }) => warning ? [warning] : []);
   if (standalone && baselineEffectItemIds.size) warnings.push("跟随基础过滤器的规则使用游戏默认样式。");
   const soundFiles = new Set<string>();
-  const exaltedValues = new Map(ITEM_CATALOG.map((item) => {
-    const price = item.priceable ? snapshot.prices[item.id] : undefined;
-    return [item.id, price && snapshot.rates ? toExalted({ amount: price.amount, currency: price.currency }, snapshot.rates) : undefined];
+  // 传奇条目是从基底派生的，不在原始目录里；价格表和「整个目录」的价格规则都把它们算上。
+  const pricedItems = [...ITEM_CATALOG, ...UNIQUE_ITEMS];
+  const exaltedValues = new Map(pricedItems.map((item) => {
+    const price = item.priceable ? snapshot.prices[marketItemId(item)] : undefined;
+    return [marketItemId(item), price && snapshot.rates ? toExalted({ amount: price.amount, currency: price.currency }, snapshot.rates) : undefined];
   }));
   const unpriced = ITEM_CATALOG.filter((item) => item.priceable && exaltedValues.get(item.id) === undefined).length;
+  // 没有有效挂牌的传奇很常见，它们只是交给基础过滤器，不算警告。
+  const unpricedUniques = UNIQUE_ITEMS.filter((item) => exaltedValues.get(item.id) === undefined).length;
   // 整类条目不算歧义项：它们要么由全选换出来，要么不可选。
   const ambiguous = ITEM_CATALOG.filter((item) => item.ambiguous && !item.matcher.class).length;
   const exclusions = [...skipped].map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item));
@@ -313,7 +324,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     // 没选物品时规则作用于整个目录，但整类条目只在被选中（或由全选换出来）时才生成规则。
     const selectedItems = useItems
       ? [...new Set(itemIds)].map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item))
-      : ITEM_CATALOG.filter((item) => !item.matcher.class);
+      : pricedItems.filter((item) => !item.matcher.class);
     const sourceItemId = rule.baselineEffectItemId;
     const actions = sourceItemId === undefined ? effectLines(rule, options.distinguishCustom ?? false) : inherited[sourceItemId]?.actions ?? [];
     // 整类条目排在它覆盖的逐件物品前面，后面的规则才能判断自己有没有被覆盖。
@@ -334,7 +345,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
       const exaltedValue = item.priceable ? exaltedValues.get(marketItemId(item)) : undefined;
       if (!matches(rule, item, exaltedValue, snapshot)) continue;
       eligibleCount += 1;
-      const key = item.matcher.baseType ?? "";
+      const key = matchKey(item) ?? "";
       const prior = priorByBase.get(key) ?? [];
       const candidate = { rule, item };
       if (prior.some((earlier) => covers(earlier, candidate)) || (key && priorByBase.get("")?.some((earlier) => covers(earlier, candidate)))) continue;
@@ -415,7 +426,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   if (baseline !== null && hiddenBlocks.size && snapshot.rates) {
     const floor = snapshot.rates.divineToExalted;
     editedHidden.push(...hiddenByOverlays(baseText ?? "", hiddenBlocks,
-      ITEM_CATALOG.filter((item) => item.priceable && (exaltedValues.get(marketItemId(item)) ?? 0) >= floor).map((item) => item.id))
+      pricedItems.filter((item) => item.priceable && (exaltedValues.get(marketItemId(item)) ?? 0) >= floor).map((item) => item.id))
       .map((item) => ({ item, exaltedValue: exaltedValues.get(marketItemId(item)) })));
   }
 
@@ -429,7 +440,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
       ? ["# Base rule edits: " + appliedOverlays + " applied" + (disabledOverlays ? `, ${disabledOverlays} disabled` : "")
         + (invalidOverlays ? `, ${invalidOverlays} invalid` : "")]
       : []),
-    "# Market: " + snapshot.source + (options.includeMarketTimestamp === false ? "" : " @ " + snapshot.capturedAt),
+    "# Market: " + marketSource(snapshot) + (options.includeMarketTimestamp === false ? "" : " @ " + snapshot.capturedAt),
     standalone ? "# Unmatched items: game defaults" : "# Safety: Unspecified actions are handled by the base filter.",
     "",
   ].join("\n");
@@ -445,6 +456,6 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     fileName: "poe2-filter-" + league.toLowerCase().replace(/[^a-z0-9]+/g, "-") + (options.baselineName || standalone ? "" : "-" + BASELINE_NAMES[profile.strictness].toLowerCase()) + ".filter",
     soundFiles: [...soundFiles],
     appliedRules: [...applied.values()].map(({ rule, count }) => ({ ruleId: rule.id, ruleName: rule.name, itemCount: count })),
-    safetyReport: { ...safetyReport, unpricedItems: unpriced, ambiguousItems: ambiguous },
+    safetyReport: { ...safetyReport, unpricedItems: unpriced + unpricedUniques, ambiguousItems: ambiguous },
   };
 }

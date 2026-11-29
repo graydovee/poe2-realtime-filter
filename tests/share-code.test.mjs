@@ -52,7 +52,8 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
     assert.deepEqual(Object.keys(group).sort(), ["activeSlots", "id", "path", "slots"]);
     assert.equal(group.id, id);
     // 有效的槽位是地址表里仍然存在的物品，不只是当前地址：改类物品的旧地址也留着，旧分享码整选它原来的分类时用得上。
-    assert.deepEqual(group.activeSlots, group.slots.flatMap((itemId, slot) => itemId === null ? [] : [slot]));
+    // 按基底合并的旧传奇条目的槽位只留给槽位列表，不在整选范围里。
+    assert.deepEqual(group.activeSlots, group.slots.flatMap((itemId, slot) => itemId === null || data.UNIQUE_GROUPS.has(itemId) ? [] : [slot]));
     const { path } = catalog.shareGroups[id];
     assert.deepEqual(group.path, path === null ? null : ordinalPath(catalog.shareTree, path));
     if (path !== null) assert.equal(shareNode(projection.tree, group.path).group, id);
@@ -60,7 +61,9 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   const groupPath = (itemId) => catalog.shareGroups[projection.current[itemId][0]].path;
   assert.deepEqual(groupPath("class-quest-items"), ["other", "quest-items"]);
   assert.deepEqual(groupPath("base:omen-crest-shield"), ["equipment", "off-hand", "shields-str-int"]);
-  assert.deepEqual(groupPath("unique:omen-crest-shield"), ["uniques", "off-hand", "shields"]);
+  assert.deepEqual(groupPath("unique:omen-crest-shield:mahuxotl-s-machination"), ["uniques", "off-hand", "shields"]);
+  // 按基底合并的旧传奇条目只用于读取，当前地址在选择器未展示的组里。
+  assert.equal(groupPath("unique:omen-crest-shield"), null);
   assert.equal(groupPath("omen-crest-shield"), null);
   assert.equal(groupPath("base:class-shields"), null);
   // 固定几处已分配地址，目录后续更新继续保留这些号码。
@@ -85,13 +88,15 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   }
 });
 
-test("默认价格档的物品正好是通货、玩法、符文、精髓四个分类整选的结果", () => {
+test("默认价格档的物品正好是通货、传奇、玩法、符文、精髓五个分类整选的结果", () => {
   const projection = data.shareCatalog();
   const nodeAt = (path) => shareNode(projection.tree, ordinalPath(catalog.shareTree, path));
-  const pricedRoots = [["currency"], ["gameplay"], ["runes"], ["essences"]];
+  const pricedRoots = [["currency"], ["uniques"], ["gameplay"], ["runes"], ["essences"]];
+  const picker = new Set(data.PICKER_ITEMS.map((item) => item.id));
   for (const rule of data.DEFAULT_RULES) {
     // 整类条目（远征日志）在选择器里，但它没有行情，不在价格档的物品范围里。
-    const selected = [...new Set(pricedRoots.flatMap((path) => selectedIds(projection, nodeAt(path))))].filter((id) => !data.FILTER_ITEMS_BY_ID.get(id).matcher.class);
+    const selected = [...new Set(pricedRoots.flatMap((path) => selectedIds(projection, nodeAt(path))))]
+      .filter((id) => picker.has(id) && !data.FILTER_ITEMS_BY_ID.get(id).matcher.class);
     assert.deepEqual([...selected].sort(), [...rule.target.itemIds].sort(), rule.id);
   }
   // 分类重排后，新分类的分组号接在原有的分组之后。
@@ -182,8 +187,10 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   writeFixture("item-drop-metadata.json", changedMetadata);
 
   const addedId = "unique:avian-targe";
+  const removedUniques = ["unique:omen-crest-shield:mahuxotl-s-machination", "unique:omen-crest-shield:rise-of-the-phoenix"];
   assert.throws(() => projectShareCatalog(catalog.shareGroups, deriveCatalogView(items, changedMetadata), catalog.shareTree), /缺少当前分享码槽位/);
-  assert.ok(!deriveCatalogView(items, changedMetadata).pickerItems.some((item) => item.id === "unique:omen-crest-shield"));
+  // 这个基底上没有传奇了：逐件传奇的条目和按基底合并的旧条目一起从目录里去掉。
+  assert.ok(!deriveCatalogView(items, changedMetadata).filterItems.some((item) => [...removedUniques, "unique:omen-crest-shield"].includes(item.id)));
   const updater = path.join(root, "scripts/sync-share-addresses.mjs");
   execFileSync(process.execPath, [updater], { cwd: workspace });
   const updated = readJson(catalogFile);
@@ -204,7 +211,7 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   assert.equal(resolve(next, oldWaystones), "waystone-tier-1");
 
   const movedId = "divine-orb";
-  const retiredId = "unique:omen-crest-shield";
+  const retiredId = removedUniques[0];
   const movedFrom = previous.current[movedId];
   const movedTo = next.current[movedId];
   assert.notEqual(movedFrom[0], movedTo[0]);
@@ -227,6 +234,11 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   assert.equal(resolve(next, [next.groups.length, 0]), undefined);
   assert.deepEqual(next.current[addedId], [retiredGroup, previous.groups[retiredGroup].slots.length]);
   assert.equal(resolve(next, next.current[addedId]), addedId);
+  // 按基底合并的旧传奇条目跟着退役：它在选择器未展示的组里的当前地址，和盾牌分类里的旧地址，都还原不出物品。
+  const legacy = previous.current["unique:omen-crest-shield"];
+  assert.equal(next.current["unique:omen-crest-shield"], undefined);
+  assert.equal(resolve(next, legacy), null);
+  assert.equal(resolve(next, [retiredGroup, catalog.shareGroups[retiredGroup].slots["unique:omen-crest-shield"]]), null);
 
   const updatedBytes = readFileSync(catalogFile, "utf8");
   execFileSync(process.execPath, [updater], { cwd: workspace });
