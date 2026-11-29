@@ -7,9 +7,10 @@ import { Check, ChevronDown, ChevronRight, Coins, Gem, Layers, Package, SearchX,
 import { canFollowBaselineItem } from "../../lib/baseline-effects";
 import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
-import { FILTER_ITEMS_BY_ID, PICKER_ITEMS } from "../../lib/data";
-import type { ItemDefinition, Locale } from "../../lib/types";
-import { useAppStore } from "../state/store";
+import { FILTER_ITEMS_BY_ID, PICKER_ITEMS, marketItemId } from "../../lib/data";
+import { CURRENCY_ITEMS, CURRENCY_SYMBOLS, itemPrice, type CurrencyPoint } from "../../lib/pricing";
+import type { Currency, FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
+import { useAppStore, useEditorMarket } from "../state/store";
 import type { ItemPickerToggle } from "../state/types";
 import { CachedItemImage } from "./cached-item-image";
 import { Button } from "./ui/button";
@@ -61,8 +62,53 @@ function itemMeta(item: ItemDefinition) {
   return parts.join(" · ");
 }
 
-function ItemCard({ item, selected, selectedOnly, onToggle }: {
+/** 已经取回来的通货图标。卡片从虚拟列表里重新挂载时直接显示图标。 */
+const loadedIcons = new Set<string>();
+
+/** 计价通货的小图标。图标还在取或者取不回来时，那个位置显示通货字母。 */
+function CurrencyIcon({ currency }: { currency: Currency }) {
+  const item = FILTER_ITEMS_BY_ID.get(CURRENCY_ITEMS[currency]);
+  const src = item?.iconUrl;
+  const [state, setState] = useState(() => (src && loadedIcons.has(src) ? "loaded" : "loading"));
+  return (
+    <span role="img" aria-label={item?.localeNames[LOCALE] ?? CURRENCY_SYMBOLS[currency]} className="grid size-3.5 shrink-0 place-items-center">
+      {src && state !== "failed" && (
+        <CachedItemImage
+          src={src}
+          alt=""
+          width={14}
+          height={14}
+          className={cn("size-3.5 object-contain", state !== "loaded" && "invisible")}
+          onLoad={() => {
+            loadedIcons.add(src);
+            setState("loaded");
+          }}
+          onError={() => setState("failed")}
+        />
+      )}
+      {state !== "loaded" && (
+        <span aria-hidden="true" className="col-start-1 row-start-1 leading-none">
+          {CURRENCY_SYMBOLS[currency]}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 单件价格：数值后面是计价通货的图标。 */
+function ItemPrice({ point }: { point: CurrencyPoint }) {
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title="单件价格">
+      {point.amount}
+      <CurrencyIcon currency={point.currency} />
+    </span>
+  );
+}
+
+function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
   item: ItemDefinition;
+  /** 行情里的单件价格；没有报价的物品不传。 */
+  price?: CurrencyPoint;
   selected: boolean;
   selectedOnly: boolean;
   onToggle: () => void;
@@ -89,8 +135,11 @@ function ItemCard({ item, selected, selectedOnly, onToggle }: {
           <span className={cn("block truncate text-xs font-medium", checked ? "text-gold-bright" : "text-ink")} title={label}>
             {label}
           </span>
-          <span className="block truncate text-xs text-ink-muted" title={itemMeta(item)}>
-            {itemMeta(item)}
+          <span className="flex min-w-0 items-center gap-2 text-xs text-ink-muted">
+            <span className="min-w-0 truncate" title={itemMeta(item)}>
+              {itemMeta(item)}
+            </span>
+            {price && <ItemPrice point={price} />}
           </span>
         </span>
       </button>
@@ -109,12 +158,13 @@ function ItemCard({ item, selected, selectedOnly, onToggle }: {
 
 type TreeRow = { node: CatalogNode; depth: number; open: boolean };
 
-type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boolean } & (
+/** 传入行情时，有报价的物品在卡片上显示单件价格。 */
+type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boolean; market?: MarketSnapshot } & (
   | { onToggle: (toggle: ItemPickerToggle) => void; onClear: () => void; onPick?: never }
   | { onPick: (id: string) => void; onToggle?: never; onClear?: never }
 );
 
-function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, onToggle, onClear, onPick }: ItemPickerProps) {
+function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
   const [query, setQuery] = useState("");
   const [path, setPath] = useState<string[]>([]);
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -440,6 +490,7 @@ function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, onToggle, onC
                     <div style={{ gridColumn: row.lane + 1 }} className="pointer-events-auto h-full">
                       <ItemCard
                         item={item}
+                        price={market && item.priceable ? itemPrice(marketItemId(item), market) : undefined}
                         selected={checked}
                         selectedOnly={selectedOnly}
                         onToggle={() => {
@@ -556,10 +607,32 @@ export function ItemPickerDialog() {
   const rule = profile.rules.find((entry) => entry.id === activeRuleId) ?? profile.rules[0];
   if (!rule) return null;
   return (
+    <RuleItemPickerDialog
+      rule={rule}
+      onClose={closePicker}
+      onToggle={(toggle) =>
+        updateRule(rule.id, {
+          target: { ...rule.target, itemIds: applyToggle(rule.target.itemIds, toggle), ...(toggle.checked ? { itemEnabled: true } : {}) },
+        })
+      }
+      onClear={() => updateRule(rule.id, { target: { ...rule.target, itemIds: [] } })}
+    />
+  );
+}
+
+/** 为规则的物品条件选择物品。有行情报价的物品带着单件价格，按价值挑选时不用另查行情。 */
+function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
+  rule: FilterRule;
+  onClose: () => void;
+  onToggle: (toggle: ItemPickerToggle) => void;
+  onClear: () => void;
+}) {
+  const { selected } = useEditorMarket();
+  return (
     <ConfirmDialog
       open
       onOpenChange={(open) => {
-        if (!open) closePicker();
+        if (!open) onClose();
       }}
       size="xl"
       title="选择物品"
@@ -567,21 +640,13 @@ export function ItemPickerDialog() {
       footer={
         <>
           <span className="mr-auto text-xs text-ink-muted">已选 {rule.target.itemIds.length} 项</span>
-          <Button variant="primary" onClick={closePicker}>
+          <Button variant="primary" onClick={onClose}>
             完成
           </Button>
         </>
       }
     >
-      <ItemPicker
-        itemIds={rule.target.itemIds}
-        onToggle={(toggle) =>
-          updateRule(rule.id, {
-            target: { ...rule.target, itemIds: applyToggle(rule.target.itemIds, toggle), ...(toggle.checked ? { itemEnabled: true } : {}) },
-          })
-        }
-        onClear={() => updateRule(rule.id, { target: { ...rule.target, itemIds: [] } })}
-      />
+      <ItemPicker itemIds={rule.target.itemIds} market={selected} onToggle={onToggle} onClear={onClear} />
     </ConfirmDialog>
   );
 }

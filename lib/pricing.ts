@@ -41,10 +41,29 @@ export function toExalted(point: PricePoint, rates?: MarketRates, prices?: Marke
   return point.amount * (rates.divineToExalted / rates.divineToChaos);
 }
 
-export function displayPrice(divines: number, rates?: MarketRates): PricePoint {
+/** 行情报价里的一种通货及其数值。 */
+export type CurrencyPoint = PricePoint & { currency: Currency };
+
+export function displayPrice(divines: number, rates?: MarketRates): CurrencyPoint {
   if (divines >= 1 || !rates) return { amount: divines, currency: "divine" };
   if (divines >= 1 / rates.divineToChaos) return { amount: divines * rates.divineToChaos, currency: "chaos" };
   return { amount: divines * rates.divineToExalted, currency: "exalted" };
+}
+
+/** 三种计价通货在物品目录里的条目，通货的图标取自那里。 */
+export const CURRENCY_ITEMS: Record<Currency, string> = { exalted: "exalted-orb", chaos: "chaos-orb", divine: "divine-orb" };
+
+/**
+ * 一件物品按行情折算后的单件价格，数值保留三位有效数字：不到 1 C 用崇高石计价，不到 1 D 用混沌石计价，1 D 起用神圣石计价。
+ * 行情里没有这件物品的报价或没有汇率时返回 undefined。
+ */
+export function itemPrice(itemId: string, snapshot: MarketSnapshot): CurrencyPoint | undefined {
+  const price = snapshot.prices[itemId];
+  if (!price || !snapshot.rates) return undefined;
+  const divines = toDivines({ amount: price.amount, currency: price.currency }, snapshot.rates);
+  if (divines === undefined) return undefined;
+  const point = displayPrice(divines, snapshot.rates);
+  return { ...point, amount: Number(point.amount.toPrecision(3)) };
 }
 
 /** 行情来源的显示文字。传奇的报价来自国际服的赛季时写明赛季。 */

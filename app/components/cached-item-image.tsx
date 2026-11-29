@@ -9,6 +9,7 @@ type CachedItemImageProps = {
   width: number;
   height: number;
   className?: string;
+  onLoad?: () => void;
   onError?: () => void;
 };
 
@@ -67,7 +68,7 @@ async function loadItemIcon(src: string): Promise<LoadedItemIcon | null> {
   return request;
 }
 
-export function CachedItemImage({ src, alt, width, height, className, onError }: CachedItemImageProps) {
+export function CachedItemImage({ src, alt, width, height, className, onLoad, onError }: CachedItemImageProps) {
   const [resolvedSrc, setResolvedSrc] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
@@ -117,6 +118,7 @@ export function CachedItemImage({ src, alt, width, height, className, onError }:
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
+      onLoad={onLoad}
       onError={handleError}
       className={className}
     />

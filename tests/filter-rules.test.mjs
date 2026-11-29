@@ -231,6 +231,30 @@ test("剥离石作为计价单位时按它的行情报价折算", () => {
   assert.ok(!blocks.some((block) => block.includes("/ Divine Orb")), "上限不含 1D");
 });
 
+test("物品的单件价格按价值挑一种通货计价", () => {
+  const quote = (itemId, amount, currency = "divine") => ({ itemId, amount, currency, confidence: 0.9, capturedAt: snapshot.capturedAt, source: "poe.ninja" });
+  const market = { ...snapshot, prices: {
+    "one-divine": quote("one-divine", 1),
+    "half-divine": quote("half-divine", 0.5),
+    "one-chaos": quote("one-chaos", 1 / 100),
+    "half-chaos": quote("half-chaos", 1 / 200),
+    "quoted-in-chaos": quote("quoted-in-chaos", 50, "chaos"),
+    "quoted-in-exalted": quote("quoted-in-exalted", 3000, "exalted"),
+  } };
+  assert.deepEqual(pricing.itemPrice("one-divine", market), { amount: 1, currency: "divine" }, "1 D 起用神圣石");
+  assert.deepEqual(pricing.itemPrice("half-divine", market), { amount: 50, currency: "chaos" }, "不到 1 D 用混沌石");
+  assert.deepEqual(pricing.itemPrice("one-chaos", market), { amount: 1, currency: "chaos" }, "1 C 起用混沌石");
+  assert.deepEqual(pricing.itemPrice("half-chaos", market), { amount: 5, currency: "exalted" }, "不到 1 C 用崇高石");
+  assert.deepEqual(pricing.itemPrice("quoted-in-chaos", market), { amount: 50, currency: "chaos" }, "混沌石报价先折算成神圣石再挑通货");
+  assert.deepEqual(pricing.itemPrice("quoted-in-exalted", market), { amount: 3, currency: "divine" }, "崇高石报价先折算成神圣石再挑通货");
+  assert.deepEqual(pricing.itemPrice("third-divine", { ...market, prices: { "third-divine": quote("third-divine", 1 / 3) } }), { amount: 33.3, currency: "chaos" }, "折算出的数值保留三位有效数字");
+  assert.equal(pricing.itemPrice("unquoted", market), undefined, "没有报价的物品没有价格");
+  assert.equal(pricing.itemPrice("one-divine", { ...market, rates: undefined }), undefined, "没有汇率时不折算");
+  for (const [currency, itemId] of Object.entries(pricing.CURRENCY_ITEMS)) {
+    assert.ok(data.FILTER_ITEMS_BY_ID.get(itemId)?.iconUrl, `${currency} 的图标取自目录条目 ${itemId}`);
+  }
+});
+
 test("锚点价格点读成计价单位", () => {
   const saved = {
     ...DEFAULT_PROFILE,
