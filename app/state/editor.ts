@@ -793,7 +793,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       set({ schemeBusy: false });
     }
     get().leaveEditor();
-    // 已安装的方案保存后马上重新生成。没能重新生成时，原因显示在方案库顶部，和方案卡片上的一样。
+    // 已安装的方案保存后马上重新生成。没能重新生成时，原因显示在过滤器方案顶部，和方案卡片上的一样。
     if (saved.error) set({ managerError: `「${name}」${saved.error}` });
     else toast.success(saved.regenerated ? `「${name}」已保存，游戏里的过滤器已更新` : `「${name}」已保存`);
   },

@@ -11,7 +11,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 const INDEX: &str = "https://poe.ninja/poe2/api/data/index-state";
@@ -19,6 +19,10 @@ const EXCHANGE: &str = "https://poe.ninja/poe2/api/economy/exchange/current/over
 const STASH: &str = "https://poe.ninja/poe2/api/economy/stash/current/item/overview";
 const TENCENT_INDEX: &str = "https://poecurrency.top/api/season_list";
 const TENCENT_SUMMARY: &str = "https://poecurrency.top/api/summary";
+/// 集市的赛季表，两个服的接口都不用登录。
+const TRADE_LEAGUES: &str = "https://www.pathofexile.com/api/trade2/data/leagues";
+const TENCENT_TRADE_LEAGUES: &str = "https://poe.game.qq.com/api/trade2/data/leagues";
+const TRADE_LEAGUES_TTL: Duration = Duration::from_secs(3600);
 const MAX_RESPONSE: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -104,6 +108,8 @@ impl Market {
         }
         let source = if url.starts_with("https://poe.ninja/") {
             "poe.ninja"
+        } else if url.starts_with("https://poe.game.qq.com/") || url.starts_with("https://www.pathofexile.com/") {
+            "集市"
         } else {
             "poecurrency.top"
         };
@@ -187,6 +193,38 @@ impl Market {
             "leagues": [{"id":"Standard","label":"Standard","hardcore":false,"permanent":true}, {"id":"Hardcore","label":"Hardcore","hardcore":true,"permanent":true}],
             "defaultLeague": "Standard", "capturedAt":"1970-01-01T00:00:00Z", "expiresAt":"1970-01-01T00:00:00Z"
         })))
+    }
+
+    /// 集市的赛季表，按集市的顺序：当前赛季、上一个赛季、永久服，硬核跟在各自后面。缓存一小时，
+    /// 重新读取失败时用过期的那一份。
+    pub fn trade_leagues(&self) -> Result<Vec<String>> {
+        let path = self.root.join("trade-leagues.json");
+        let _network = self.network.lock().map_err(|e| e.to_string())?;
+        let cached = read_json::<(QuoteResponse, SystemTime)>(&path);
+        let fresh = cached
+            .as_ref()
+            .filter(|(_, fetched)| fetched.elapsed().map(|age| age < TRADE_LEAGUES_TTL).unwrap_or(false))
+            .and_then(|(response, _)| trade_league_ids(&response.body));
+        if let Some(leagues) = fresh {
+            return Ok(leagues);
+        }
+        let endpoint = match self.server {
+            Server::International => TRADE_LEAGUES,
+            Server::Tencent => TENCENT_TRADE_LEAGUES,
+        };
+        let fetched = self.request(endpoint, &[], cached.as_ref().map(|(response, _)| response), false).and_then(|response| {
+            let leagues = trade_league_ids(&response.body).ok_or_else(|| "集市没有返回赛季".to_string())?;
+            Ok((leagues, response))
+        });
+        match fetched {
+            Ok((leagues, response)) => {
+                write_json(&path, &(response, SystemTime::now()))?;
+                Ok(leagues)
+            }
+            Err(error) => cached
+                .and_then(|(response, _)| trade_league_ids(&response.body))
+                .ok_or(error),
+        }
     }
 
     /// poe.ninja 的赛季列表。国服的赛季目录来自 poecurrency.top，传奇的参考价要按国际服的赛季去取。
@@ -437,6 +475,15 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     )
 }
 
+/// 集市赛季表响应里的赛季 id，按响应的顺序；有哪一项没有 id 就当响应无效。
+fn trade_league_ids(body: &Value) -> Option<Vec<String>> {
+    body["result"]
+        .as_array()?
+        .iter()
+        .map(|league| league["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,6 +491,14 @@ mod tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn trade_leagues_keep_the_order_of_the_response() {
+        let body = json!({"result": [{"id": "周年庆巅峰挑战", "realm": "poe2", "text": "周年庆巅峰挑战"}, {"id": "永久", "realm": "poe2", "text": "永久"}]});
+        assert_eq!(trade_league_ids(&body), Some(vec!["周年庆巅峰挑战".to_string(), "永久".to_string()]));
+        assert_eq!(trade_league_ids(&json!({"result": [{"id": "永久"}, {"realm": "poe2"}]})), None);
+        assert_eq!(trade_league_ids(&json!({})), None);
+    }
 
     #[test]
     fn conditional_requests_keep_the_original_quote_time() {

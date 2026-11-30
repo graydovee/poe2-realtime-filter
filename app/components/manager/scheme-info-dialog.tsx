@@ -11,7 +11,7 @@ export const SCHEME_DESCRIPTION_MAX = 200;
 
 /**
  * 方案的名称和描述。输入值只在对话框里保存：每次打开时用方案当时的内容初始化，
- * 开着的时候方案库重新加载也不会冲掉正在输入的内容。
+ * 开着的时候过滤器方案重新加载也不会冲掉正在输入的内容。
  */
 export function SchemeInfoDialog({
   open,
@@ -95,7 +95,7 @@ export function SchemeInfoDialog({
         <Field label="方案名称" hint="同时是游戏里的过滤器文件名。">
           <Input required maxLength={80} autoFocus value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
         </Field>
-        <Field label="描述" hint="可选。显示在方案库的卡片上。">
+        <Field label="描述" hint="可选。显示在过滤器方案的卡片上。">
           <Textarea
             rows={3}
             maxLength={SCHEME_DESCRIPTION_MAX}

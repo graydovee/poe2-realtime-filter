@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { toggleInspectorForViewport, useAppStore } from "../state/store";
 import { isEditableTarget } from "./navigation";
 
-/** 有未保存修改时先确认，再返回方案库。 */
+/** 有未保存修改时先确认，再返回过滤器方案。 */
 export function requestLeaveEditor() {
   const state = useAppStore.getState();
   if (state.editorDialog || state.schemeBusy) return;
@@ -34,6 +34,13 @@ export function useAppShortcuts() {
       }
       if (state.paletteOpen) return;
 
+      if (state.view === "regex") {
+        if (event.altKey && event.key === "ArrowLeft") {
+          event.preventDefault();
+          state.setView("manager");
+        }
+        return;
+      }
       if (state.view === "editor") {
         if (mod && key === "s" && !event.shiftKey) {
           event.preventDefault();

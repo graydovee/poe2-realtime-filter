@@ -221,7 +221,7 @@ function Overview({ library, busy, server }: { library: Library; busy: boolean; 
   const attention = library.schemes.filter((scheme) => schemeTone(scheme) === "ember").length;
   return (
     <div>
-      <h3 className="text-sm font-semibold text-ink">方案库概览</h3>
+      <h3 className="text-sm font-semibold text-ink">过滤器方案概览</h3>
       <p className="mt-1 text-sm leading-relaxed text-ink-muted">点击左侧的方案查看详情和更多操作。</p>
       <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
         {([
@@ -384,7 +384,7 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
   );
 }
 
-/** 方案库的检查器：选中方案的详情与操作；下方常驻刷新、启动和过滤器目录三张设置卡片。 */
+/** 过滤器方案的检查器：选中方案的详情与操作；下方常驻刷新、启动和过滤器目录三张设置卡片。 */
 export function ManagerInspector() {
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);
@@ -392,7 +392,7 @@ export function ManagerInspector() {
   const setSelectedSchemeId = useAppStore((state) => state.setSelectedSchemeId);
   const baseOffers = useAppStore((state) => state.baseOffers);
 
-  if (!library) return <EmptyState compact title="正在读取方案库…" className="py-10" />;
+  if (!library) return <EmptyState compact title="正在读取过滤器方案…" className="py-10" />;
   const scheme = library.schemes.find((entry) => entry.id === selectedSchemeId);
   const hint = scheme ? missingBaseHint(scheme) : undefined;
 
@@ -403,7 +403,7 @@ export function ManagerInspector() {
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1 text-ink-muted" onClick={() => setSelectedSchemeId(null)}>
             <ArrowLeft aria-hidden="true" />
-            方案库概览
+            过滤器方案概览
           </Button>
           <SchemeDetail scheme={scheme} server={library.server} busy={busy} offers={hint ? baseOffers[hint] : undefined} />
         </div>

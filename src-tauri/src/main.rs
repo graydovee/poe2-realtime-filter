@@ -25,6 +25,7 @@ use store::{
 };
 use tauri::{tray::TrayIconBuilder, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 struct Desktop {
@@ -352,6 +353,24 @@ fn select_server(state: State<'_, Desktop>, server: Server) -> Result<()> {
 #[tauri::command]
 fn local_market(state: State<'_, Desktop>, server: Server, league: String) -> Option<Value> {
     state.market(server).snapshot(&league)
+}
+
+#[tauri::command]
+async fn trade_leagues(app: tauri::AppHandle, server: Server) -> Result<Vec<String>> {
+    on_worker(move || app.state::<Desktop>().market(server).trade_leagues()).await
+}
+
+/// 在系统默认的浏览器里打开集市的搜索链接。只放行两个服集市的站点。
+#[tauri::command]
+async fn open_trade_market(app: tauri::AppHandle, url: String) -> Result<()> {
+    let host = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    if !matches!(host.as_deref(), Some("www.pathofexile.com") | Some("poe.game.qq.com")) {
+        return Err("只能打开集市的链接".into());
+    }
+    on_worker(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()))
+        .await
 }
 
 async fn on_worker<T: Send + 'static>(
@@ -1191,6 +1210,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(setup)
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -1204,6 +1224,8 @@ fn main() {
             local_catalog,
             select_server,
             local_market,
+            trade_leagues,
+            open_trade_market,
             refresh_market,
             save_settings,
             set_autostart,

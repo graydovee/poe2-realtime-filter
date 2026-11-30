@@ -6,7 +6,7 @@
 | --- | --- |
 | `scheme_export_package(ids, title?)` | 给包里用到的基础过滤器找到或新建表记录，流式写出 ZIP。用户取消另存为时，登记照样保留，下次导出沿用同一个 ID。 |
 | `pick_scheme_package()` | 弹系统打开框。选中后读包并全量校验，返回导入计划和该服务器的赛季目录；取消返回 `null`。 |
-| `scheme_import_package(path, decisions)` | 重新读包、重算计划后应用。先写表，再一次性写方案库。 |
+| `scheme_import_package(path, decisions)` | 重新读包、重算计划后应用。先写表，再一次性写过滤器方案。 |
 
 ## ID
 

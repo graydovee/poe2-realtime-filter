@@ -4,6 +4,9 @@ import { Command } from "cmdk";
 import {
   ArrowLeft,
   ClipboardPaste,
+  Copy,
+  Eraser,
+  ExternalLink,
   Eye,
   FileArchive,
   FilePen,
@@ -14,6 +17,7 @@ import {
   PanelRight,
   Plus,
   RefreshCw,
+  Regex,
   Save,
   Search,
   Sparkles,
@@ -65,6 +69,13 @@ export function CommandPalette() {
       const library = state.library;
       commands.push(
         {
+          id: "regex-tool",
+          label: "打开正则工具",
+          group: "界面",
+          icon: Regex,
+          run: () => state.setView("regex"),
+        },
+        {
           id: "import",
           label: "导入分享码",
           group: "方案",
@@ -114,6 +125,13 @@ export function CommandPalette() {
           });
         }
       }
+    } else if (state.view === "regex") {
+      commands.push(
+        { id: "back", label: "返回过滤器方案", group: "界面", icon: ArrowLeft, shortcut: ["Alt", "←"], run: () => state.setView("manager") },
+        { id: "copy-regex", label: "复制正则", group: "正则", icon: Copy, run: () => void state.copyRegex() },
+        { id: "open-trade", label: "打开集市", group: "正则", icon: ExternalLink, run: () => void state.openTradeMarket() },
+        { id: "reset-regex", label: "清空条件", group: "正则", icon: Eraser, run: state.resetRegex },
+      );
     } else {
       commands.push(
         { id: "save", label: "保存方案", group: "方案", icon: Save, shortcut: ["Ctrl", "S"], run: state.requestSave },
@@ -125,7 +143,7 @@ export function CommandPalette() {
           shortcut: ["Ctrl", "Enter"],
           run: () => void state.generate(),
         },
-        { id: "back", label: "返回方案库", group: "方案", icon: ArrowLeft, shortcut: ["Alt", "←"], run: requestLeaveEditor },
+        { id: "back", label: "返回过滤器方案", group: "方案", icon: ArrowLeft, shortcut: ["Alt", "←"], run: requestLeaveEditor },
         {
           id: "base-filter",
           label: state.baseFilterOpen ? "收起基础过滤器" : "展开基础过滤器",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppStore, useEditorMarket } from "../../state/store";
+import { STASH_REGEX_DATA, REGEX_LOCALE_LABELS, regexLocale } from "../../../lib/stash-regex-data";
 import { marketSource } from "../../../lib/pricing";
 import { StatusDot } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
@@ -32,11 +33,18 @@ function EditorStatus() {
   );
 }
 
+function RegexStatus() {
+  const server = useAppStore((state) => state.library?.server) ?? "international";
+  return <span className="truncate">词缀数据 {STASH_REGEX_DATA.version} · {REGEX_LOCALE_LABELS[regexLocale(server)]}</span>;
+}
+
 export function StatusBar() {
   const view = useAppStore((state) => state.view);
   return (
     <footer className="flex h-(--status-bar-height) shrink-0 items-center gap-3 border-t border-line bg-bg pr-3 pl-4 text-xs whitespace-nowrap text-ink-faint">
-      <div className="min-w-0 flex-1">{view === "editor" ? <EditorStatus /> : <ManagerStatus />}</div>
+      <div className="min-w-0 flex-1">
+        {view === "editor" ? <EditorStatus /> : view === "regex" ? <RegexStatus /> : <ManagerStatus />}
+      </div>
       {view === "editor" && (
         <div className="hidden shrink-0 items-center gap-4 lg:flex">
           <span className="flex items-center gap-1">

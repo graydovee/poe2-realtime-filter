@@ -7,6 +7,7 @@ import { FALLBACK_SNAPSHOT } from "../../lib/data";
 import type { MarketSnapshot } from "../../lib/types";
 import { createEditorSlice, type EditorSlice } from "./editor";
 import { createManagerSlice, type ManagerSlice } from "./manager";
+import { createRegexSlice, type RegexSlice } from "./regex";
 import type { View } from "./types";
 
 type UiSlice = {
@@ -48,7 +49,7 @@ const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   setShowBaseRules: (showBaseRules) => set({ showBaseRules }),
 });
 
-export type AppState = UiSlice & EditorSlice & ManagerSlice;
+export type AppState = UiSlice & EditorSlice & ManagerSlice & RegexSlice;
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -56,6 +57,7 @@ export const useAppStore = create<AppState>()(
       ...createUiSlice(...a),
       ...createManagerSlice(...a),
       ...createEditorSlice(...a),
+      ...createRegexSlice(...a),
     }),
     {
       name: "poe2-filter.ui",
@@ -66,6 +68,8 @@ export const useAppStore = create<AppState>()(
         inspectorOpen: state.inspectorOpen,
         inspectorWidth: state.inspectorWidth,
         showBaseRules: state.showBaseRules,
+        tradeLeaguePick: state.tradeLeaguePick,
+        tradeStatus: state.tradeStatus,
       }),
     },
   ),

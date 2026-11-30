@@ -4,7 +4,7 @@ import type { BaseFilter, FilterProfile, GameServer } from "./types";
 export type LocalScheme = {
   id: string;
   name: string;
-  /** 一行说明，显示在方案库的卡片上。 */
+  /** 一行说明，显示在过滤器方案的卡片上。 */
   description: string;
   profile: FilterProfile;
   autoRefresh: boolean;
@@ -75,3 +75,9 @@ export async function readSound(name: string, id?: string, base?: BaseFilter): P
   const type = ext === "mp3" ? "audio/mpeg" : ext === "wav" ? "audio/wav" : "audio/ogg";
   return new File([bytes], name, { type });
 }
+
+/** 集市的赛季表，按集市的顺序：当前赛季、上一个赛季、永久服，硬核跟在各自后面。 */
+export const tradeLeagues = (server: GameServer) => local<string[]>("trade_leagues", { server });
+
+/** 在系统默认的浏览器里打开集市的搜索链接；登录状态用的是浏览器自己的。 */
+export const openTradeMarket = (url: string) => local<void>("open_trade_market", { url });

@@ -26,7 +26,7 @@ import { missingBaseNames } from "./scheme-meta";
 import { PackageDialogs } from "./package-dialogs";
 import { SchemeRow } from "./scheme-row";
 
-/** 方案库主区：工具栏 + 按赛季分组的方案列表。 */
+/** 过滤器方案主区：工具栏 + 按赛季分组的方案列表。 */
 export function SchemeLibrary() {
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);

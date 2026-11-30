@@ -22,7 +22,7 @@ import { baseLabel, missingBaseHint, schemeIssue, schemeTone } from "./scheme-me
 
 const toneLabels = { sage: "已安装，运行正常", ember: "需要处理", muted: "未安装" } as const;
 
-/** 方案库里的一行：名称、描述、状态和常用操作。点名称区域在检查器里查看详情。 */
+/** 过滤器方案里的一行：名称、描述、状态和常用操作。点名称区域在检查器里查看详情。 */
 export function SchemeRow({
   scheme,
   server,

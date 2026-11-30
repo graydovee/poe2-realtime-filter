@@ -82,7 +82,7 @@ function EditorDialogs() {
           if (!open) setDialog(null);
         }}
         title="放弃未保存的修改？"
-        description="返回方案库后，本次未保存的修改将丢失。"
+        description="返回过滤器方案后，本次未保存的修改将丢失。"
         size="sm"
         footer={
           <>

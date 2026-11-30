@@ -1,7 +1,7 @@
 import type { LocalScheme } from "../../lib/desktop";
 import type { GameServer, LeagueCatalog, MarketSnapshot } from "../../lib/types";
 
-export type View = "manager" | "editor";
+export type View = "manager" | "editor" | "regex";
 
 /** 编辑区当前选中的基础过滤器一侧的条目：一条基础规则（它在基础过滤器里的序号），或一处失效的修改。 */
 export type BaseSelection = { kind: "rule"; index: number } | { kind: "edit"; id: string };

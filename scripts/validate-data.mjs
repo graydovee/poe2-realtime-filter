@@ -142,8 +142,84 @@ defaultRules.forEach((rule, index) => {
   if (!rule.effectPresetId || !rule.effects?.beam || !rule.effects?.icon || !rule.effects?.font) problems.push("default rules: incomplete appearance " + rule.id);
 });
 
+// 正则工具的词缀表：换界石和碑牌各一张，每条词缀两种语言都有文字、片段和数值位置，档位是成对的整数，带集市的 stat id；固定条件两种语言都有片段。
+const stashRegex = JSON.parse(fs.readFileSync(path.join(root, "data", "stash-regex.json"), "utf8"));
+const LOCALES = ["tw", "cn"];
+const isText = (value) => typeof value === "string" && value.length > 0;
+if (!isText(stashRegex.version)) problems.push("stash regex: version must be a non-empty string");
+if (!/^\d{4}-\d{2}-\d{2}$/.test(stashRegex.captured ?? "")) problems.push("stash regex: captured must be a date YYYY-MM-DD");
+// 固定条件里写成 { tw, cn } 的是两种语言各一份的值；一种语言下面还可以是一组选项（稀有度、类型）。
+const walkLocales = (value, where) => {
+  if (Array.isArray(value)) return value.forEach((entry, index) => walkLocales(entry, where + "[" + index + "]"));
+  if (!value || typeof value !== "object") return;
+  const keys = Object.keys(value);
+  if (keys.length === 2 && LOCALES.every((locale) => keys.includes(locale))) {
+    for (const locale of LOCALES) {
+      if (isText(value[locale])) continue;
+      for (const [option, text] of Object.entries(value[locale] ?? {})) if (!isText(text)) problems.push("stash regex: " + where + "." + locale + "." + option + " must be a non-empty string");
+    }
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) walkLocales(child, where + "." + key);
+};
+const REQUIRED_PROPS = { waystone: ["thresholds", "tier", "revives", "rarity", "corrupted", "price"], tablet: ["uses", "rarity", "type", "price"] };
+for (const [item, keys] of Object.entries(REQUIRED_PROPS)) {
+  const table = stashRegex.items?.[item];
+  if (!table) { problems.push("stash regex: missing item " + item); continue; }
+  for (const key of keys) if (!table.props?.[key]) problems.push("stash regex: " + item + " is missing prop " + key);
+  walkLocales(table.props, item + ".props");
+  // 多选项的每个选项，两种语言都要有界面上的名字和写进正则的片段。
+  for (const key of ["rarity", "type"]) {
+    const prop = table.props?.[key];
+    if (!prop) continue;
+    for (const option of prop.options ?? []) {
+      for (const locale of LOCALES) {
+        if (!isText(prop.labels?.[locale]?.[option])) problems.push("stash regex: " + item + "." + key + " label " + option + "." + locale + " must be a non-empty string");
+        if (!isText(prop.values?.[locale]?.[option])) problems.push("stash regex: " + item + "." + key + " value " + option + "." + locale + " must be a non-empty string");
+      }
+    }
+  }
+  // 填数值的固定条件，模板里要有占位的 ##。
+  for (const key of ["thresholds", "tier", "revives", "uses"]) {
+    for (const prop of key === "thresholds" ? table.props?.thresholds ?? [] : table.props?.[key] ? [table.props[key]] : []) {
+      for (const locale of LOCALES) if (!prop.template?.[locale]?.includes("##")) problems.push("stash regex: " + item + "." + key + " template." + locale + " needs a ## placeholder");
+    }
+  }
+  const domains = new Set((table.domains ?? []).map((domain) => domain.key));
+  const ids = new Set();
+  if (!Array.isArray(table.mods) || !table.mods.length) problems.push("stash regex: " + item + " needs mods");
+  for (const mod of table.mods ?? []) {
+    const where = item + " mod " + mod.id;
+    if (!mod.id || ids.has(mod.id)) problems.push("stash regex: duplicate or empty mod id " + mod.id);
+    ids.add(mod.id);
+    if (mod.affix !== "prefix" && mod.affix !== "suffix") problems.push("stash regex: " + where + " affix must be prefix or suffix");
+    if (!domains.has(mod.domain)) problems.push("stash regex: " + where + " has unknown domain " + mod.domain);
+    for (const field of ["text", "fragment", "position"]) {
+      for (const locale of LOCALES) if (!isText(mod[field]?.[locale])) problems.push("stash regex: " + where + " " + field + "." + locale + " must be a non-empty string");
+    }
+    for (const locale of LOCALES) {
+      try { new RegExp(mod.fragment[locale]); } catch { problems.push("stash regex: " + where + " fragment." + locale + " is not a valid regular expression"); }
+    }
+    for (const tier of mod.tiers ?? []) {
+      if (!Array.isArray(tier) || tier.length !== 2 || !tier.every(Number.isInteger) || tier[0] > tier[1]) problems.push("stash regex: " + where + " tier must be [low, high] with low <= high");
+    }
+    // 集市的 stat id：两个服通用的 explicit 词缀；集市没有这条词缀时是空数组。
+    if (!Array.isArray(mod.trade)) problems.push("stash regex: " + where + " trade must be an array");
+    for (const stat of mod.trade ?? []) if (!/^explicit\.stat_\d+$/.test(stat ?? "")) problems.push("stash regex: " + where + " trade entry " + stat + " must be explicit.stat_<digits>");
+  }
+  // 碑牌类型在集市里两个服各有一套基底名。
+  const names = table.props?.type?.names;
+  if (table.props?.type) {
+    for (const server of ["international", "tencent"]) {
+      for (const option of table.props.type.options ?? []) {
+        if (!isText(names?.[server]?.[option])) problems.push("stash regex: tablet.type name " + option + "." + server + " must be a non-empty string");
+      }
+    }
+  }
+}
+
 if (problems.length) {
   for (const problem of problems) console.error("FAIL: " + problem);
   process.exit(1);
 }
-console.log("data validation: ok (" + required.length + " baselines, " + catalog.items.length + " catalog items, " + defaultRules.length + " default rules)");
+console.log("data validation: ok (" + required.length + " baselines, " + catalog.items.length + " catalog items, " + defaultRules.length + " default rules, " + (stashRegex.items?.waystone?.mods.length ?? 0) + " waystone mods, " + (stashRegex.items?.tablet?.mods.length ?? 0) + " tablet mods)");

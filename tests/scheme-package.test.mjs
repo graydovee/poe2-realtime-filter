@@ -34,7 +34,7 @@ test("方案包导入的基础过滤器要有合法的 ID 和入口路径", () =
   }
 });
 
-test("方案库用本名显示方案包导入的基础过滤器", async () => {
+test("过滤器方案用本名显示方案包导入的基础过滤器", async () => {
   const { outputFiles: [bundle] } = await build({
     entryPoints: [path.join(root, "app/components/manager/scheme-meta.ts")],
     bundle: true, write: false, format: "iife", globalName: "schemeMeta", target: "es2021",

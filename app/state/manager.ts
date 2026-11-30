@@ -40,7 +40,7 @@ export type ManagerState = {
 
 export type ManagerActions = {
   reloadLibrary: () => Promise<void>;
-  /** 包一层统一的忙碌态与错误处理，结束后重新读取方案库。 */
+  /** 包一层统一的忙碌态与错误处理，结束后重新读取过滤器方案。 */
   runManager: (action: () => Promise<void>) => Promise<void>;
   selectServer: (server: GameServer) => Promise<void>;
   saveDirectory: (path: string | null) => Promise<void>;
@@ -50,7 +50,7 @@ export type ManagerActions = {
   openManagerDialog: (kind: ManagerDialogKind, scheme: LocalScheme) => void;
   setManagerDialog: (dialog: ManagerDialog | null) => void;
   confirmManagerDialog: () => Promise<void>;
-  /** 保存方案的名称和描述，成功后刷新方案库并同步编辑器里的名称。失败时抛出错误信息。 */
+  /** 保存方案的名称和描述，成功后刷新过滤器方案并同步编辑器里的名称。失败时抛出错误信息。 */
   updateSchemeInfo: (id: string, name: string, description: string) => Promise<void>;
   installScheme: (scheme: LocalScheme) => Promise<void>;
   copyScheme: (id: string) => Promise<void>;
@@ -141,7 +141,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
       league: league || null,
     });
     set({ shareCode: "", importName: "", importTarget: null, importOpen: false, intervalDraft: undefined });
-    const note = missing.length ? `已导入方案，请在编辑器里补齐自定义音效：${missing.join("、")}` : "方案已导入到方案库";
+    const note = missing.length ? `已导入方案，请在编辑器里补齐自定义音效：${missing.join("、")}` : "方案已导入到过滤器方案";
     toast.success(ignored > 0 ? `${note}；分享码里有 ${ignored} 处当前版本不认识的内容，已忽略` : note);
   };
 

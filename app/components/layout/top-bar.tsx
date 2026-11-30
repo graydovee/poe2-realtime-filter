@@ -18,7 +18,7 @@ import { InspectorToggleButton } from "./inspector";
 
 const SERVERS = Object.entries(SERVER_LABELS).map(([value, label]) => ({ value: value as GameServer, label }));
 
-/** 服务器属于方案库设置：在方案库里可切换，编辑中只读，避免编辑途中换环境。 */
+/** 服务器属于过滤器方案设置：在过滤器方案和正则工具里可切换，编辑中只读，避免编辑途中换环境。 */
 function ServerControl() {
   const view = useAppStore((state) => state.view);
   const library = useAppStore((state) => state.library);
@@ -28,7 +28,7 @@ function ServerControl() {
 
   if (view === "editor") {
     return (
-      <Tooltip label="服务器在方案库里切换，编辑中不可更改">
+      <Tooltip label="服务器在过滤器方案里切换，编辑中不可更改">
         <Badge tone="muted" className="h-7 px-2 text-xs">
           {SERVER_LABELS[profileServer]}
         </Badge>
@@ -46,8 +46,34 @@ function ServerControl() {
   );
 }
 
-function ViewContext() {
+/** 顶栏里平级的两个界面。当前界面的名字是标题，另一个是切换过去的按钮。 */
+const TOP_LEVEL_VIEWS = [
+  { id: "manager", label: "过滤器方案" },
+  { id: "regex", label: "正则工具" },
+] as const;
+
+function TopLevelNavigation() {
   const view = useAppStore((state) => state.view);
+  const setView = useAppStore((state) => state.setView);
+  return (
+    <nav aria-label="界面" className="flex min-w-0 items-center gap-0.5">
+      {TOP_LEVEL_VIEWS.map((entry) =>
+        entry.id === view ? (
+          <h1 key={entry.id} aria-current="page" className="truncate px-2.5 text-sm font-semibold text-ink">
+            {entry.label}
+          </h1>
+        ) : (
+          <Button key={entry.id} variant="ghost" size="sm" className="text-ink-muted" onClick={() => setView(entry.id)}>
+            {entry.label}
+          </Button>
+        ),
+      )}
+    </nav>
+  );
+}
+
+/** 编辑器里的顶栏上下文：返回过滤器方案的按钮和方案名。 */
+function EditorContext() {
   const schemeName = useAppStore((state) => state.schemeName);
   const schemeId = useAppStore((state) => state.schemeId);
   const dirty = useAppStore((state) => state.dirty);
@@ -55,16 +81,13 @@ function ViewContext() {
   const requestSave = useAppStore((state) => state.requestSave);
   const setEditorDialog = useAppStore((state) => state.setEditorDialog);
 
-  if (view === "manager") {
-    return <h1 className="truncate text-sm font-semibold text-ink">方案库</h1>;
-  }
   // 窄窗口里先收起状态徽标，给方案名留出截断空间。
   const badgeClassName = "hidden md:inline-flex";
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <Button variant="ghost" size="sm" className="-ml-1.5 shrink-0 text-ink-muted" onClick={requestLeaveEditor}>
         <ArrowLeft aria-hidden="true" />
-        方案库
+        过滤器方案
       </Button>
       <Separator />
       {/* 点方案名修改名称和描述；未保存的新方案还没有这两项，点了直接去保存。 */}
@@ -100,6 +123,7 @@ function ViewContext() {
 }
 
 export function TopBar() {
+  const view = useAppStore((state) => state.view);
   const setPaletteOpen = useAppStore((state) => state.setPaletteOpen);
   return (
     <header className="flex h-(--top-bar-height) shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
@@ -108,7 +132,7 @@ export function TopBar() {
         <span className="hidden font-display text-sm font-semibold tracking-wide text-ink lg:inline">PoE2 Filter</span>
       </div>
       <Separator />
-      <ViewContext />
+      {view === "editor" ? <EditorContext /> : <TopLevelNavigation />}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <ServerControl />
         <Separator />

@@ -6,6 +6,7 @@ import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import { toggleInspectorForViewport, useAppStore, useDockedInspector } from "../../state/store";
 import { EditorInspector } from "../editor/editor-inspector";
 import { ManagerInspector } from "../manager/manager-inspector";
+import { RegexInspector } from "../regex/regex-inspector";
 import { Button, IconButton } from "../ui/button";
 import { Dialog, SheetContent } from "../ui/dialog";
 import { Tooltip } from "../ui/tooltip";
@@ -15,7 +16,9 @@ const MAX_WIDTH = 440;
 
 function InspectorBody() {
   const view = useAppStore((state) => state.view);
-  return view === "editor" ? <EditorInspector /> : <ManagerInspector />;
+  if (view === "editor") return <EditorInspector />;
+  if (view === "regex") return <RegexInspector />;
+  return <ManagerInspector />;
 }
 
 /** 停靠在右侧的检查器：拖动左侧分隔条或在其上按左右方向键调整宽度。 */

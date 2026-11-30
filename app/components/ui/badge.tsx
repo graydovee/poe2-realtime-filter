@@ -5,7 +5,7 @@ import { cn } from "../../../lib/cn";
 
 export type BadgeTone = "gold" | "sage" | "ember" | "muted";
 
-const badgeTones: Record<BadgeTone, string> = {
+export const badgeTones: Record<BadgeTone, string> = {
   gold: "border-gold/35 bg-gold/10 text-gold-bright",
   sage: "border-sage/35 bg-sage/10 text-sage",
   ember: "border-ember/35 bg-ember/10 text-ember",
@@ -41,15 +41,18 @@ export function StatusDot({ tone = "muted", className }: { tone?: BadgeTone; cla
   return <span aria-hidden="true" className={cn("block size-1.5 shrink-0 rounded-full", dotTones[tone], className)} />;
 }
 
-/** 可移除的标签。文字保持单行并截断，移除按钮不随文字压缩。 */
+/** 可移除的标签。文字保持单行并截断，图标和移除按钮不随文字压缩。 */
 export function Chip({
   children,
+  icon,
   onRemove,
   removeLabel,
   tone = "muted",
   className,
 }: {
   children: ReactNode;
+  /** 文字前面的图标，装饰性的。 */
+  icon?: ReactNode;
   onRemove?: () => void;
   removeLabel?: string;
   tone?: BadgeTone;
@@ -64,6 +67,7 @@ export function Chip({
         className,
       )}
     >
+      {icon && <span aria-hidden="true" className="grid size-3 shrink-0 place-items-center [&_svg]:size-3">{icon}</span>}
       <span className="min-w-0 truncate">{children}</span>
       {onRemove && (
         <button

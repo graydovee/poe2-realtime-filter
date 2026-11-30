@@ -13,7 +13,7 @@ import { Switch } from "../ui/switch";
 import { toast } from "../ui/toast";
 import { SchemeInfoDialog } from "./scheme-info-dialog";
 
-/** 方案库用到的全部对话框：名称和描述、卸载、删除、导入分享码、导入确认、手动复制分享码。 */
+/** 过滤器方案用到的全部对话框：名称和描述、卸载、删除、导入分享码、导入确认、手动复制分享码。 */
 export function SchemeDialogs() {
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);
@@ -69,7 +69,7 @@ export function SchemeDialogs() {
         }}
         busy={busy}
         title={`卸载「${scheme?.name ?? ""}」的过滤器？`}
-        description="卸载后可在方案库里重新安装。"
+        description="卸载后可在过滤器方案里重新安装。"
         size="sm"
         footer={
           <>

@@ -425,7 +425,7 @@ function ImportDialog() {
   );
 }
 
-/** 方案库里和方案包有关的对话框。 */
+/** 过滤器方案里和方案包有关的对话框。 */
 export function PackageDialogs() {
   return (
     <>

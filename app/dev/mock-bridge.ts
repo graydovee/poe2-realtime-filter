@@ -470,6 +470,14 @@ const handlers: Record<string, Handler> = {
   set_autostart: ({ enabled }) => void (library.autostart = Boolean(enabled)),
   local_catalog: ({ server }) => clone(server === "tencent" ? TENCENT_LEAGUE : LEAGUE),
   local_market: ({ league, server }) => market(String(league), server as GameServer | undefined),
+  trade_leagues: ({ server }) =>
+    clone(
+      server === "tencent"
+        ? ["周年庆巅峰挑战", "周年庆巅峰挑战（专家）", "奥杜尔秘符", "奥杜尔秘符（专家）", "永久", "永久（专家）"]
+        : ["Forbidden Rites", "HC Forbidden Rites", "Runes of Aldur", "HC Runes of Aldur", "Standard", "Hardcore"],
+    ),
+  // 演示模式跑在浏览器里，用新标签页代替系统默认的浏览器。
+  open_trade_market: ({ url }) => void window.open(String(url), "_blank", "noopener"),
   refresh_market: async () => delay(900),
   base_styles: ({ base }) => inspectBaseFilter(mockBaseline(base as BaseFilter), {}),
   base_rules: ({ base, profile }) =>
