@@ -13,10 +13,12 @@ import { SegmentedControl } from "../ui/segmented";
 import { FixedConditions } from "./fixed-conditions";
 import { ModGroups } from "./mod-groups";
 import { ModList } from "./mod-list";
+import { SavedConditionsPanel } from "./saved-conditions";
+import { SavedDialogs } from "./saved-conditions-dialogs";
 
 const ITEMS = (Object.keys(REGEX_ITEM_LABELS) as RegexItem[]).map((value) => ({ value, label: REGEX_ITEM_LABELS[value] }));
 
-/** 正则工具：为换界石和碑牌生成仓库搜索框里用的正则。主区是固定条件、词缀组合（高级模式）和词缀，生成的正则和集市在检查器里。语言跟着顶栏的服务器走。 */
+/** 正则工具：为换界石和碑牌生成仓库搜索框里用的正则。主区是常用条件、固定条件、词缀组合（高级模式）和词缀，生成的正则和集市在检查器里。语言跟着顶栏的服务器走。 */
 export function RegexWorkspace() {
   const item = useAppStore((state) => state.regexItem);
   const conditions = useAppStore((state) => state.regexConditions[item]);
@@ -50,9 +52,11 @@ export function RegexWorkspace() {
           清空条件
         </Button>
       </div>
+      <SavedConditionsPanel />
       <FixedConditions item={item} locale={locale} />
       {conditions.mode === "advanced" && <ModGroups item={item} locale={locale} />}
       <ModList item={item} locale={locale} />
+      <SavedDialogs />
     </div>
   );
 }

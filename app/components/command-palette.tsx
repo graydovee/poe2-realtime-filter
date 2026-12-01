@@ -3,6 +3,8 @@
 import { Command } from "cmdk";
 import {
   ArrowLeft,
+  BookmarkCheck,
+  BookmarkPlus,
   ClipboardPaste,
   Copy,
   Eraser,
@@ -24,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { REGEX_ITEM_LABELS } from "../../lib/stash-regex-data";
 import { scrollToModule } from "../hooks/navigation";
 import { requestLeaveEditor } from "../hooks/use-shortcuts";
 import { inspectorShownForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
@@ -128,10 +131,20 @@ export function CommandPalette() {
     } else if (state.view === "regex") {
       commands.push(
         { id: "back", label: "返回过滤器方案", group: "界面", icon: ArrowLeft, shortcut: ["Alt", "←"], run: () => state.setView("manager") },
+        { id: "save-conditions", label: "保存条件", group: "正则", icon: BookmarkPlus, run: () => state.setSavedDialog({ kind: "save" }) },
         { id: "copy-regex", label: "复制正则", group: "正则", icon: Copy, run: () => void state.copyRegex() },
         { id: "open-trade", label: "打开集市", group: "正则", icon: ExternalLink, run: () => void state.openTradeMarket() },
         { id: "reset-regex", label: "清空条件", group: "正则", icon: Eraser, run: state.resetRegex },
       );
+      for (const saved of state.savedConditions ?? []) {
+        commands.push({
+          id: `apply-saved-${saved.id}`,
+          label: `复原常用条件：${REGEX_ITEM_LABELS[saved.item]} · ${saved.name}`,
+          group: "正则",
+          icon: BookmarkCheck,
+          run: () => state.applySavedConditions(saved.id),
+        });
+      }
     } else {
       commands.push(
         { id: "save", label: "保存方案", group: "方案", icon: Save, shortcut: ["Ctrl", "S"], run: state.requestSave },

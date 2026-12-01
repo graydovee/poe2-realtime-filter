@@ -9,6 +9,7 @@ import { groupName } from "../../lib/catalog";
 import type { Library } from "../../lib/desktop";
 import { DEFAULT_RULES, ITEM_CATALOG } from "../../lib/data";
 import { generateFilter } from "../../lib/filter-engine";
+import type { SavedConditions, SavedConditionsInput } from "../../lib/saved-conditions";
 import { DOWNLOAD_CANCELLED, reportDownloadProgress } from "../state/downloads";
 import type {
   BaseFilter,
@@ -345,6 +346,15 @@ let library: Library = {
 const oneLine = (text: unknown) => String(text).trim().split(/\s+/).join(" ");
 
 let nextId = 10;
+/** 演示里保存的常用条件，带着一条换界石的例子。 */
+const savedList: SavedConditions[] = [
+  {
+    id: "saved-1",
+    name: "T15 以上 复活 4",
+    item: "waystone",
+    conditions: { thresholds: { itemRarity: 20 }, roundToTen: false, tier: [15, 16], revives: [4, 5], mode: "simple", match: "all", included: [], excluded: [], groups: [], activeGroup: "" },
+  },
+];
 /** 最近一次解析的分享码里的描述，导入时带给新方案。 */
 let sharedDescription = "";
 /** 演示里的下载是否被取消。 */
@@ -478,6 +488,26 @@ const handlers: Record<string, Handler> = {
     ),
   // 演示模式跑在浏览器里，用新标签页代替系统默认的浏览器。
   open_trade_market: ({ url }) => void window.open(String(url), "_blank", "noopener"),
+  saved_conditions: () => clone(savedList),
+  // 和桌面端一样：名字去首尾空白、同一件物品内不重名，没有 id 的是新条目。
+  saved_conditions_put: ({ entry }) => {
+    const { name: raw, item, conditions } = entry as SavedConditionsInput;
+    const name = raw.trim();
+    if (!name || name.length > 80) throw new Error("名字需要 1–80 个字符");
+    if (item !== "waystone" && item !== "tablet") throw new Error("未知的物品");
+    const id = String((entry as SavedConditionsInput).id || `saved-${nextId++}`);
+    if (savedList.some((other) => other.id !== id && other.item === item && other.name === name)) throw new Error("已经有同名的常用条件");
+    const saved: SavedConditions = { id, name, item, conditions: clone(conditions) };
+    const index = savedList.findIndex((other) => other.id === id);
+    if (index < 0) savedList.push(saved);
+    else savedList[index] = saved;
+    return clone(savedList);
+  },
+  saved_conditions_remove: ({ id }) => {
+    const index = savedList.findIndex((other) => other.id === String(id));
+    if (index >= 0) savedList.splice(index, 1);
+    return clone(savedList);
+  },
   refresh_market: async () => delay(900),
   base_styles: ({ base }) => inspectBaseFilter(mockBaseline(base as BaseFilter), {}),
   base_rules: ({ base, profile }) =>

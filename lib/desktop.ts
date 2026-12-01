@@ -1,4 +1,5 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import type { SavedConditions, SavedConditionsInput } from "./saved-conditions";
 import type { BaseFilter, FilterProfile, GameServer } from "./types";
 
 export type LocalScheme = {
@@ -81,3 +82,12 @@ export const tradeLeagues = (server: GameServer) => local<string[]>("trade_leagu
 
 /** 在系统默认的浏览器里打开集市的搜索链接；登录状态用的是浏览器自己的。 */
 export const openTradeMarket = (url: string) => local<void>("open_trade_market", { url });
+
+/** 正则工具保存的常用条件，整张表。 */
+export const savedConditions = () => local<SavedConditions[]>("saved_conditions");
+
+/** 新增或按 id 更新一条常用条件，返回整张表。 */
+export const putSavedConditions = (entry: SavedConditionsInput) => local<SavedConditions[]>("saved_conditions_put", { entry });
+
+/** 删除一条常用条件，返回整张表。 */
+export const removeSavedConditions = (id: string) => local<SavedConditions[]>("saved_conditions_remove", { id });

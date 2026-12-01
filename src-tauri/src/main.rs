@@ -4,6 +4,7 @@ mod autostart;
 mod base_filter;
 mod engine;
 mod market;
+mod saved_conditions;
 mod scheme_package;
 mod share_code;
 mod store;
@@ -23,6 +24,7 @@ use store::{
     display_directory, digest, writable_directory, write_file, Edit, PackageDecisions,
     RefreshSettings, Saved, Server, Store,
 };
+use saved_conditions::{SavedConditions, SavedInput};
 use tauri::{tray::TrayIconBuilder, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -30,6 +32,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 struct Desktop {
     store: Store,
+    saved_conditions: saved_conditions::File,
     markets: BTreeMap<Server, market::Market>,
     changes: Mutex<()>,
     refresh: BTreeMap<Server, Mutex<()>>,
@@ -371,6 +374,25 @@ async fn open_trade_market(app: tauri::AppHandle, url: String) -> Result<()> {
     }
     on_worker(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()))
         .await
+}
+
+/// 正则工具保存的常用条件，整张表。
+#[tauri::command]
+fn saved_conditions(state: State<'_, Desktop>) -> Result<Vec<SavedConditions>> {
+    state.saved_conditions.load()
+}
+
+/// 新增或按 id 更新一条常用条件，返回整张表。
+#[tauri::command]
+fn saved_conditions_put(state: State<'_, Desktop>, entry: SavedInput) -> Result<Vec<SavedConditions>> {
+    let _guard = state.changes.lock().map_err(|e| e.to_string())?;
+    state.saved_conditions.put(entry)
+}
+
+#[tauri::command]
+fn saved_conditions_remove(state: State<'_, Desktop>, id: String) -> Result<Vec<SavedConditions>> {
+    let _guard = state.changes.lock().map_err(|e| e.to_string())?;
+    state.saved_conditions.remove(&id)
 }
 
 async fn on_worker<T: Send + 'static>(
@@ -1108,6 +1130,7 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     }
     app.manage(Desktop {
         store: Store::new(root.clone(), game),
+        saved_conditions: saved_conditions::File::new(root.join("saved-conditions.json")),
         markets: BTreeMap::from([
             (
                 Server::International,
@@ -1226,6 +1249,9 @@ fn main() {
             local_market,
             trade_leagues,
             open_trade_market,
+            saved_conditions,
+            saved_conditions_put,
+            saved_conditions_remove,
             refresh_market,
             save_settings,
             set_autostart,

@@ -11,7 +11,7 @@
 | 客户端 | PoE2 Realtime Filter 这个桌面程序。 |
 | 过滤器方案 | 列出当前服务器全部方案的主界面，和正则工具是顶栏里平级的两个界面。 |
 | 编辑器 | 编辑一个方案的界面（「编辑」「编辑方案」），从上到下是赛季与行情、基础过滤器、自定义规则三个模块。 |
-| 检查器 | 右侧的常驻面板。过滤器方案里显示方案详情和设置，编辑器里显示当前规则的实时效果和方案摘要，正则工具里显示生成的正则。 |
+| 检查器 | 右侧的常驻面板。过滤器方案里显示方案详情和设置，编辑器里显示当前规则的实时效果和方案摘要，正则工具里显示生成的正则和集市。 |
 | 方案名 | 同时是游戏里的过滤器文件名，同一服务器内不能重名。 |
 | 方案描述 | 方案的一段说明，一行文字，最多 200 个字符。显示在过滤器方案的卡片和方案详情里，随分享码和方案包一起分享。 |
 | 方案摘要 | 编辑器检查器顶部对当前方案的概括，点一行跳到对应的模块。 |
@@ -103,6 +103,8 @@
 | 高级模式 | 词缀条件写成词缀组合，和集市的多组词缀筛选一一对应。 |
 | 词缀组合 | 高级模式下的词缀条件：若干组词缀，组内是且（全部满足）、或（任一满足）或非（都不能有），组与组之间全部满足。 |
 | 组 | 词缀组合里的一组，面板里按顺序叫「第 N 组」。当前组带金色描边，在词缀列表里点词缀文字就是加入或移出当前组；一条词缀可以在几组里，各组记各自的数值。 |
+| 常用条件 | 保存下来的一组条件：固定条件、条件模式和词缀条件，连同它是换界石还是碑牌的（主区「固定条件」上面的「常用条件」面板）。换界石和碑牌各记各的，面板里只列当前物品的。点一条就复原成这组条件，正则跟着重新生成；集市赛季和交易方式不在其中。存在安装目录的 `data\saved-conditions.json` 里。 |
+| 保存条件 | 把当前物品的全部条件存成一条常用条件（面板标题栏的「保存条件」）。名字在同一件物品内唯一，和已有的相同时先提示是否覆盖，确认后替换那一条保存的条件。条目右侧的菜单可以把它更新为当前条件、重命名、删除。 |
 | 集市 | 官方的网页交易站。国际服是 `www.pathofexile.com/trade2`，腾讯服是 `poe.game.qq.com/trade2`，登录状态用的是浏览器自己的。 |
 | 打开集市 | 用正则工具里当前的条件在系统默认的浏览器里打开集市的搜索结果（「打开集市」）。集市表达不了的条件不带上，提示里列出：多选或排除的稀有度、多选或排除的碑牌类型、碑牌的剩余次数。 |
 | 集市赛季 | 打开集市时搜索的赛季，在检查器里选，默认是集市的最新赛季；两个服各记各的，重启后保留。集市的赛季表读不到时用上次读到的那份，没有的话国际服按选过的赛季打开。 |
@@ -138,4 +140,5 @@
 | 方案包 | `scheme_package`，`store::package` | `PackagePlan`、`PickedPackage`、`PackageDecisions` |
 | 物品目录、目录版本 | 分享码的 `Catalog`（`share_code::v2::positional::items`） | `ITEM_CATALOG`、`PICKER_ITEMS`、`CATALOG_VERSION` |
 | 正则工具的条件和正则 | — | `RegexConditions`（`mode`、`groups`）、`buildRegex`、`conditionGroups`（`lib/stash-regex.ts`），词缀表在 `data/stash-regex.json` |
+| 常用条件、保存条件 | `saved_conditions.rs`，`saved_conditions`、`saved_conditions_put`、`saved_conditions_remove` 命令，文件 `data\saved-conditions.json` | `SavedConditions`、`restoreConditions`、`describeSaved`（`lib/saved-conditions.ts`） |
 | 集市、打开集市、集市赛季、交易方式 | `trade_leagues`、`open_trade_market` 命令 | `buildTradeQuery`、`tradeSearchUrl`、`TRADE_STATUSES`（`lib/trade-link.ts`），`openTradeMarket`（`app/state/regex.ts`） |
