@@ -94,7 +94,7 @@ test("catalog exposes category menus and keeps every group", () => {
   assert.equal(groupName(["gameplay", "expedition", "omens"], "cn"), "预兆");
   assert.equal(groupName(["gameplay", "temple", "currency"], "cn"), "通货");
   assert.equal(groupName(["equipment", "helmets", "str-dex-int"], "cn"), "头盔(力敏智)");
-  assert.equal(groupName(["equipment", "off-hand", "shields-str-dex"], "cn"), "盾🔴⚡");
+  assert.equal(groupName(["equipment", "off-hand", "shields-str-dex"], "cn"), "盾牌(力敏)");
   assert.equal(groupName(["endgame", "waystones", "class-selection"], "cn"), "换界石");
   // 顶层分类的先后就是菜单里的先后。
   const top = ["currency", "gameplay", "endgame", "runes", "essences", "gems", "equipment", "other"].map((key) => groupOrder([key]));

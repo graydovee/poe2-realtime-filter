@@ -258,9 +258,9 @@
           "name": { "cn": "副手", "tw": "副手", "us": "Off Hand" },
           "icon": "https://cdn.poe2db.tw/image/Art/2DItems/Offhand/Foci/Basetypes/Focus10.webp",
           "children": [
-            { "key": "shields-str", "name": { "cn": "盾🔴", "tw": "盾🔴", "us": "Shields (STR)" }, "uniques": "uniques/off-hand/shields" },
-            { "key": "shields-str-dex", "name": { "cn": "盾🔴⚡", "tw": "盾🔴⚡", "us": "Shields (STR/DEX)" }, "uniques": "uniques/off-hand/shields" },
-            { "key": "shields-str-int", "name": { "cn": "盾🔴🔵", "tw": "盾🔴🔵", "us": "Shields (STR/INT)" }, "uniques": "uniques/off-hand/shields" },
+            { "key": "shields-str", "name": { "cn": "盾牌(力)", "tw": "盾牌(力)", "us": "Shields (STR)" }, "uniques": "uniques/off-hand/shields" },
+            { "key": "shields-str-dex", "name": { "cn": "盾牌(力敏)", "tw": "盾牌(力敏)", "us": "Shields (STR/DEX)" }, "uniques": "uniques/off-hand/shields" },
+            { "key": "shields-str-int", "name": { "cn": "盾牌(力智)", "tw": "盾牌(力智)", "us": "Shields (STR/INT)" }, "uniques": "uniques/off-hand/shields" },
             { "key": "foci", "name": { "cn": "法器", "tw": "法器", "us": "Foci" }, "uniques": "uniques/off-hand/foci" },
             { "key": "quivers", "name": { "cn": "箭袋", "tw": "箭袋", "us": "Quivers" }, "uniques": "uniques/off-hand/quivers" },
             { "key": "bucklers", "name": { "cn": "轻盾", "tw": "輕盾", "us": "Bucklers" }, "uniques": "uniques/off-hand/bucklers" }
