@@ -1,4 +1,7 @@
 import { toExalted } from "../lib/pricing";
+import {
+  catalogCategories, catalogSearch, defaultProfile, expandCategoryPaths, expandRuleCategories, marketQuery, regexBuild, regexListMods,
+} from "../lib/ai-engine";
 import { referenceLeague, tencentCatalog, tencentSnapshot } from "../worker/tencent-market";
 import { generateFilter } from "../lib/filter-engine";
 import { inspectBaseFilter } from "../lib/baseline-effects";
@@ -42,6 +45,14 @@ const api = {
   // 草稿里的修改可以还没填完，这里只读它的结构，不跑方案校验。
   baseRules: ({ text, audio, baseName, overlays }: { text: string; audio: Record<string, string>; baseName: string; overlays: unknown }) =>
     inspectBaseRules(text, audio, baseName, Array.isArray(overlays) ? overlays as BaseOverlay[] : []),
+  catalogSearch,
+  catalogCategories,
+  expandCategoryPaths,
+  expandRuleCategories,
+  marketQuery,
+  regexListMods,
+  regexBuild,
+  defaultProfile,
   requiresMarket: (input: unknown) => validateProfile(input).rules.some((rule) => rule.enabled && rule.target.priceEnabled !== false && Boolean(rule.target.range)),
   generate: ({ profile, baseline, baselineName, market }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot }) => {
     const valid = validateProfile(profile);

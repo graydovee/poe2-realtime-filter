@@ -58,7 +58,7 @@ export function RegexInspector() {
             超出游戏搜索框上限，粘贴后会被截断。
           </p>
         )}
-        <Button variant="primary" className="mt-3 w-full" disabled={!result.text} onClick={() => void copy()}>
+        <Button className="mt-3 w-full" disabled={!result.text} onClick={() => void copy()}>
           <Copy aria-hidden="true" />
           复制正则
         </Button>

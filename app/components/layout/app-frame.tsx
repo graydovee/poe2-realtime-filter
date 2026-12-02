@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 
+import { AiSettingsDialog } from "../ai/ai-settings-dialog";
 import { ErrorBoundary } from "../ui/error-boundary";
+import { AiDock } from "./ai-dock";
 import { InspectorDock } from "./inspector";
 import { StatusBar } from "./status-bar";
 import { TopBar } from "./top-bar";
@@ -16,8 +18,10 @@ export function AppFrame({ children }: { children: ReactNode }) {
           <ErrorBoundary>{children}</ErrorBoundary>
         </main>
         <InspectorDock />
+        <AiDock />
       </div>
       <StatusBar />
+      <AiSettingsDialog />
     </div>
   );
 }

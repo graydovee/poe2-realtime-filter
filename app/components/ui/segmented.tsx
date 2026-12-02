@@ -1,11 +1,11 @@
 "use client";
 
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import * as ToggleGroupPrimitive from "@radix-ui/react-toggle-group";
 
 import { cn } from "../../../lib/cn";
 
-export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
+export type SegmentedOption<T extends string> = { value: T; label: ReactNode; disabled?: boolean };
 
 /** 单选分段控件，用于少量互斥选项（如服务器）。 */
 export function SegmentedControl<T extends string>({

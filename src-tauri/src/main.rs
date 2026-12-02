@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod autostart;
 mod base_filter;
 mod engine;
@@ -9,6 +10,7 @@ mod scheme_package;
 mod share_code;
 mod store;
 
+use ai::{AiManager, UiContext};
 use base64::Engine as _;
 use base_filter::{matching_download, BaseFilter, DownloadOffer};
 use engine::Result;
@@ -33,6 +35,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 struct Desktop {
     store: Store,
     saved_conditions: saved_conditions::File,
+    ai: AiManager,
     markets: BTreeMap<Server, market::Market>,
     changes: Mutex<()>,
     refresh: BTreeMap<Server, Mutex<()>>,
@@ -971,6 +974,104 @@ fn update_status(state: State<'_, Desktop>) -> Result<Value> {
     Ok(state.update.lock().map_err(|e| e.to_string())?.view())
 }
 
+// ---- AI 助手与内置 MCP 服务 ----
+
+#[tauri::command]
+fn ai_config_get(state: State<'_, Desktop>) -> Result<ai::AiConfigView> {
+    state.ai.config_view()
+}
+
+#[tauri::command]
+fn ai_config_save(
+    state: State<'_, Desktop>,
+    patch: ai::AiConfigPatch,
+) -> Result<ai::AiConfigView> {
+    state.ai.save_config(patch)
+}
+
+#[tauri::command]
+async fn ai_list_models(
+    app: tauri::AppHandle,
+    base_url: Option<String>,
+    api_key: Option<String>,
+) -> Result<Vec<ai::ModelOption>> {
+    app.state::<Desktop>()
+        .ai
+        .list_models(base_url, api_key)
+        .await
+}
+
+#[tauri::command]
+async fn ai_test_connection(
+    app: tauri::AppHandle,
+    base_url: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+) -> Result<String> {
+    app.state::<Desktop>()
+        .ai
+        .test_connection(base_url, api_key, model)
+        .await
+}
+
+#[tauri::command]
+async fn ai_test_web_search(
+    app: tauri::AppHandle,
+    web_api_base_url: Option<String>,
+    web_api_key: Option<String>,
+    fallback_base_url: Option<String>,
+    fallback_api_key: Option<String>,
+) -> Result<String> {
+    app.state::<Desktop>()
+        .ai
+        .test_web_search(web_api_base_url, web_api_key, fallback_base_url, fallback_api_key)
+        .await
+}
+
+#[tauri::command]
+fn ai_sessions_list(state: State<'_, Desktop>) -> Result<Vec<ai::AiSessionSummary>> {
+    state.ai.list_sessions()
+}
+
+#[tauri::command]
+fn ai_session_get(state: State<'_, Desktop>, id: String) -> Result<ai::AiSession> {
+    state.ai.get_session(&id)
+}
+
+#[tauri::command]
+fn ai_session_create(state: State<'_, Desktop>, title: Option<String>) -> Result<ai::AiSession> {
+    state.ai.create_session(title.as_deref())
+}
+
+#[tauri::command]
+fn ai_session_delete(state: State<'_, Desktop>, id: String) -> Result<()> {
+    state.ai.delete_session(&id)
+}
+
+#[tauri::command]
+fn ai_send_message(
+    app: tauri::AppHandle,
+    session_id: Option<String>,
+    text: String,
+    ui_context: Option<UiContext>,
+) -> Result<Value> {
+    let (run_id, session) = app
+        .state::<Desktop>()
+        .ai
+        .send_message(app.clone(), session_id, text, ui_context)?;
+    Ok(json!({ "runId": run_id, "session": session }))
+}
+
+#[tauri::command]
+fn ai_approve_tool(state: State<'_, Desktop>, run_id: String, call_id: String, approved: bool) -> Result<()> {
+    state.ai.approve_tool(&run_id, &call_id, approved)
+}
+
+#[tauri::command]
+fn ai_cancel_run(state: State<'_, Desktop>, run_id: Option<String>) -> Result<()> {
+    state.ai.cancel_run(run_id.as_deref())
+}
+
 #[tauri::command]
 async fn check_update(app: tauri::AppHandle) -> Result<Value> {
     let state = app.state::<Desktop>();
@@ -1131,6 +1232,7 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     app.manage(Desktop {
         store: Store::new(root.clone(), game),
         saved_conditions: saved_conditions::File::new(root.join("saved-conditions.json")),
+        ai: AiManager::new(root.clone()),
         markets: BTreeMap::from([
             (
                 Server::International,
@@ -1162,10 +1264,21 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
         .find(|window| window.label == "main")
         .ok_or("主窗口配置不存在")?;
     // Launched by the startup entry: stay in the tray until the window is opened.
-    let webview = tauri::WebviewWindowBuilder::from_config(app, window)?
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app, window)?
         .visible(!autostart::requested())
-        .data_directory(root.join("webview"))
-        .build();
+        .data_directory(root.join("webview"));
+    // 屏幕逻辑宽度足够放下双右侧栏（检查器 + AI 助手）时，从首帧起直接以 1520×920 居中建窗，避免闪烁和首屏竞态。
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let scale = monitor.scale_factor().max(1.0);
+        let work_w = f64::from(monitor.size().width) / scale;
+        let work_h = f64::from(monitor.size().height) / scale;
+        if work_w >= 1480.0 {
+            let target_w = 1520.0_f64.min(work_w - 32.0);
+            let target_h = 920.0_f64.min((work_h - 80.0).max(600.0));
+            builder = builder.inner_size(target_w, target_h).center();
+        }
+    }
+    let webview = builder.build();
     if let Err(reason) = webview {
         app.dialog()
             .message(format!("无法启动客户端。\n{}\n{reason}", root.display()))
@@ -1223,6 +1336,11 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     tauri::async_runtime::spawn(async move {
         let _ = check_update(update_app).await;
     });
+    // 默认随客户端启动 PoE2 Filter 本地 MCP 服务（127.0.0.1），同时供内置 AI 助手调用。
+    let mcp_app = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = mcp_app.state::<Desktop>().ai.start_mcp(mcp_app.clone()).await;
+    });
     Ok(())
 }
 
@@ -1252,6 +1370,18 @@ fn main() {
             saved_conditions,
             saved_conditions_put,
             saved_conditions_remove,
+            ai_config_get,
+            ai_config_save,
+            ai_list_models,
+            ai_test_connection,
+            ai_test_web_search,
+            ai_sessions_list,
+            ai_session_get,
+            ai_session_create,
+            ai_session_delete,
+            ai_send_message,
+            ai_approve_tool,
+            ai_cancel_run,
             refresh_market,
             save_settings,
             set_autostart,

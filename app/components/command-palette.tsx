@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   BookmarkCheck,
   BookmarkPlus,
+  Bot,
   ClipboardPaste,
   Copy,
   Eraser,
@@ -22,6 +23,7 @@ import {
   Regex,
   Save,
   Search,
+  Settings2,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -29,7 +31,7 @@ import {
 import { REGEX_ITEM_LABELS } from "../../lib/stash-regex-data";
 import { scrollToModule } from "../hooks/navigation";
 import { requestLeaveEditor } from "../hooks/use-shortcuts";
-import { inspectorShownForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
+import { aiShownForViewport, inspectorShownForViewport, toggleAiForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Kbd } from "./ui/kbd";
 
@@ -59,6 +61,21 @@ export function CommandPalette() {
         icon: PanelRight,
         shortcut: ["Ctrl", "\\"],
         run: toggleInspectorForViewport,
+      },
+      {
+        id: "ai-assistant",
+        label: aiShownForViewport() ? "收起 AI 助手" : "打开 AI 助手",
+        group: "界面",
+        icon: Bot,
+        shortcut: ["Ctrl", "Shift", "A"],
+        run: toggleAiForViewport,
+      },
+      {
+        id: "ai-settings",
+        label: "AI 设置",
+        group: "界面",
+        icon: Settings2,
+        run: () => useAppStore.getState().setAiSettingsOpen(true),
       },
       {
         id: "update",

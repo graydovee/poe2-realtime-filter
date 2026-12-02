@@ -56,8 +56,8 @@ const config: Config = {
       },
       zIndex: {
         sticky: "10",
-        dropdown: "30",
         overlay: "40",
+        dropdown: "45",
         toast: "50",
         tooltip: "60",
       },

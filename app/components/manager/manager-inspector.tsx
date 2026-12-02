@@ -321,7 +321,7 @@ function StartupSettings({ library, busy }: { library: Library; busy: boolean })
       <p id={description} className="mt-1 text-sm leading-relaxed text-ink-muted">
         {unavailable
           ? "无法读取当前用户的启动项，暂时不能切换。"
-          : "开启后，登录 Windows 时客户端直接在托盘中运行，不打开窗口。双击托盘图标或选择「打开过滤器编辑器」即可打开。"}
+          : "开启后，登录 Windows 时本工具直接在托盘中运行，不打开窗口。双击托盘图标或选择「打开过滤器编辑器」即可打开。"}
       </p>
       <Switch
         className="mt-3"

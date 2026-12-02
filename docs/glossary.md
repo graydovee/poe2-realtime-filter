@@ -11,7 +11,7 @@
 | 客户端 | PoE2 Realtime Filter 这个桌面程序。 |
 | 过滤器方案 | 列出当前服务器全部方案的主界面，和正则工具是顶栏里平级的两个界面。 |
 | 编辑器 | 编辑一个方案的界面（「编辑」「编辑方案」），从上到下是赛季与行情、基础过滤器、自定义规则三个模块。 |
-| 检查器 | 右侧的常驻面板。过滤器方案里显示方案详情和设置，编辑器里显示当前规则的实时效果和方案摘要，正则工具里显示生成的正则和集市。 |
+| 检查器 | 右侧的常驻面板（顶栏按钮或 `Ctrl+\` 收起 / 展开）。过滤器方案里显示方案详情和设置，编辑器里显示当前规则的实时效果和方案摘要，正则工具里显示生成的正则和集市。 |
 | 方案名 | 同时是游戏里的过滤器文件名，同一服务器内不能重名。 |
 | 方案描述 | 方案的一段说明，一行文字，最多 200 个字符。显示在过滤器方案的卡片和方案详情里，随分享码和方案包一起分享。 |
 | 方案摘要 | 编辑器检查器顶部对当前方案的概括，点一行跳到对应的模块。 |
@@ -114,6 +114,20 @@
 
 集市的搜索链接带着请求体：`/trade2/search/poe2/<赛季>?q=<请求体>`，页面读到 `q` 就按它搜索，所以打开集市不调用集市的接口，也不需要浏览器的登录信息。固定条件落在集市的物品、终局、杂项、交易四个筛选组里；词缀组合落成集市的词缀筛选组，且是 and、或是至少命中一条的 count、非是 not，简单模式的包含和排除是只有两组的特例；选了部分档位的词缀带上数值范围。
 
+## AI 助手
+
+**AI 助手**是右侧独立的侧边栏（`Ctrl+Shift+A` 收起 / 展开），通过 OpenAI Responses API 调用模型，用本工具内置的功能读写方案、规则、行情和正则条件。宽屏（≥ 1440px）下可与检查器并排同屏显示；它只能调用程序内注册的工具，没有终端、任意文件或任意网络访问。
+
+| 术语 | 含义 |
+| --- | --- |
+| AI 助手 | 右侧独立的 AI 助手栏（顶栏按钮或 `Ctrl+Shift+A`）。对话按会话保存在安装目录的 `data\ai-sessions\`，可以新建、切换和删除。 |
+| 技能 | 存放在 `.agents/skills/` 并内嵌到客户端的五份常用流程指南（`poe2-filter-scheme`、`poe2-base-overlay`、`poe2-stash-regex`、`poe2-market-pricing`、`poe2-wiki-search`）。系统提示词里只注入技能索引，内置助手按需调用 `skill_read` 读取全文，外部 Agent 也可直接发现和读取。 |
+| 工具 | 助手可以调用的程序内操作，分三档：读取（查询目录、行情、方案、词缀表）、写入（修改方案、规则、常用条件，填入正则条件）和高风险（删除方案、安装或卸载过滤器、修改已安装的方案）。内置助手和 MCP 服务共用同一张工具表。 |
+| 手动确认 | 默认的执行方式：查询、未安装方案编辑和正则操作直接执行；删除方案、安装或卸载过滤器、修改已安装方案在对话里显示确认卡片，批准后才执行；外部 MCP 调用同样遵循此规则。 |
+| 自动执行 | 可选的执行方式：全部程序内操作直接执行（助手不具备终端或程序外权限）。 |
+| MCP 服务 | 随客户端默认启动的本地 Streamable HTTP MCP 服务（`http://127.0.0.1:17432/mcp`），作为内置 AI 助手的默认工具层，也可供本机外部 AI 客户端用同一张工具表读写方案。 |
+| 联网搜索 | AI 设置中的可选开关（默认关闭）。开启后优先使用模型内置网络检索（如 `deepseek-v4-pro`、OpenAI Responses 模型）；模型不支持或需要抓取特定网页时调用单独配置的 DeepSeek Search / Fetch API（`/v1/tools/search`、`/v1/tools/fetch`）。 |
+
 ## 分享与备份
 
 | 术语 | 含义 |
@@ -142,3 +156,4 @@
 | 正则工具的条件和正则 | — | `RegexConditions`（`mode`、`groups`）、`buildRegex`、`conditionGroups`（`lib/stash-regex.ts`），词缀表在 `data/stash-regex.json` |
 | 常用条件、保存条件 | `saved_conditions.rs`，`saved_conditions`、`saved_conditions_put`、`saved_conditions_remove` 命令，文件 `data\saved-conditions.json` | `SavedConditions`、`restoreConditions`、`describeSaved`（`lib/saved-conditions.ts`） |
 | 集市、打开集市、集市赛季、交易方式 | `trade_leagues`、`open_trade_market` 命令 | `buildTradeQuery`、`tradeSearchUrl`、`TRADE_STATUSES`（`lib/trade-link.ts`），`openTradeMarket`（`app/state/regex.ts`） |
+| AI 助手、技能、工具、手动确认、自动执行、MCP 服务 | `ai/`（`agent` 循环、`mcp` 默认本地 MCP 服务、`tools` 工具表、`prompts` 与 `skills/` 内置技能、`config` 配置与密钥加密、`session` 会话、`responses` Responses API 与模型列表客户端），`ai_*` 命令，`ai-event`、`ai-data-changed` 事件 | `AiSlice`（`app/state/ai.ts`）、`collectUiContext`、`AiMarkdown`（`lib/ai-markdown.tsx`）、`AiConfigView`、`AiModelOption`（`lib/ai.ts`） |

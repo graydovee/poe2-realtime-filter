@@ -3,7 +3,8 @@
 import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 
-import { toggleInspectorForViewport, useAppStore, useDockedInspector } from "../../state/store";
+import { cn } from "../../../lib/cn";
+import { toggleInspectorForViewport, useAppStore, useDockedInspector, useDualRightDock } from "../../state/store";
 import { EditorInspector } from "../editor/editor-inspector";
 import { ManagerInspector } from "../manager/manager-inspector";
 import { RegexInspector } from "../regex/regex-inspector";
@@ -22,7 +23,7 @@ function InspectorBody() {
 }
 
 /** 停靠在右侧的检查器：拖动左侧分隔条或在其上按左右方向键调整宽度。 */
-function DockedInspector() {
+function DockedInspector({ rightOffset }: { rightOffset: number }) {
   const width = useAppStore((state) => state.inspectorWidth);
   const setWidth = useAppStore((state) => state.setInspectorWidth);
   const [dragging, setDragging] = useState(false);
@@ -44,8 +45,9 @@ function DockedInspector() {
     };
   }, [dragging]);
 
+  // 宽屏与 AI 助手并排停靠时，扣除右侧 AI 助手宽度再计算检查器宽度。
   const resize = (clientX: number) =>
-    setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - clientX)));
+    setWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - rightOffset - clientX)));
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(true);
@@ -87,12 +89,16 @@ function DockedInspector() {
 /** 宽窗口停靠在右侧；窄窗口默认收起，点按钮后从侧边滑出。 */
 export function InspectorDock() {
   const docked = useDockedInspector();
+  const dual = useDualRightDock();
   const open = useAppStore((state) => state.inspectorOpen);
-  const setOpen = useAppStore((state) => state.setInspectorOpen);
+  const aiOpen = useAppStore((state) => state.aiOpen);
+  const aiWidth = useAppStore((state) => state.aiWidth);
   const peek = useAppStore((state) => state.inspectorPeek);
   const setPeek = useAppStore((state) => state.setInspectorPeek);
 
-  if (docked) return open ? <DockedInspector /> : null;
+  if (docked) {
+    return open ? <DockedInspector rightOffset={dual && aiOpen ? aiWidth : 0} /> : null;
+  }
   if (!peek) return null;
   return (
     <Dialog open onOpenChange={setPeek}>
@@ -119,7 +125,7 @@ export function InspectorToggleButton() {
         aria-label={shown ? "收起检查器" : "展开检查器"}
         aria-pressed={shown}
         onClick={toggleInspectorForViewport}
-        className="text-ink-muted"
+        className={cn(shown ? "bg-surface-3/80 text-gold-bright hover:text-gold-bright" : "text-ink-muted")}
       >
         {shown ? <PanelRightClose aria-hidden="true" /> : <PanelRightOpen aria-hidden="true" />}
       </Button>

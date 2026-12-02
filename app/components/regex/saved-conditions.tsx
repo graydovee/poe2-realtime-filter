@@ -40,7 +40,7 @@ export function SavedConditionsPanel() {
       title="常用条件"
       bodyClassName="p-2"
       actions={
-        <Button size="sm" disabled={busy || !hasAny} onClick={() => setDialog({ kind: "save" })}>
+        <Button variant="primary" size="sm" disabled={busy || !hasAny} onClick={() => setDialog({ kind: "save" })}>
           <BookmarkPlus aria-hidden="true" />
           保存条件
         </Button>

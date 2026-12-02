@@ -5,6 +5,7 @@
  */
 import { inspectBaseRules } from "../../lib/base-overlays";
 import { inspectBaseFilter } from "../../lib/baseline-effects";
+import type { AiConfigView, AiSession, AiToolTrace } from "../../lib/ai";
 import { groupName } from "../../lib/catalog";
 import type { Library } from "../../lib/desktop";
 import { DEFAULT_RULES, ITEM_CATALOG } from "../../lib/data";
@@ -672,7 +673,258 @@ const handlers: Record<string, Handler> = {
     await delay(600);
     return { phase: "current" };
   },
+  ai_config_get: () => clone(aiConfig),
+  ai_config_save: async ({ patch: raw }) => {
+    await delay(250);
+    const patch = (raw ?? {}) as Partial<
+      AiConfigView & { clearApiKey?: boolean; apiKey?: string; clearWebApiKey?: boolean; webApiKey?: string }
+    >;
+    if (typeof patch.baseUrl === "string") aiConfig.baseUrl = patch.baseUrl.replace(/\/+$/, "");
+    if (typeof patch.model === "string") aiConfig.model = patch.model;
+    if (typeof patch.reasoningEffort === "string") aiConfig.reasoningEffort = patch.reasoningEffort;
+    if (Array.isArray(patch.models)) {
+      aiConfig.models = clone(patch.models);
+      if (aiConfig.models.length && !aiConfig.models.some((entry) => entry.id === aiConfig.model)) {
+        aiConfig.model = aiConfig.models[0].id;
+      }
+    }
+    if (patch.clearApiKey === true) aiConfig.hasApiKey = false;
+    else if (typeof patch.apiKey === "string" && patch.apiKey.trim()) aiConfig.hasApiKey = true;
+    if (patch.approvalMode === "tiered" || patch.approvalMode === "full") aiConfig.approvalMode = patch.approvalMode;
+    if (typeof patch.webSearchEnabled === "boolean") aiConfig.webSearchEnabled = patch.webSearchEnabled;
+    if (typeof patch.webApiBaseUrl === "string") aiConfig.webApiBaseUrl = patch.webApiBaseUrl.replace(/\/+$/, "");
+    if (patch.clearWebApiKey === true) aiConfig.hasWebApiKey = false;
+    else if (typeof patch.webApiKey === "string" && patch.webApiKey.trim()) aiConfig.hasWebApiKey = true;
+    return clone(aiConfig);
+  },
+  ai_list_models: async ({ apiKey }) => {
+    await delay(300);
+    if (!aiConfig.hasApiKey && !(typeof apiKey === "string" && apiKey.trim())) throw new Error("请先填写 API 密钥");
+    return [
+      {
+        id: "deepseek-flash",
+        name: "DeepSeek-V4.1-Flash",
+        contextWindow: 1_048_576,
+        maxOutputTokens: 393_216,
+        inputTypes: ["text", "image"],
+        nativeWebSearch: false,
+        midConversationSystem: true,
+        reasoningLevels: ["low", "high", "max"],
+        defaultReasoning: "high",
+      },
+      {
+        id: "deepseek-v4-pro",
+        name: "DeepSeek-V4-Pro",
+        contextWindow: 1_048_576,
+        maxOutputTokens: 393_216,
+        inputTypes: ["text"],
+        nativeWebSearch: true,
+        midConversationSystem: false,
+        reasoningLevels: ["low", "high", "max"],
+        defaultReasoning: "high",
+      },
+    ];
+  },
+  ai_test_connection: async ({ apiKey, model }) => {
+    await delay(600);
+    if (!aiConfig.hasApiKey && !(typeof apiKey === "string" && apiKey.trim())) throw new Error("请先填写 API 密钥");
+    return `连接正常（模型：${typeof model === "string" && model ? model : aiConfig.model}）`;
+  },
+  ai_test_web_search: async ({ webApiKey, fallbackApiKey }) => {
+    await delay(500);
+    const hasKey =
+      aiConfig.hasWebApiKey ||
+      aiConfig.hasApiKey ||
+      (typeof webApiKey === "string" && webApiKey.trim()) ||
+      (typeof fallbackApiKey === "string" && fallbackApiKey.trim());
+    if (!hasKey) throw new Error("请先填写网络 API 密钥");
+    return "联网搜索 API 连接正常（返回 1 条示例结果）";
+  },
+  ai_sessions_list: () => aiSessions.map(({ id, title, createdAt, updatedAt, messages }) => ({ id, title, createdAt, updatedAt, messageCount: messages.length })),
+  ai_session_get: ({ id }) => {
+    const session = aiSessions.find((entry) => entry.id === id);
+    if (!session) throw new Error("对话不存在");
+    return clone(session);
+  },
+  ai_session_create: () => {
+    const now = Date.now();
+    const session: AiSession = { id: `s-${nextId++}`, title: "新对话", createdAt: now, updatedAt: now, messages: [] };
+    aiSessions.unshift(session);
+    return clone(session);
+  },
+  ai_session_delete: ({ id }) => {
+    aiSessions = aiSessions.filter((entry) => entry.id !== id);
+  },
+  ai_send_message: async ({ sessionId, text }) => {
+    let session = aiSessions.find((entry) => entry.id === sessionId);
+    if (!session) {
+      const now = Date.now();
+      session = { id: `s-${nextId++}`, title: "新对话", createdAt: now, updatedAt: now, messages: [] };
+      aiSessions.unshift(session);
+    }
+    session.messages.push({ id: `m-${nextId++}`, role: "user", text: String(text), toolCalls: [], createdAt: Date.now(), error: null });
+    if (session.title === "新对话") session.title = String(text).slice(0, 36);
+    session.updatedAt = Date.now();
+    const runId = `run-${nextId++}`;
+    const target = session;
+    // 演示：换界石相关请求走「查询词缀 → 填入正则」的写操作，安装类请求触发手动确认。
+    setTimeout(() => runAiDemo(runId, target, String(text)), 60);
+    return { runId, session: clone(target) };
+  },
+  ai_approve_tool: ({ approved }) => {
+    aiApprovalResult = approved === true;
+    aiApproval = null;
+    return approved === true;
+  },
+  ai_cancel_run: () => {
+    aiApprovalResult = false;
+    aiApproval = null;
+  },
 };
+
+// ---- AI 助手演示：模拟流式回复、工具轨迹和手动确认 ----
+
+let aiConfig: AiConfigView = {
+  baseUrl: "https://api.deepseek.com",
+  model: "deepseek-flash",
+  reasoningEffort: "",
+  models: [
+    {
+      id: "deepseek-flash",
+      name: "DeepSeek-V4.1-Flash",
+      contextWindow: 1_048_576,
+      maxOutputTokens: 393_216,
+      inputTypes: ["text", "image"],
+      capabilities: { structuredOutput: true, nativeWebSearch: false, midConversationSystem: true },
+      reasoningLevels: ["none", "low", "high", "max"],
+      reasoningParamMap: {},
+    },
+    {
+      id: "deepseek-v4-pro",
+      name: "DeepSeek-V4-Pro",
+      contextWindow: 1_048_576,
+      maxOutputTokens: 393_216,
+      inputTypes: ["text"],
+      capabilities: { structuredOutput: true, nativeWebSearch: true, midConversationSystem: false },
+      reasoningLevels: ["none", "low", "high", "max"],
+      reasoningParamMap: {},
+    },
+  ],
+  hasApiKey: true,
+  apiKeyMask: "sk-d••••demo",
+  keyDecryptError: false,
+  approvalMode: "tiered",
+  mcpUrl: "http://127.0.0.1:17432/mcp",
+  webSearchEnabled: false,
+  webApiBaseUrl: "https://api.deepseek.com",
+  hasWebApiKey: false,
+  webApiKeyMask: "",
+  webKeyDecryptError: false,
+};
+let aiSessions: AiSession[] = [
+  {
+    id: "s-1", title: "介绍本工具能做什么", createdAt: Date.now() - 86_400_000, updatedAt: Date.now() - 86_400_000,
+    messages: [
+      { id: "m-1", role: "user", text: "介绍本工具能做什么", toolCalls: [], createdAt: Date.now() - 86_400_000, error: null },
+      {
+        id: "m-2", role: "assistant", createdAt: Date.now() - 86_400_000, error: null, toolCalls: [],
+        text: "PoE2 Realtime Filter 是《流放之路 2》的掉落过滤器编辑器：\n\n- **过滤器方案**：按赛季行情、物品分类设置规则，生成能装进游戏的 `.filter`。\n- **正则工具**：为换界石和碑牌生成仓库搜索框里用的正则，条件可以直接在集市搜索。\n\n我可以替你查询物品目录与行情、新建或修改方案和规则、组装正则条件。告诉我你想做什么即可。",
+      },
+    ],
+  },
+];
+let aiApproval: unknown = null;
+/** 用户对最近一次审批的决定；null 表示还没决定。 */
+let aiApprovalResult: boolean | null = null;
+
+function pushEvent(event: Record<string, unknown>) {
+  void import("./mock-events").then(({ emitMockEvent }) => emitMockEvent("ai-event", event));
+}
+
+/** 按用户输入挑一条演示路径：安装类走高风险确认，其余走词缀查询 + 填入正则。 */
+async function runAiDemo(runId: string, session: AiSession, prompt: string) {
+  const messageId = `m-${nextId++}`;
+  const sessionId = session.id;
+  const emit = (event: Record<string, unknown>) => pushEvent({ runId, sessionId, messageId, ...event });
+  emit({ kind: "run_started" });
+  const wantsInstall = /安装|卸载|删除/.test(prompt);
+  const thought = wantsInstall
+    ? "用户希望把方案装进游戏。先列出当前服务器的方案确认目标 ID，再发起高风险的安装确认。"
+    : "用户希望组装换界石正则条件。先读取词缀表确认真实 ID，生成并核对字数未超过 250 字符，然后直接填入正则工具。";
+  for (const piece of thought.match(/.{1,12}/gu) ?? []) {
+    emit({ kind: "reasoning_delta", delta: piece });
+    await delay(50);
+  }
+  await delay(250);
+
+  const traceBase: Omit<AiToolTrace, "name" | "title" | "arguments"> = { callId: `call-${nextId++}`, detail: "", output: null, highRisk: false, status: "running" };
+  const tools: AiToolTrace[] = wantsInstall
+    ? [
+        { ...traceBase, name: "scheme_list", title: "列出过滤器方案", arguments: {}, highRisk: true },
+        { ...traceBase, callId: `call-${nextId++}`, name: "scheme_install", title: "安装到游戏", arguments: { schemeId: library.schemes[0]?.id }, detail: `将生成并写入游戏过滤器目录：方案「${library.schemes[0]?.name ?? ""}」`, highRisk: true },
+      ]
+    : [
+        { ...traceBase, name: "regex_list_mods", title: "查询正则词缀表", arguments: { item: "waystone", query: "复活" } },
+        { ...traceBase, callId: `call-${nextId++}`, name: "regex_apply", title: "填入正则工具", arguments: { item: "waystone", conditions: { tier: [15, 16], revives: [4, 5] } }, detail: "填入换界石正则条件" },
+      ];
+
+  // 每个工具依次：先报执行中，再报完成（和真实后端的 tool_updated 事件一致）。
+  const completed: AiToolTrace[] = [];
+  for (const [index, tool] of tools.entries()) {
+    emit({ kind: "tool_updated", trace: tool });
+    await delay(700);
+    if (index === 1 && wantsInstall && aiConfig.approvalMode === "tiered") {
+      const awaiting = { ...tool, status: "awaiting_approval" as const };
+      emit({ kind: "tool_updated", trace: awaiting });
+      emit({ kind: "approval_required", callId: tool.callId, name: tool.name, title: tool.title, detail: tool.detail, arguments: tool.arguments });
+      aiApproval = { runId, callId: tool.callId };
+      // 等待前端批准：演示里轮询 aiApproval 被清空，结果记在 aiApprovalResult。
+      aiApprovalResult = null;
+      for (let wait = 0; wait < 120 && aiApproval; wait += 1) await delay(250);
+      const approved = aiApprovalResult === true;
+      const final: AiToolTrace = { ...tool, status: approved ? "done" : "denied", output: approved ? { ok: true } : { ok: false, denied: true } };
+      completed.push(final);
+      emit({ kind: "tool_updated", trace: final });
+      if (!approved) {
+        const text = "已按你的要求取消安装，没有改动游戏目录里的过滤器。";
+        emit({ kind: "text_delta", delta: text });
+        finishDemo(sessionId, messageId, text, thought, completed, runId);
+        return;
+      }
+      continue;
+    }
+    const final: AiToolTrace = {
+      ...tool,
+      status: "done",
+      output: tool.name === "regex_list_mods" ? { ok: true, mods: [{ id: "revives", text: "复活次数" }] } : tool.name === "regex_apply" ? { ok: true, applied: true } : { ok: true },
+    };
+    completed.push(final);
+    emit({ kind: "tool_updated", trace: final });
+  }
+
+  const text = wantsInstall
+    ? "已把方案安装到游戏目录，安全检查通过。进入游戏后，在设置里选择这个过滤器即可。"
+    : "已按 T15 以上、复活 4 次的条件生成正则并填入正则工具。\n\n正则长度 68 / 250，可以直接粘贴到仓库搜索框。";
+  for (const piece of text.match(/.{1,6}/gu) ?? []) {
+    emit({ kind: "text_delta", delta: piece });
+    await delay(45);
+  }
+  await delay(200);
+  if (!wantsInstall) {
+    void import("./mock-events").then(({ emitMockEvent }) =>
+      emitMockEvent("ai-data-changed", { kind: "regex-apply", item: "waystone", conditions: { tier: [15, 16], revives: [4, 5] } }),
+    );
+  }
+  finishDemo(sessionId, messageId, text, thought, completed, runId);
+}
+
+function finishDemo(sessionId: string, messageId: string, text: string, reasoning: string, traces: AiToolTrace[], runId: string) {
+  const session = aiSessions.find((entry) => entry.id === sessionId);
+  if (!session) return;
+  session.messages.push({ id: messageId, role: "assistant", text, reasoning, toolCalls: traces, createdAt: Date.now(), error: null });
+  session.updatedAt = Date.now();
+  pushEvent({ kind: "run_finished", runId, sessionId, session: clone(session) });
+}
 
 /** 接住界面发出的 Tauri 命令，返回演示数据。 */
 export async function mockInvoke<T>(cmd: string, args?: Args): Promise<T> {

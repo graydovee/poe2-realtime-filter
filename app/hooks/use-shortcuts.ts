@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import { toggleInspectorForViewport, useAppStore } from "../state/store";
+import { toggleAiForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
 import { isEditableTarget } from "./navigation";
 
 /** 有未保存修改时先确认，再返回过滤器方案。 */
@@ -13,7 +13,7 @@ export function requestLeaveEditor() {
   else state.leaveEditor();
 }
 
-/** 全局快捷键。输入法组字过程中一律不响应。 */
+/** 全局快捷键。输入法组字过程中一律不响应。`key` 已转成小写，所以 Ctrl+Shift+A 也要在这里比较小写。 */
 export function useAppShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -30,6 +30,12 @@ export function useAppShortcuts() {
       if (mod && event.key === "\\") {
         event.preventDefault();
         toggleInspectorForViewport();
+        return;
+      }
+      // Ctrl+Shift+A：切换右侧 AI 助手栏。
+      if (mod && event.shiftKey && key === "a") {
+        event.preventDefault();
+        toggleAiForViewport();
         return;
       }
       if (state.paletteOpen) return;

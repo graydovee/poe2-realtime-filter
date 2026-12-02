@@ -14,6 +14,7 @@ import { Kbd } from "../ui/kbd";
 import { SegmentedControl } from "../ui/segmented";
 import { Separator } from "../ui/separator";
 import { Tooltip } from "../ui/tooltip";
+import { AiToggleButton } from "./ai-dock";
 import { InspectorToggleButton } from "./inspector";
 
 const SERVERS = Object.entries(SERVER_LABELS).map(([value, label]) => ({ value: value as GameServer, label }));
@@ -153,6 +154,7 @@ export function TopBar() {
             </span>
           </Button>
         </Tooltip>
+        <AiToggleButton />
         <InspectorToggleButton />
         <span className="hidden pr-1 font-mono text-xs text-ink-faint xl:inline">v{process.env.NEXT_PUBLIC_APP_VERSION}</span>
       </div>

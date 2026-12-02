@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { FALLBACK_SNAPSHOT } from "../../lib/data";
 import type { MarketSnapshot } from "../../lib/types";
+import { createAiSlice, type AiSlice } from "./ai";
 import { createEditorSlice, type EditorSlice } from "./editor";
 import { createManagerSlice, type ManagerSlice } from "./manager";
 import { createRegexSlice, type RegexSlice } from "./regex";
@@ -13,16 +14,25 @@ import type { View } from "./types";
 type UiSlice = {
   view: View;
   setView: (view: View) => void;
-  /** 停靠在右侧时的展开状态，会记住。 */
+  /** 检查器停靠在右侧时的展开状态，会记住。 */
   inspectorOpen: boolean;
-  /** 停靠时的检查器宽度（像素）。 */
+  /** 检查器停靠时的宽度（像素）。 */
   inspectorWidth: number;
   /** 窗口较窄时检查器改为侧滑层；只在用户主动唤出时打开，不记忆。 */
   inspectorPeek: boolean;
+  /** AI 助手停靠在右侧时的展开状态，会记住。 */
+  aiOpen: boolean;
+  /** AI 助手停靠时的宽度（像素）。 */
+  aiWidth: number;
+  /** 窗口较窄时 AI 助手改为侧滑层；只在用户主动唤出时打开，不记忆。 */
+  aiPeek: boolean;
   setInspectorOpen: (open: boolean) => void;
   setInspectorPeek: (open: boolean) => void;
   toggleInspector: () => void;
   setInspectorWidth: (width: number) => void;
+  setAiOpen: (open: boolean) => void;
+  setAiPeek: (open: boolean) => void;
+  setAiWidth: (width: number) => void;
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
   /** 规则列表里是否列出基础过滤器的规则，会记住。 */
@@ -30,8 +40,10 @@ type UiSlice = {
   setShowBaseRules: (open: boolean) => void;
 };
 
-/** 窗口不窄于这个宽度时，检查器停靠在右侧；否则从侧边滑出。 */
+/** 窗口不窄于这个宽度时，右侧面板停靠在右侧；否则从侧边滑出。 */
 export const INSPECTOR_DOCK_QUERY = "(min-width: 1180px)";
+/** 窗口不窄于这个宽度时，检查器与 AI 助手可以同时停靠在右侧；更窄时两者互斥。 */
+export const DUAL_RIGHT_DOCK_QUERY = "(min-width: 1440px)";
 
 const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   view: "manager",
@@ -39,17 +51,45 @@ const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   inspectorOpen: true,
   inspectorWidth: 320,
   inspectorPeek: false,
-  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
-  setInspectorPeek: (inspectorPeek) => set({ inspectorPeek }),
-  toggleInspector: () => set({ inspectorOpen: !get().inspectorOpen }),
+  aiOpen: false,
+  aiWidth: 340,
+  aiPeek: false,
+  setInspectorOpen: (inspectorOpen) =>
+    set((state) => ({
+      inspectorOpen,
+      // 只有一个停靠位或使用侧滑层时，展开检查器即收起 AI 助手。
+      aiOpen: inspectorOpen && !dualRightDockNow() ? false : state.aiOpen,
+      aiPeek: inspectorOpen && !dockedNow() ? false : state.aiPeek,
+    })),
+  setInspectorPeek: (inspectorPeek) =>
+    set((state) => ({
+      inspectorPeek,
+      aiPeek: inspectorPeek ? false : state.aiPeek,
+      aiOpen: inspectorPeek && !dualRightDockNow() ? false : state.aiOpen,
+    })),
+  toggleInspector: () => get().setInspectorOpen(!get().inspectorOpen),
   setInspectorWidth: (inspectorWidth) => set({ inspectorWidth }),
+  setAiOpen: (aiOpen) =>
+    set((state) => ({
+      aiOpen,
+      // 只有一个停靠位或使用侧滑层时，展开 AI 助手即收起检查器。
+      inspectorOpen: aiOpen && !dualRightDockNow() ? false : state.inspectorOpen,
+      inspectorPeek: aiOpen && !dockedNow() ? false : state.inspectorPeek,
+    })),
+  setAiPeek: (aiPeek) =>
+    set((state) => ({
+      aiPeek,
+      inspectorPeek: aiPeek ? false : state.inspectorPeek,
+      inspectorOpen: aiPeek && !dualRightDockNow() ? false : state.inspectorOpen,
+    })),
+  setAiWidth: (aiWidth) => set({ aiWidth }),
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   showBaseRules: false,
   setShowBaseRules: (showBaseRules) => set({ showBaseRules }),
 });
 
-export type AppState = UiSlice & EditorSlice & ManagerSlice & RegexSlice;
+export type AppState = UiSlice & EditorSlice & ManagerSlice & RegexSlice & AiSlice;
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -58,15 +98,16 @@ export const useAppStore = create<AppState>()(
       ...createManagerSlice(...a),
       ...createEditorSlice(...a),
       ...createRegexSlice(...a),
+      ...createAiSlice(...a),
     }),
     {
       name: "poe2-filter.ui",
       storage: createJSONStorage(() => localStorage),
-      // 首屏服务端渲染与本地恢复可能不一致，挂载后再恢复。
+      // 首屏服务端渲染与本地恢复可能不一致，挂载后再恢复；每次冷启动按屏幕宽度决定右侧两栏默认展开态，仅记忆拖过的宽度。
       skipHydration: true,
       partialize: (state) => ({
-        inspectorOpen: state.inspectorOpen,
         inspectorWidth: state.inspectorWidth,
+        aiWidth: state.aiWidth,
         showBaseRules: state.showBaseRules,
         tradeLeaguePick: state.tradeLeaguePick,
         tradeStatus: state.tradeStatus,
@@ -75,18 +116,27 @@ export const useAppStore = create<AppState>()(
   ),
 );
 
-const subscribe = (listener: () => void) => {
-  const query = window.matchMedia(INSPECTOR_DOCK_QUERY);
-  query.addEventListener("change", listener);
-  return () => query.removeEventListener("change", listener);
+const subscribeMedia = (query: string) => (onChange: () => void) => {
+  const media = window.matchMedia(query);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
 };
 
-/** 窗口足够宽时检查器停靠在右侧，否则从侧边滑出。 */
+const subscribeDocked = subscribeMedia(INSPECTOR_DOCK_QUERY);
+const subscribeDual = subscribeMedia(DUAL_RIGHT_DOCK_QUERY);
+
+/** 窗口足够宽时，检查器停靠在右侧；否则从侧边滑出。 */
 export function useDockedInspector(): boolean {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(INSPECTOR_DOCK_QUERY).matches, () => true);
+  return useSyncExternalStore(subscribeDocked, () => window.matchMedia(INSPECTOR_DOCK_QUERY).matches, () => true);
+}
+
+/** 窗口足够宽时，检查器与 AI 助手可以同时停靠在右侧。 */
+export function useDualRightDock(): boolean {
+  return useSyncExternalStore(subscribeDual, () => window.matchMedia(DUAL_RIGHT_DOCK_QUERY).matches, () => false);
 }
 
 const dockedNow = () => typeof window !== "undefined" && window.matchMedia(INSPECTOR_DOCK_QUERY).matches;
+const dualRightDockNow = () => typeof window !== "undefined" && window.matchMedia(DUAL_RIGHT_DOCK_QUERY).matches;
 
 /** 检查器在当前窗口形态下是否显示。 */
 export function inspectorShownForViewport() {
@@ -97,13 +147,32 @@ export function inspectorShownForViewport() {
 /** 按当前窗口形态切换检查器：停靠时切换展开状态，侧滑时切换唤出状态。 */
 export function toggleInspectorForViewport() {
   const state = useAppStore.getState();
-  if (dockedNow()) state.toggleInspector();
+  if (dockedNow()) state.setInspectorOpen(!state.inspectorOpen);
   else state.setInspectorPeek(!state.inspectorPeek);
 }
 
 /** 选中方案后让检查器可见：停靠时展开，窄窗口时唤出侧滑层。 */
 export function revealInspector() {
   if (!inspectorShownForViewport()) toggleInspectorForViewport();
+}
+
+/** AI 助手在当前窗口形态下是否显示（1180–1439px 若两栏同时记录为开，优先保留检查器，AI 助手自动让位）。 */
+export function aiShownForViewport() {
+  const state = useAppStore.getState();
+  if (!dockedNow()) return state.aiPeek;
+  return state.aiOpen && (dualRightDockNow() || !state.inspectorOpen);
+}
+
+/** 按当前窗口形态切换 AI 助手：停靠时切换展开状态，侧滑时切换唤出状态。 */
+export function toggleAiForViewport() {
+  const state = useAppStore.getState();
+  if (dockedNow()) state.setAiOpen(!aiShownForViewport());
+  else state.setAiPeek(!state.aiPeek);
+}
+
+/** 展开 AI 助手，并确保它在当前窗口形态下可见。 */
+export function openAiAssistant() {
+  if (!aiShownForViewport()) toggleAiForViewport();
 }
 
 /** 与当前服务器、赛季匹配且未过期的行情；否则是带当前赛季名的回退数据。 */

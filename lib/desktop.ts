@@ -1,4 +1,5 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import type { AiConfigPatch, AiConfigView, AiModelOption, AiSession, AiSessionSummary, AiUiContext } from "./ai";
 import type { SavedConditions, SavedConditionsInput } from "./saved-conditions";
 import type { BaseFilter, FilterProfile, GameServer } from "./types";
 
@@ -43,7 +44,8 @@ export const explain = (cause: unknown) => cause instanceof Error ? cause.messag
  * 开发构建下用 ?mock=1 打开时，Tauri 命令交给演示数据（app/dev/mock-bridge.ts），
  * 这样不启动桌面壳也能在浏览器里走完整套界面。生产构建里这段逻辑会被整体剔除。
  */
-const mockEnabled = () =>
+/** 是否启用了演示数据（开发构建且地址带 ?mock=1）。 */
+export const mockEnabled = () =>
   typeof window !== "undefined" && new URLSearchParams(window.location.search).has("mock");
 
 export const isDesktop = () => typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || (process.env.NODE_ENV === "development" && mockEnabled()));
@@ -91,3 +93,44 @@ export const putSavedConditions = (entry: SavedConditionsInput) => local<SavedCo
 
 /** 删除一条常用条件，返回整张表。 */
 export const removeSavedConditions = (id: string) => local<SavedConditions[]>("saved_conditions_remove", { id });
+
+// ---- AI 助手 ----
+
+/** 读取脱敏的 AI 配置。 */
+export const aiConfigGet = () => local<AiConfigView>("ai_config_get");
+
+/** 保存 AI 配置，返回更新后的脱敏配置。 */
+export const aiConfigSave = (patch: AiConfigPatch) => local<AiConfigView>("ai_config_save", { patch });
+
+/** 从 `/models` 拉取可用模型列表。 */
+export const aiListModels = (baseUrl?: string, apiKey?: string) =>
+  local<AiModelOption[]>("ai_list_models", { baseUrl: baseUrl ?? null, apiKey: apiKey ?? null });
+
+/** 用给定或已保存的地址、密钥和模型发送一次最小请求。 */
+export const aiTestConnection = (baseUrl?: string, apiKey?: string, model?: string) =>
+  local<string>("ai_test_connection", { baseUrl: baseUrl ?? null, apiKey: apiKey ?? null, model: model ?? null });
+
+/** 测试独立联网搜索 API 是否连通。 */
+export const aiTestWebSearch = (webApiBaseUrl?: string, webApiKey?: string, fallbackBaseUrl?: string, fallbackApiKey?: string) =>
+  local<string>("ai_test_web_search", {
+    webApiBaseUrl: webApiBaseUrl ?? null,
+    webApiKey: webApiKey ?? null,
+    fallbackBaseUrl: fallbackBaseUrl ?? null,
+    fallbackApiKey: fallbackApiKey ?? null,
+  });
+
+export const aiSessionsList = () => local<AiSessionSummary[]>("ai_sessions_list");
+export const aiSessionGet = (id: string) => local<AiSession>("ai_session_get", { id });
+export const aiSessionCreate = () => local<AiSession>("ai_session_create");
+export const aiSessionDelete = (id: string) => local<void>("ai_session_delete", { id });
+
+/** 发送一条消息并启动一轮 Agent 运行；后续进展通过 `ai-event` 事件推送。 */
+export const aiSendMessage = (sessionId: string | undefined, text: string, uiContext: AiUiContext | undefined) =>
+  local<{ runId: string; session: AiSession }>("ai_send_message", { sessionId: sessionId ?? null, text, uiContext: uiContext ?? null });
+
+/** 批准或拒绝一次等待中的高风险操作。 */
+export const aiApproveTool = (runId: string, callId: string, approved: boolean) =>
+  local<void>("ai_approve_tool", { runId, callId, approved });
+
+/** 停止当前运行。 */
+export const aiCancelRun = (runId: string | undefined) => local<void>("ai_cancel_run", { runId: runId ?? null });

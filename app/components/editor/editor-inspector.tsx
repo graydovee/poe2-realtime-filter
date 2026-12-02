@@ -1,15 +1,12 @@
 "use client";
 
 import { scrollToModule } from "../../hooks/navigation";
-import { requestLeaveEditor } from "../../hooks/use-shortcuts";
 import { blockKey } from "../../../lib/base-overlays";
 import { useActiveEntry } from "../../state/active-entry";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
 import { ruleEffectsPending, shownRuleEffects } from "../../state/editor";
 import { useAppStore } from "../../state/store";
 import { SoundPreviewButton } from "../sound-preview";
-import { Alert } from "../ui/alert";
-import { Button } from "../ui/button";
 import { EmptyState } from "../ui/empty-state";
 import { Separator } from "../ui/separator";
 import { effectSourceLabel, EffectSummary, LootScene } from "./appearance-preview";
@@ -90,17 +87,12 @@ function Summary() {
   );
 }
 
-/** 编辑器的检查器：当前选中条目在游戏里的实时效果、方案摘要，以及保存 / 预览 / 取消。 */
+/** 编辑器的检查器：当前选中条目在游戏里的实时效果和方案摘要。保存与预览在顶栏。 */
 export function EditorInspector() {
   const base = useAppStore((state) => state.profile.baseFilter);
   const baseInspection = useAppStore((state) => state.baseInspection);
   const customSounds = useAppStore((state) => state.customSounds);
   const activeBase = useAppStore((state) => state.activeBase);
-  const saveError = useAppStore((state) => state.saveError);
-  const schemeBusy = useAppStore((state) => state.schemeBusy);
-  const previewBusy = useAppStore((state) => state.previewBusy);
-  const requestSave = useAppStore((state) => state.requestSave);
-  const generate = useAppStore((state) => state.generate);
 
   const { rule: active, base: baseRule, baseSelected } = useActiveEntry();
   const byKey = useBaseEdits();
@@ -154,21 +146,7 @@ export function EditorInspector() {
         </section>
         <Separator orientation="horizontal" className="my-0" />
         <Summary />
-        {saveError && <Alert tone="ember">{saveError}</Alert>}
       </div>
-      <footer className="grid shrink-0 gap-2 border-t border-line p-3">
-        <Button variant="primary" size="lg" disabled={schemeBusy} onClick={requestSave}>
-          {schemeBusy ? "保存中…" : "保存方案"}
-        </Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Button disabled={schemeBusy || previewBusy} onClick={() => void generate()}>
-            {previewBusy ? "生成中…" : "预览"}
-          </Button>
-          <Button disabled={schemeBusy} onClick={requestLeaveEditor}>
-            取消
-          </Button>
-        </div>
-      </footer>
     </div>
   );
 }
