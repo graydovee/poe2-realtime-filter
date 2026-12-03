@@ -11,7 +11,7 @@ import { Field } from "../ui/field";
 import { SegmentedControl } from "../ui/segmented";
 import { Select } from "../ui/select";
 
-/** 正则工具的检查器：生成的正则、集市（赛季、交易方式、打开集市）和匹配方式，跟着左侧的条件实时变。 */
+/** 地图碑牌工具的检查器：生成的正则、集市（赛季、交易方式、打开集市）和匹配方式，跟着左侧的条件实时变。 */
 export function RegexInspector() {
   const item = useAppStore((state) => state.regexItem);
   const conditions = useAppStore((state) => state.regexConditions[item]);

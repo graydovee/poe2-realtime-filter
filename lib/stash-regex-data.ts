@@ -1,7 +1,7 @@
 import data from "../data/stash-regex.json";
 import type { GameServer } from "./types";
 
-/** 正则工具支持的两类物品。 */
+/** 地图碑牌工具支持的两类物品。 */
 export type RegexItem = "waystone" | "tablet";
 
 /** 正则用的语言：国际服是繁中 `tw`，腾讯服是简中 `cn`。 */

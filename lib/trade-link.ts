@@ -3,7 +3,7 @@ import { REGEX_ITEMS, regexMod, type Localized, type RegexItem, type RegexMod } 
 import { conditionGroups, modRange, type EnumSelection, type RegexConditions, type RegexRange } from "./stash-regex";
 
 /**
- * 把正则工具里选好的条件变成集市的搜索链接。链接形如
+ * 把地图碑牌工具里选好的条件变成集市的搜索链接。链接形如
  * `https://www.pathofexile.com/trade2/search/poe2/<赛季>?q=<请求体>`，集市页面读到 `q` 就按它搜索，
  * 登录状态用的是浏览器自己的。请求体就是平时 POST 给集市搜索接口的那一份。
  */
@@ -46,7 +46,7 @@ export type TradeQuery = {
   engine: "new";
 };
 
-/** 集市表达不了、没有带上的条件。`label` 是这个条件在正则工具里的名字。 */
+/** 集市表达不了、没有带上的条件。`label` 是这个条件在地图碑牌工具里的名字。 */
 export type SkippedCondition = { label: Localized };
 
 /** 数值门槛在集市「终局」筛选里的字段。 */

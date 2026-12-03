@@ -1,4 +1,4 @@
-//! 正则工具保存的常用条件：安装目录 `data\saved-conditions.json`，每条记录一行。
+//! 地图碑牌工具保存的常用条件：安装目录 `data\saved-conditions.json`，每条记录一行。
 
 use crate::engine::Result;
 use crate::store::write_file;

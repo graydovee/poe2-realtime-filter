@@ -331,7 +331,7 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
         state.setRegexItem(change.item);
         set((current) => ({ regexConditions: { ...current.regexConditions, [change.item]: { ...current.regexConditions[change.item], ...change.conditions } as typeof current.regexConditions[typeof change.item] } }));
         state.setView("regex");
-        toast.success(`AI 助手已把条件填入正则工具（${change.item === "tablet" ? "碑牌" : "换界石"}）`);
+        toast.success(`AI 助手已把条件填入地图碑牌工具（${change.item === "tablet" ? "碑牌" : "换界石"}）`);
       }
     },
 

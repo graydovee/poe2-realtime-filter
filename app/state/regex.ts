@@ -19,7 +19,7 @@ import type { AppState } from "./store";
 export type SavedDialog = { kind: "save" } | { kind: "rename"; id: string } | { kind: "remove"; id: string };
 
 export type RegexState = {
-  /** 正则工具当前在做的物品。 */
+  /** 地图碑牌工具当前在做的物品。 */
   regexItem: RegexItem;
   /** 换界石、碑牌各自的条件，切换视图后保留。 */
   regexConditions: Record<RegexItem, RegexConditions>;

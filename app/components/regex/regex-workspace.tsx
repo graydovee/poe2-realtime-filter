@@ -19,7 +19,7 @@ import { SavedDialogs } from "./saved-conditions-dialogs";
 
 const ITEMS = (Object.keys(REGEX_ITEM_LABELS) as RegexItem[]).map((value) => ({ value, label: REGEX_ITEM_LABELS[value] }));
 
-/** 正则工具：为换界石和碑牌生成仓库搜索框里用的正则。顶部工具栏直接提供字数统计、复制正则与打开集市；完整正则预览、集市选项和匹配方式在检查器里。 */
+/** 地图碑牌工具：为换界石和碑牌生成仓库搜索框里用的正则。顶部工具栏直接提供字数统计、复制正则与打开集市；完整正则预览、集市选项和匹配方式在检查器里。 */
 export function RegexWorkspace() {
   const item = useAppStore((state) => state.regexItem);
   const conditions = useAppStore((state) => state.regexConditions[item]);

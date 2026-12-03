@@ -379,7 +379,7 @@ async fn open_trade_market(app: tauri::AppHandle, url: String) -> Result<()> {
         .await
 }
 
-/// 正则工具保存的常用条件，整张表。
+/// 地图碑牌工具保存的常用条件，整张表。
 #[tauri::command]
 fn saved_conditions(state: State<'_, Desktop>) -> Result<Vec<SavedConditions>> {
     state.saved_conditions.load()

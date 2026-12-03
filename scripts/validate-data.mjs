@@ -142,7 +142,7 @@ defaultRules.forEach((rule, index) => {
   if (!rule.effectPresetId || !rule.effects?.beam || !rule.effects?.icon || !rule.effects?.font) problems.push("default rules: incomplete appearance " + rule.id);
 });
 
-// 正则工具的词缀表：换界石和碑牌各一张，每条词缀两种语言都有文字、片段和数值位置，档位是成对的整数，带集市的 stat id；固定条件两种语言都有片段。
+// 地图碑牌工具的词缀表：换界石和碑牌各一张，每条词缀两种语言都有文字、片段和数值位置，档位是成对的整数，带集市的 stat id；固定条件两种语言都有片段。
 const stashRegex = JSON.parse(fs.readFileSync(path.join(root, "data", "stash-regex.json"), "utf8"));
 const LOCALES = ["tw", "cn"];
 const isText = (value) => typeof value === "string" && value.length > 0;

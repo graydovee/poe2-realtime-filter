@@ -53,7 +53,7 @@ impl UiContext {
             let label = match view.as_str() {
                 "manager" => "过滤器方案",
                 "editor" => "编辑器",
-                "regex" => "正则工具",
+                "regex" => "地图碑牌工具",
                 other => other,
             };
             lines.push(format!("- 当前视图：{label}"));
@@ -83,12 +83,12 @@ impl UiContext {
         }
         if let Some(item) = &self.regex_item {
             let label = if item == "tablet" { "碑牌" } else { "换界石" };
-            lines.push(format!("- 正则工具当前物品：{label}（`{item}`）"));
+            lines.push(format!("- 地图碑牌工具当前物品：{label}（`{item}`）"));
         }
         if let Some(cond) = &self.regex_conditions {
             if let Ok(compact) = serde_json::to_string(cond) {
                 if compact.len() <= 1500 {
-                    lines.push(format!("- 正则工具当前条件：`{compact}`"));
+                    lines.push(format!("- 地图碑牌工具当前条件：`{compact}`"));
                 }
             }
         }
@@ -605,8 +605,8 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: "regex_apply",
-            title: "填入正则工具",
-            description: "校验并生成正则，同时直接将这组条件填入本工具的正则工具界面。",
+            title: "填入地图碑牌工具",
+            description: "校验并生成正则，同时直接将这组条件填入本工具的地图碑牌工具界面。",
             base_tier: ToolTier::Write,
             parameters: json!({
                 "type": "object",
@@ -622,7 +622,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "regex_saved_list",
             title: "列出常用条件",
-            description: "列出正则工具已保存的常用条件，可按物品过滤。",
+            description: "列出地图碑牌工具已保存的常用条件，可按物品过滤。",
             base_tier: ToolTier::Read,
             parameters: json!({
                 "type": "object",
@@ -635,7 +635,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "regex_saved_save",
             title: "保存常用条件",
-            description: "将一组条件保存为正则工具的常用条件；同物品重名时需显式传 overwrite: true 才覆盖。",
+            description: "将一组条件保存为地图碑牌工具的常用条件；同物品重名时需显式传 overwrite: true 才覆盖。",
             base_tier: ToolTier::Write,
             parameters: json!({
                 "type": "object",

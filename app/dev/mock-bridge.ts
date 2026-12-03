@@ -828,7 +828,7 @@ let aiSessions: AiSession[] = [
       { id: "m-1", role: "user", text: "介绍本工具能做什么", toolCalls: [], createdAt: Date.now() - 86_400_000, error: null },
       {
         id: "m-2", role: "assistant", createdAt: Date.now() - 86_400_000, error: null, toolCalls: [],
-        text: "PoE2 Realtime Filter 是《流放之路 2》的掉落过滤器编辑器：\n\n- **过滤器方案**：按赛季行情、物品分类设置规则，生成能装进游戏的 `.filter`。\n- **正则工具**：为换界石和碑牌生成仓库搜索框里用的正则，条件可以直接在集市搜索。\n\n我可以替你查询物品目录与行情、新建或修改方案和规则、组装正则条件。告诉我你想做什么即可。",
+        text: "PoE2 Realtime Filter 是《流放之路 2》的掉落过滤器编辑器：\n\n- **过滤器方案**：按赛季行情、物品分类设置规则，生成能装进游戏的 `.filter`。\n- **地图碑牌工具**：为换界石和碑牌生成仓库搜索框里用的正则，条件可以直接在集市搜索。\n\n我可以替你查询物品目录与行情、新建或修改方案和规则、组装正则条件。告诉我你想做什么即可。",
       },
     ],
   },
@@ -850,7 +850,7 @@ async function runAiDemo(runId: string, session: AiSession, prompt: string) {
   const wantsInstall = /安装|卸载|删除/.test(prompt);
   const thought = wantsInstall
     ? "用户希望把方案装进游戏。先列出当前服务器的方案确认目标 ID，再发起高风险的安装确认。"
-    : "用户希望组装换界石正则条件。先读取词缀表确认真实 ID，生成并核对字数未超过 250 字符，然后直接填入正则工具。";
+    : "用户希望组装换界石正则条件。先读取词缀表确认真实 ID，生成并核对字数未超过 250 字符，然后直接填入地图碑牌工具。";
   for (const piece of thought.match(/.{1,12}/gu) ?? []) {
     emit({ kind: "reasoning_delta", delta: piece });
     await delay(50);
@@ -865,7 +865,7 @@ async function runAiDemo(runId: string, session: AiSession, prompt: string) {
       ]
     : [
         { ...traceBase, name: "regex_list_mods", title: "查询正则词缀表", arguments: { item: "waystone", query: "复活" } },
-        { ...traceBase, callId: `call-${nextId++}`, name: "regex_apply", title: "填入正则工具", arguments: { item: "waystone", conditions: { tier: [15, 16], revives: [4, 5] } }, detail: "填入换界石正则条件" },
+        { ...traceBase, callId: `call-${nextId++}`, name: "regex_apply", title: "填入地图碑牌工具", arguments: { item: "waystone", conditions: { tier: [15, 16], revives: [4, 5] } }, detail: "填入换界石正则条件" },
       ];
 
   // 每个工具依次：先报执行中，再报完成（和真实后端的 tool_updated 事件一致）。
@@ -904,7 +904,7 @@ async function runAiDemo(runId: string, session: AiSession, prompt: string) {
 
   const text = wantsInstall
     ? "已把方案安装到游戏目录，安全检查通过。进入游戏后，在设置里选择这个过滤器即可。"
-    : "已按 T15 以上、复活 4 次的条件生成正则并填入正则工具。\n\n正则长度 68 / 250，可以直接粘贴到仓库搜索框。";
+    : "已按 T15 以上、复活 4 次的条件生成正则并填入地图碑牌工具。\n\n正则长度 68 / 250，可以直接粘贴到仓库搜索框。";
   for (const piece of text.match(/.{1,6}/gu) ?? []) {
     emit({ kind: "text_delta", delta: piece });
     await delay(45);

@@ -19,7 +19,7 @@ import { InspectorToggleButton } from "./inspector";
 
 const SERVERS = Object.entries(SERVER_LABELS).map(([value, label]) => ({ value: value as GameServer, label }));
 
-/** 服务器属于过滤器方案设置：在过滤器方案和正则工具里可切换，编辑中只读，避免编辑途中换环境。 */
+/** 服务器属于过滤器方案设置：在过滤器方案和地图碑牌工具里可切换，编辑中只读，避免编辑途中换环境。 */
 function ServerControl() {
   const view = useAppStore((state) => state.view);
   const library = useAppStore((state) => state.library);
@@ -50,7 +50,7 @@ function ServerControl() {
 /** 顶栏里平级的两个界面。当前界面的名字是标题，另一个是切换过去的按钮。 */
 const TOP_LEVEL_VIEWS = [
   { id: "manager", label: "过滤器方案" },
-  { id: "regex", label: "正则工具" },
+  { id: "regex", label: "地图碑牌工具" },
 ] as const;
 
 function TopLevelNavigation() {
@@ -60,11 +60,11 @@ function TopLevelNavigation() {
     <nav aria-label="界面" className="flex min-w-0 items-center gap-0.5">
       {TOP_LEVEL_VIEWS.map((entry) =>
         entry.id === view ? (
-          <h1 key={entry.id} aria-current="page" className="truncate px-2.5 text-sm font-semibold text-ink">
+          <h1 key={entry.id} aria-current="page" className="truncate whitespace-nowrap px-2.5 text-sm font-semibold text-ink">
             {entry.label}
           </h1>
         ) : (
-          <Button key={entry.id} variant="ghost" size="sm" className="text-ink-muted" onClick={() => setView(entry.id)}>
+          <Button key={entry.id} variant="ghost" size="sm" className="shrink-0 whitespace-nowrap text-ink-muted" onClick={() => setView(entry.id)}>
             {entry.label}
           </Button>
         ),

@@ -101,10 +101,10 @@ mod tests {
 
     #[test]
     fn builds_instructions_with_index_and_context() {
-        let prompt = build_instructions(Some("视图：正则工具（换界石）"));
+        let prompt = build_instructions(Some("视图：地图碑牌工具（换界石）"));
         assert!(prompt.contains("poe2-filter-scheme"));
         assert!(prompt.contains("poe2-stash-regex"));
         assert!(prompt.contains("poe2-wiki-search"));
-        assert!(prompt.contains("视图：正则工具（换界石）"));
+        assert!(prompt.contains("视图：地图碑牌工具（换界石）"));
     }
 }

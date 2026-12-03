@@ -7,7 +7,7 @@ import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-// 正则工具的纯函数连同它的数据表打成一个包，在没有 DOM 的环境里执行。
+// 地图碑牌工具的纯函数连同它的数据表打成一个包，在没有 DOM 的环境里执行。
 async function load(entry, name) {
   const { outputFiles: [bundle] } = await build({
     entryPoints: [path.join(root, "lib", entry)],
