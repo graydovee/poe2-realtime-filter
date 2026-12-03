@@ -248,6 +248,8 @@ pub fn spawn_turn(
         );
 
         let context_summary = ui_context.as_ref().map(UiContext::summarize);
+        // 技能目录每轮重新读取，放入的新技能下一轮即可用。
+        let skills_root = prompts::skills_root().unwrap_or_default();
         // 默认通过本机运行中的 PoE2 Filter MCP 获取工具列表；若尚未就绪则回退到同源工具定义。
         let mcp_url = mcp.endpoint_url();
         let base_tool_defs = match mcp_url.as_deref() {
@@ -280,7 +282,7 @@ pub fn spawn_turn(
                 )
             };
             (
-                prompts::build_instructions_with_web(context_summary.as_deref(), web_note),
+                prompts::build_instructions_with_web(&skills_root, context_summary.as_deref(), web_note),
                 defs,
             )
         };

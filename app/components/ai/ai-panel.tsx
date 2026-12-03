@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Bot, Brain, Check, ChevronDown, Cpu, Globe, MessageSquarePlus, Settings2, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   AI_APPROVAL_MODE_LABELS,
@@ -14,6 +15,7 @@ import {
 } from "../../../lib/ai";
 import { AiMarkdown } from "../../../lib/ai-markdown";
 import { cn } from "../../../lib/cn";
+import { explain, openAiLink } from "../../../lib/desktop";
 import { useAppStore } from "../../state/store";
 import { ApprovalCard, ThinkingStepsBlock, useStickToBottom } from "./ai-parts";
 import { Button, IconButton } from "../ui/button";
@@ -27,6 +29,15 @@ const SUGGESTIONS: Record<string, string[]> = {
   manager: ["列出当前服务器的方案", "新建一个突出高价值通货的方案", "看看现在神圣石多少钱"],
   editor: ["给这个方案加一条高亮神圣石的规则", "检查这个方案的安全报告", "把高价值规则排到最前面"],
   regex: ["帮我写一个 T15 以上、复活 4 次的换界石正则", "列出碑牌有哪些负面词缀", "把这组条件保存为常用条件"],
+};
+
+/** 回复里的链接交给系统默认的浏览器打开，登录状态用的是浏览器自己的；打不开时提示原因。 */
+const openLink = async (href: string) => {
+  try {
+    await openAiLink(href);
+  } catch (error) {
+    toast.error(`无法打开链接：${explain(error)}`);
+  }
 };
 
 /** AI 助手面板：会话、消息流、工具轨迹、审批卡片和输入框；`onClose` 提供时在标题栏右端显示收起按钮。 */
@@ -162,7 +173,7 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
             className="py-10"
             icon={<Settings2 aria-hidden="true" className="size-5" />}
             title="先配置模型"
-            description="填写 OpenAI Responses API 的地址、密钥和模型后，助手才能帮你查询行情、编辑方案、组装正则和检索百科。"
+            description="填写 OpenAI Responses API 的地址、密钥和模型后，助手才能帮你查询行情、搜索集市挂单、编辑方案、组装正则和检索百科。"
             action={
               <Button variant="primary" onClick={() => setSettingsOpen(true)}>
                 打开 AI 设置
@@ -174,7 +185,7 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
             className="py-10"
             icon={<Bot aria-hidden="true" className="size-5" />}
             title="让助手帮你管理方案与正则"
-            description="仅使用本工具内置功能读写方案、规则、行情、正则与百科资料；删除方案或改动游戏过滤器前会先请你确认。"
+            description="仅使用本工具内置功能读写方案、规则、行情、正则与百科资料，查询集市挂单；删除方案或改动游戏过滤器前会先请你确认。"
             action={
               <div className="flex max-w-xs flex-col gap-1.5">
                 {suggestions.map((text) => (
@@ -209,7 +220,7 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                 )}
                 {streamingText && (
                   <div className="rounded-lg rounded-tl-sm border border-line bg-surface-2 px-3 py-2">
-                    <AiMarkdown text={streamingText} />
+                    <AiMarkdown text={streamingText} onOpenLink={openLink} />
                   </div>
                 )}
               </li>
@@ -401,7 +412,7 @@ function MessageItem({ message }: { message: AiMessage }) {
       <ThinkingStepsBlock reasoning={message.reasoning ?? ""} traces={message.toolCalls} />
       {message.text && (
         <div className="max-w-full rounded-lg rounded-tl-sm border border-line bg-surface-2 px-3 py-2">
-          <AiMarkdown text={message.text} onCopyCode={(code) => void copyCode(code)} />
+          <AiMarkdown text={message.text} onCopyCode={(code) => void copyCode(code)} onOpenLink={openLink} />
         </div>
       )}
       {message.error && (

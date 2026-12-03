@@ -85,6 +85,9 @@ export const tradeLeagues = (server: GameServer) => local<string[]>("trade_leagu
 /** 在系统默认的浏览器里打开集市的搜索链接；登录状态用的是浏览器自己的。 */
 export const openTradeMarket = (url: string) => local<void>("open_trade_market", { url });
 
+/** 在系统默认的浏览器里打开助手回复里的链接；登录状态用的是浏览器自己的。 */
+export const openAiLink = (url: string) => local<void>("open_ai_link", { url });
+
 /** 地图碑牌工具保存的常用条件，整张表。 */
 export const savedConditions = () => local<SavedConditions[]>("saved_conditions");
 

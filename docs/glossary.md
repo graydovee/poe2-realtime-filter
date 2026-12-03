@@ -109,6 +109,7 @@
 | 打开集市 | 用地图碑牌工具里当前的条件在系统默认的浏览器里打开集市的搜索结果（「打开集市」）。集市表达不了的条件不带上，提示里列出：多选或排除的稀有度、多选或排除的碑牌类型、碑牌的剩余次数。 |
 | 集市赛季 | 打开集市时搜索的赛季，在检查器里选，默认是集市的最新赛季；两个服各记各的，重启后保留。集市的赛季表读不到时用上次读到的那份，没有的话国际服按选过的赛季打开。 |
 | 交易方式 | 打开集市时集市的交易方式，在检查器里选：即时买断（默认）、即时买断或当面交易、当面交易（在线）、当面交易（联赛内在线）、不限。 |
+| 挂单 | 集市里一件在售的物品，带价格、卖家和交易方式。国际服的集市搜索接口可以直接读取，助手回复挂单和搜索链接；腾讯服助手回复带着完整条件的集市搜索链接，在浏览器里用自己的登录状态打开就是结果页。 |
 
 正则里的物品文本跟着服务器走：腾讯服用简体中文的文本（引路石、石板），国际服用繁体中文的文本（換界石、碑牌）。选好的条件按词缀记录，切换服务器后换成另一种语言重新生成。
 
@@ -116,17 +117,19 @@
 
 ## AI 助手
 
-**AI 助手**是右侧独立的侧边栏（`Ctrl+Shift+A` 收起 / 展开），通过 OpenAI Responses API 调用模型，用本工具内置的功能读写方案、规则、行情和正则条件。宽屏（≥ 1440px）下可与检查器并排同屏显示；它只能调用程序内注册的工具，没有终端、任意文件或任意网络访问。
+**AI 助手**是右侧独立的侧边栏（`Ctrl+Shift+A` 收起 / 展开），通过 OpenAI Responses API 调用模型，用本工具内置的功能读写方案、规则、行情和正则条件，按技能查询集市挂单。宽屏（≥ 1440px）下可与检查器并排同屏显示；它只能调用程序内注册的工具，没有终端和任意文件访问，网络访问只有限定公网地址的 `http_request`。
 
 | 术语 | 含义 |
 | --- | --- |
 | AI 助手 | 右侧独立的 AI 助手栏（顶栏按钮或 `Ctrl+Shift+A`）。对话按会话保存在安装目录的 `data\ai-sessions\`，可以新建、切换和删除。 |
-| 技能 | 存放在 `.agents/skills/` 并内嵌到客户端的五份常用流程指南（`poe2-filter-scheme`、`poe2-base-overlay`、`poe2-stash-regex`、`poe2-market-pricing`、`poe2-wiki-search`）。系统提示词里只注入技能索引，内置助手按需调用 `skill_read` 读取全文，外部 Agent 也可直接发现和读取。 |
-| 工具 | 助手可以调用的程序内操作，分三档：读取（查询目录、行情、方案、词缀表）、写入（修改方案、规则、常用条件，填入正则条件）和高风险（删除方案、安装或卸载过滤器、修改已安装的方案）。内置助手和 MCP 服务共用同一张工具表。 |
+| 技能 | 教助手完成某类任务的流程文档，运行时从程序所在目录的 `.agents\skills\` 读取，每个子目录一份 `SKILL.md`。安装包写入六份默认技能（`poe2-filter-scheme`、`poe2-base-overlay`、`poe2-stash-regex`、`poe2-market-pricing`、`poe2-wiki-search`、`poe2-trade-search`），升级时覆盖同名文件；放入新的子目录即可扩展，每轮对话重新读取。系统提示词里只注入技能索引，内置助手按需调用 `skill_read` 读取全文，外部 Agent 也可直接发现和读取。 |
+| 工具 | 助手可以调用的程序内操作，分三档：读取（查询目录、行情、方案、词缀表，请求网页接口）、写入（修改方案、规则、常用条件，填入正则条件）和高风险（删除方案、安装或卸载过滤器、修改已安装的方案）。内置助手和 MCP 服务共用同一张工具表。 |
 | 手动确认 | 默认的执行方式：查询、未安装方案编辑和正则操作直接执行；删除方案、安装或卸载过滤器、修改已安装方案在对话里显示确认卡片，批准后才执行；外部 MCP 调用同样遵循此规则。 |
 | 自动执行 | 可选的执行方式：全部程序内操作直接执行（助手不具备终端或程序外权限）。 |
 | MCP 服务 | 随客户端默认启动的本地 Streamable HTTP MCP 服务（`http://127.0.0.1:17432/mcp`），作为内置 AI 助手的默认工具层，也可供本机外部 AI 客户端用同一张工具表读写方案。 |
 | 联网搜索 | AI 设置中的可选开关（默认关闭）。开启后优先使用模型内置网络检索（如 `deepseek-v4-pro`、OpenAI Responses 模型）；模型不支持或需要抓取特定网页时调用单独配置的 DeepSeek Search / Fetch API（`/v1/tools/search`、`/v1/tools/fetch`）。 |
+| 网页接口请求 | 读取档工具 `http_request`，常驻可用：向公网的 http:// / https:// 地址发 GET 或 POST，请求头只带 Content-Type、Accept、User-Agent；响应先用 `pick` 取字段，再用 `contains` 只留含关键字的条目，`fields` 逐元素只留指定字段。技能用它调用公开接口。 |
+| 助手链接 | 助手回复里允许点开的链接：集市、poe2db、poe2wiki、poe.ninja、poecurrency.top 的地址，其余链接只显示文字。点开后在系统默认的浏览器里打开，登录状态用的是浏览器自己的；地址里的空格、中文和引号由界面编码。 |
 
 ## 分享与备份
 
@@ -156,4 +159,4 @@
 | 地图碑牌工具的条件和正则 | — | `RegexConditions`（`mode`、`groups`）、`buildRegex`、`conditionGroups`（`lib/stash-regex.ts`），词缀表在 `data/stash-regex.json` |
 | 常用条件、保存条件 | `saved_conditions.rs`，`saved_conditions`、`saved_conditions_put`、`saved_conditions_remove` 命令，文件 `data\saved-conditions.json` | `SavedConditions`、`restoreConditions`、`describeSaved`（`lib/saved-conditions.ts`） |
 | 集市、打开集市、集市赛季、交易方式 | `trade_leagues`、`open_trade_market` 命令 | `buildTradeQuery`、`tradeSearchUrl`、`TRADE_STATUSES`（`lib/trade-link.ts`），`openTradeMarket`（`app/state/regex.ts`） |
-| AI 助手、技能、工具、手动确认、自动执行、MCP 服务 | `ai/`（`agent` 循环、`mcp` 默认本地 MCP 服务、`tools` 工具表、`prompts` 与 `skills/` 内置技能、`config` 配置与密钥加密、`session` 会话、`responses` Responses API 与模型列表客户端），`ai_*` 命令，`ai-event`、`ai-data-changed` 事件 | `AiSlice`（`app/state/ai.ts`）、`collectUiContext`、`AiMarkdown`（`lib/ai-markdown.tsx`）、`AiConfigView`、`AiModelOption`（`lib/ai.ts`） |
+| AI 助手、技能、工具、手动确认、自动执行、MCP 服务、网页接口请求、助手链接 | `ai/`（`agent` 循环、`mcp` 默认本地 MCP 服务、`tools` 工具表、`prompts` 系统提示词与技能目录的读取、`http` 网页接口请求、`web` 联网搜索、`config` 配置与密钥加密、`session` 会话、`responses` Responses API 与模型列表客户端），`ai_*`、`open_ai_link` 命令，`ai-event`、`ai-data-changed` 事件 | `AiSlice`（`app/state/ai.ts`）、`collectUiContext`、`AiMarkdown`（`lib/ai-markdown.tsx`）、`openAiLink`（`lib/desktop.ts`）、`AiConfigView`、`AiModelOption`（`lib/ai.ts`） |

@@ -69,12 +69,13 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ type: "blockquote", children: parseInline(parts.join(" ")) });
       continue;
     }
+    // 段落里的单换行是模型的有意分行，保留到渲染；行首的缩进不属于正文。
     const parts: string[] = [];
     while (index < lines.length && lines[index].trim() && !/^(#{1,6}\s|```|\s*([-*+]|\d+[.)])\s|>)/.test(lines[index])) {
-      parts.push(lines[index]);
+      parts.push(lines[index].trim());
       index += 1;
     }
-    blocks.push({ type: "paragraph", children: parseInline(parts.join(" ")) });
+    blocks.push({ type: "paragraph", children: parseInline(parts.join("\n")) });
   }
   return blocks;
 }
@@ -93,7 +94,8 @@ export function parseInline(text: string): InlineNode[] {
   while (rest) {
     const code = /`([^`]+)`/.exec(rest);
     const strong = /\*\*([^*]+)\*\*/.exec(rest);
-    const link = /\[([^\]]+)\]\(([^)\s]+)\)/.exec(rest);
+    // 链接地址里允许空格（如集市请求体里的物品名），到右括号为止，编码交给 safeHref。
+    const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(rest);
     const candidates = [code, strong, link].filter((match): match is RegExpExecArray => Boolean(match));
     if (!candidates.length) {
       plain += rest;
@@ -107,7 +109,7 @@ export function parseInline(text: string): InlineNode[] {
     } else if (first === strong) {
       nodes.push({ type: "strong", children: parseInline(strong![1]) });
     } else {
-      nodes.push({ type: "link", href: SAFE_URL.test(link![2]) ? link![2] : "", children: parseInline(link![1]) });
+      nodes.push({ type: "link", href: safeHref(link![2]) ?? "", children: parseInline(link![1]) });
     }
     rest = rest.slice(first.index + first[0].length);
   }
@@ -115,5 +117,13 @@ export function parseInline(text: string): InlineNode[] {
   return nodes;
 }
 
-/** 链接地址可点（集市域名）时才返回它，用于渲染成 `<a>`。 */
-export const safeHref = (href: string) => (SAFE_URL.test(href) ? href : undefined);
+/** 链接地址先按浏览器的规则编码（引号、空格、中文等），再判断域名是否放行；助手在地址里按原样写即可。 */
+export const safeHref = (href: string) => {
+  let normalized: string;
+  try {
+    normalized = new URL(href).href;
+  } catch {
+    return undefined;
+  }
+  return SAFE_URL.test(normalized) ? normalized : undefined;
+};

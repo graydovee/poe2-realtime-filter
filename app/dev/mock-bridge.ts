@@ -489,6 +489,7 @@ const handlers: Record<string, Handler> = {
     ),
   // 演示模式跑在浏览器里，用新标签页代替系统默认的浏览器。
   open_trade_market: ({ url }) => void window.open(String(url), "_blank", "noopener"),
+  open_ai_link: ({ url }) => void window.open(String(url), "_blank", "noopener"),
   saved_conditions: () => clone(savedList),
   // 和桌面端一样：名字去首尾空白、同一件物品内不重名，没有 id 的是新条目。
   saved_conditions_put: ({ entry }) => {

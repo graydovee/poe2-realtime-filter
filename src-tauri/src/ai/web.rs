@@ -72,7 +72,7 @@ pub fn validate_fetch_url(raw: &str) -> Result<String> {
     Ok(parsed.to_string())
 }
 
-fn truncate_chars(text: &str, max: usize) -> (String, bool) {
+pub(super) fn truncate_chars(text: &str, max: usize) -> (String, bool) {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(max).collect();
     if chars.next().is_some() {

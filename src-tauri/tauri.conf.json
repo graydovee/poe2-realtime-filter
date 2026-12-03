@@ -33,6 +33,9 @@
                                 "icons/icon.png",
                                 "icons/icon.ico"
                             ],
+                   "resources":  {
+                                      "../.agents/skills/":  ".agents/skills/"
+                                  },
                    "windows":  {
                                    "nsis":  { "installMode":  "currentUser" },
                                    "webviewInstallMode":  {

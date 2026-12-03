@@ -447,6 +447,11 @@ async fn handle_connection(mut stream: TcpStream, port: u16, runtime: Arc<McpRun
     }
 }
 
+/// 技能目录每次都重新读取，外部 Agent 放入的新技能下次列出时即可见。
+fn load_skills() -> Vec<prompts::SkillInfo> {
+    prompts::skills_root().map(|root| prompts::all_skills(&root)).unwrap_or_default()
+}
+
 async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_approved: bool) -> Option<Value> {
     let id = request.get("id").cloned();
     let method = request["method"].as_str().unwrap_or_default();
@@ -476,7 +481,7 @@ async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_appro
         "tools/list" => Ok(json!({ "tools": tools::mcp_tools() })),
         "tools/call" => handle_tool_call(&params, runtime, internal_approved).await,
         "prompts/list" => {
-            let list: Vec<Value> = prompts::all_skills()
+            let list: Vec<Value> = load_skills()
                 .into_iter()
                 .map(|skill| {
                     json!({
@@ -490,7 +495,7 @@ async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_appro
         }
         "prompts/get" => {
             let name = params["name"].as_str().unwrap_or_default();
-            match prompts::read_skill(name) {
+            match load_skills().into_iter().find(|skill| skill.name == name.trim()) {
                 Some(skill) => Ok(json!({
                     "description": skill.description,
                     "messages": [{
@@ -498,11 +503,11 @@ async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_appro
                         "content": { "type": "text", "text": skill.body }
                     }]
                 })),
-                None => Err((-32602, format!("未找到提示词技能：{name}"))),
+                None => Err((-32602, format!("技能目录里没有「{name}」"))),
             }
         }
         "resources/list" => {
-            let resources: Vec<Value> = prompts::all_skills()
+            let resources: Vec<Value> = load_skills()
                 .into_iter()
                 .map(|skill| {
                     json!({
@@ -518,7 +523,7 @@ async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_appro
         "resources/read" => {
             let uri = params["uri"].as_str().unwrap_or_default();
             let skill_name = uri.strip_prefix("poe2://skills/").unwrap_or_default();
-            match prompts::read_skill(skill_name) {
+            match load_skills().into_iter().find(|skill| skill.name == skill_name) {
                 Some(skill) => Ok(json!({
                     "contents": [{
                         "uri": uri,
@@ -526,7 +531,7 @@ async fn handle_jsonrpc(request: Value, runtime: Arc<McpRuntime>, internal_appro
                         "text": skill.body
                     }]
                 })),
-                None => Err((-32602, format!("未找到资源：{uri}"))),
+                None => Err((-32602, format!("技能目录里没有「{skill_name}」"))),
             }
         }
         other => Err((-32601, format!("不支持的 MCP 方法：{other}"))),

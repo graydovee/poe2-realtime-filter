@@ -1,5 +1,5 @@
 use crate::{
-    ai::prompts,
+    ai::{http, prompts},
     base_filter::{self, BaseFilter},
     engine::{self, Result},
     market, saved_conditions,
@@ -129,8 +129,8 @@ pub fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
             name: "skill_read",
-            title: "读取内置技能",
-            description: "按名称读取本工具内置技能的完整操作指南（poe2-filter-scheme、poe2-base-overlay、poe2-stash-regex、poe2-market-pricing、poe2-wiki-search）。",
+            title: "读取技能",
+            description: "按名称读取技能的完整操作指南，可用技能见系统提示词里的技能索引。",
             base_tier: ToolTier::Read,
             parameters: json!({
                 "type": "object",
@@ -138,6 +138,27 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                     "name": { "type": "string", "description": "技能名称" }
                 },
                 "required": ["name"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "http_request",
+            title: "请求网页接口",
+            description: "向公网的 http:// 或 https:// 地址发 GET 或 POST 请求并返回响应正文，用来读取公开接口的 JSON 或调用搜索类接口。请求头可用 Content-Type、Accept、User-Agent；POST 带请求体时默认按 application/json 发送。响应先用 pick 按点号路径取字段（如 result、result.0.entries），再用 contains 只留含关键字的分支（JSON 留匹配的条目，文本留匹配的行），pick 到数组时用 fields 逐元素只留指定字段（如 item.name、listing.price），最后截断到 maxChars 个字符。大接口配合 contains 或 fields 只取需要的部分。",
+            base_tier: ToolTier::Read,
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "公网 http:// 或 https:// 地址" },
+                    "method": { "type": "string", "enum": ["GET", "POST"], "description": "请求方法，默认 GET" },
+                    "headers": { "type": "object", "description": "请求头，只接受 Content-Type、Accept、User-Agent", "additionalProperties": { "type": "string" } },
+                    "body": { "type": "string", "description": "POST 的请求体文本" },
+                    "pick": { "type": "string", "description": "点号路径，取响应 JSON 的某个字段，如 result、result.0.entries" },
+                    "contains": { "type": "string", "description": "关键字：JSON 只留含它的条目，文本只留含它的行" },
+                    "fields": { "type": "array", "items": { "type": "string" }, "description": "pick 到数组时，逐元素只留这些点号路径的字段" },
+                    "maxChars": { "type": "integer", "description": "返回正文的字符上限，默认 6000，最大 30000" }
+                },
+                "required": ["url"],
                 "additionalProperties": false
             }),
         },
@@ -969,8 +990,9 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
     match name {
         "skill_read" => {
             let skill_name = require_str(args, "name")?;
-            let skill = prompts::read_skill(skill_name)
-                .ok_or_else(|| format!("未找到内置技能「{skill_name}」"))?;
+            let root = prompts::skills_root()?;
+            let skill = prompts::read_skill(&root, skill_name)
+                .ok_or_else(|| format!("技能目录里没有「{skill_name}」"))?;
             Ok((
                 json!({
                     "ok": true,
@@ -981,6 +1003,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                 vec![],
             ))
         }
+        "http_request" => Ok((http::request(args)?, vec![])),
         "editor_draft_get" => {
             let ctx = env.ui_context.ok_or("当前没有打开编辑器草稿")?;
             let draft = ctx

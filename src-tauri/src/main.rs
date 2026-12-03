@@ -379,6 +379,60 @@ async fn open_trade_market(app: tauri::AppHandle, url: String) -> Result<()> {
         .await
 }
 
+/// 助手回复里允许点开的站点，与界面渲染链接时放行的名单一致。
+const AI_LINK_HOSTS: [&str; 6] = [
+    "www.pathofexile.com",
+    "poe.game.qq.com",
+    "poe2db.tw",
+    "www.poe2wiki.net",
+    "poe.ninja",
+    "poecurrency.top",
+];
+
+/// 校验助手回复里的链接：只放行允许渲染成链接的站点，返回规范化后的地址。
+fn checked_ai_link(url: &str) -> Result<String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "链接地址无效".to_owned())?;
+    let allowed = matches!(parsed.scheme(), "http" | "https")
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && parsed
+            .host_str()
+            .is_some_and(|host| AI_LINK_HOSTS.contains(&host.to_ascii_lowercase().as_str()));
+    if !allowed {
+        return Err("只能打开集市和 PoE2 资料站的链接".into());
+    }
+    Ok(parsed.to_string())
+}
+
+/// 在系统默认的浏览器里打开助手回复里的链接，登录状态用的是浏览器自己的。
+#[tauri::command]
+async fn open_ai_link(app: tauri::AppHandle, url: String) -> Result<()> {
+    let url = checked_ai_link(&url)?;
+    on_worker(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())).await
+}
+
+#[cfg(test)]
+mod ai_link_tests {
+    use super::*;
+
+    #[test]
+    fn opens_only_the_sites_links_are_rendered_for() {
+        let trade = "https://poe.game.qq.com/trade2/search/poe2/%E5%A5%A5?q={%22query%22:{}}";
+        assert_eq!(checked_ai_link(trade).unwrap(), trade);
+        assert_eq!(checked_ai_link("https://POE2DB.TW/cn/Headhunter").unwrap(), "https://poe2db.tw/cn/Headhunter");
+        for rejected in [
+            "javascript:alert(1)",
+            "file:///C:/Windows",
+            "https://evil.example/",
+            "https://poe2db.tw.evil.example/",
+            "https://user:pass@poe2db.tw/",
+            "not a url",
+        ] {
+            assert!(checked_ai_link(rejected).is_err(), "{rejected} 应被拒绝");
+        }
+    }
+}
+
 /// 地图碑牌工具保存的常用条件，整张表。
 #[tauri::command]
 fn saved_conditions(state: State<'_, Desktop>) -> Result<Vec<SavedConditions>> {
@@ -1367,6 +1421,7 @@ fn main() {
             local_market,
             trade_leagues,
             open_trade_market,
+            open_ai_link,
             saved_conditions,
             saved_conditions_put,
             saved_conditions_remove,
