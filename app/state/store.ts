@@ -3,6 +3,7 @@ import type { StateCreator } from "zustand";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { ANNOUNCEMENTS, activeAnnouncements, nextDismissedIds, unreadAnnouncements } from "../../lib/announcements";
 import { FALLBACK_SNAPSHOT } from "../../lib/data";
 import type { MarketSnapshot } from "../../lib/types";
 import { createAiSlice, type AiSlice } from "./ai";
@@ -38,6 +39,16 @@ type UiSlice = {
   /** 规则列表里是否列出基础过滤器的规则，会记住。 */
   showBaseRules: boolean;
   setShowBaseRules: (open: boolean) => void;
+  /** 已勾选「下次不再提示」的公告 ID 列表，会记住。 */
+  dismissedAnnouncementIds: string[];
+  /** 启动公告弹窗的开关、展示范围与当前条目 ID。 */
+  announcementOpen: boolean;
+  announcementMode: "startup" | "all";
+  activeAnnouncementId: string | null;
+  openAnnouncements: (mode?: "startup" | "all", id?: string) => void;
+  closeAnnouncements: () => void;
+  setActiveAnnouncementId: (id: string | null) => void;
+  setAnnouncementDismissed: (id: string, dismissed: boolean) => void;
 };
 
 /** 窗口不窄于这个宽度时，右侧面板停靠在右侧；否则从侧边滑出。 */
@@ -87,6 +98,26 @@ const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   showBaseRules: false,
   setShowBaseRules: (showBaseRules) => set({ showBaseRules }),
+  dismissedAnnouncementIds: [],
+  announcementOpen: false,
+  announcementMode: "startup",
+  activeAnnouncementId: null,
+  openAnnouncements: (mode = "all", id) => {
+    const state = get();
+    const list =
+      mode === "startup"
+        ? unreadAnnouncements(ANNOUNCEMENTS, state.dismissedAnnouncementIds)
+        : activeAnnouncements(ANNOUNCEMENTS);
+    if (!list.length) return;
+    const picked = id && list.some((entry) => entry.id === id) ? id : list[0].id;
+    set({ announcementOpen: true, announcementMode: mode, activeAnnouncementId: picked });
+  },
+  closeAnnouncements: () => set({ announcementOpen: false }),
+  setActiveAnnouncementId: (activeAnnouncementId) => set({ activeAnnouncementId }),
+  setAnnouncementDismissed: (id, dismissed) =>
+    set((state) => ({
+      dismissedAnnouncementIds: nextDismissedIds(state.dismissedAnnouncementIds, id, dismissed),
+    })),
 });
 
 export type AppState = UiSlice & EditorSlice & ManagerSlice & RegexSlice & AiSlice;
@@ -109,6 +140,7 @@ export const useAppStore = create<AppState>()(
         inspectorWidth: state.inspectorWidth,
         aiWidth: state.aiWidth,
         showBaseRules: state.showBaseRules,
+        dismissedAnnouncementIds: state.dismissedAnnouncementIds,
         tradeLeaguePick: state.tradeLeaguePick,
         tradeStatus: state.tradeStatus,
       }),

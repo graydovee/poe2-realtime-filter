@@ -111,7 +111,7 @@ Windows 客户端使用深色工作台：铺满窗口的应用框架、右侧常
 - `app/components/layout/`：`app-frame`、`top-bar`、`status-bar`、`inspector`、`ai-dock`（独立的 AI 助手停靠栏/侧滑层与顶栏开关）。
 - `app/components/manager/`：`scheme-library`（按赛季分组的列表）、`scheme-row`、`scheme-info-dialog`（名称和描述）、`scheme-dialogs`（卸载、删除、分享码导入）、`package-dialogs`（导出方案包、导入方案包）、`manager-inspector`（方案详情 + 刷新、启动、过滤器目录三张设置卡片）。
 - `app/components/editor/`：`season-module`、`base-filter-module`、`rules-module`、`rule-list`、`rule-editor`、`effect-section`、`copy-paste-buttons`、`appearance-fields`（光柱、地图图标、字号、颜色、音效的字段）、`base-rule-list`、`base-rule-editor`、`preset-gallery`、`appearance-preview`、`editor-inspector`。
-- `app/components/`：`item-picker`（选择物品对话框）、`preview-view`（生成预览）、`sound-preview`、`desktop-update`、`command-palette`。
+- `app/components/`：`item-picker`（选择物品对话框）、`preview-view`（生成预览）、`sound-preview`、`desktop-update`、`announcement-dialog`（可配置的启动公告弹窗，支持多条切换与「下次不再提示」）、`command-palette`。
 - `app/components/regex/`：`regex-workspace`（地图碑牌工具的主区）、`saved-conditions`（常用条件面板）、`fixed-conditions`（固定条件面板）、`mod-groups`（高级模式的词缀组合面板）、`mod-list`（词缀面板）、`regex-inspector`（地图碑牌工具的检查器）、`saved-conditions-dialogs`（保存、重命名、删除常用条件）。
 - `app/components/ai/`：`ai-panel`（AI 助手面板：会话菜单、消息流、输入框及下方模型/思考强度/执行方式快捷栏）、`ai-parts`（默认折叠的思考过程与操作步骤块、高风险操作确认卡片、消息流贴底）、`ai-settings-dialog`（接口连接、模型列表管理、联网搜索与只读 MCP 信息）、`ai-model-dialog`（添加/编辑模型的详细配置弹窗）。
 - `app/state/`：zustand store，分界面、编辑器、过滤器方案、地图碑牌工具、AI 助手五个切片；`bridge.ts` 负责把 Tauri 事件接到 store。`app/page.tsx` 只负责选择视图。

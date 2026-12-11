@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowLeft, Pencil, Search } from "lucide-react";
+import { ArrowLeft, Megaphone, Pencil, Search } from "lucide-react";
 
+import { ANNOUNCEMENTS, activeAnnouncements, unreadAnnouncements } from "../../../lib/announcements";
 import { requestLeaveEditor } from "../../hooks/use-shortcuts";
 import { SERVER_LABELS } from "../../../lib/desktop";
 import type { GameServer } from "../../../lib/types";
@@ -126,6 +127,10 @@ function EditorContext() {
 export function TopBar() {
   const view = useAppStore((state) => state.view);
   const setPaletteOpen = useAppStore((state) => state.setPaletteOpen);
+  const dismissedAnnouncementIds = useAppStore((state) => state.dismissedAnnouncementIds);
+  const openAnnouncements = useAppStore((state) => state.openAnnouncements);
+  const hasAnnouncements = activeAnnouncements(ANNOUNCEMENTS).length > 0;
+  const hasUnreadAnnouncement = unreadAnnouncements(ANNOUNCEMENTS, dismissedAnnouncementIds).length > 0;
   return (
     <header className="flex h-(--top-bar-height) shrink-0 items-center gap-3 border-b border-line bg-surface px-3">
       <div className="flex shrink-0 items-center gap-2.5">
@@ -138,6 +143,22 @@ export function TopBar() {
         <ServerControl />
         <Separator />
         <DesktopUpdate />
+        {hasAnnouncements && (
+          <Tooltip label={hasUnreadAnnouncement ? "查看公告（有未读）" : "查看公告"}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="relative text-ink-muted"
+              aria-label="查看公告"
+              onClick={() => openAnnouncements("all")}
+            >
+              <Megaphone aria-hidden="true" />
+              {hasUnreadAnnouncement && (
+                <span aria-hidden="true" className="absolute right-1 top-1 size-1.5 rounded-full bg-gold" />
+              )}
+            </Button>
+          </Tooltip>
+        )}
         <Tooltip label="命令面板">
           <Button
             variant="ghost"

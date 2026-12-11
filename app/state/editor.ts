@@ -78,6 +78,7 @@ export type EditorState = {
   marketLoading: boolean;
   marketError: string;
   leagueCatalog: LeagueCatalog | null;
+  leagueCatalogServer: GameServer | null;
   generated: Generated | null;
   previewOpen: boolean;
   previewBusy: boolean;
@@ -184,6 +185,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   marketLoading: false,
   marketError: "",
   leagueCatalog: null,
+  leagueCatalogServer: null,
   generated: null,
   previewOpen: false,
   previewBusy: false,
@@ -673,7 +675,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     const request = ++counters.catalog;
     try {
       const catalog = await local<LeagueCatalog>("local_catalog", { server });
-      if (request === counters.catalog) set({ leagueCatalog: catalog });
+      if (request === counters.catalog) set({ leagueCatalog: catalog, leagueCatalogServer: server });
     } catch {
       // 读取失败时保留现有赛季列表。
     }

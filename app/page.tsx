@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { AnnouncementDialog } from "./components/announcement-dialog";
 import { CommandPalette } from "./components/command-palette";
 import { EditorWorkspace } from "./components/editor/editor-workspace";
 import { AppFrame } from "./components/layout/app-frame";
@@ -32,6 +33,7 @@ export default function HomePage() {
     <AppFrame>
       <CurrentView />
       <CommandPalette />
+      <AnnouncementDialog />
     </AppFrame>
   );
 }

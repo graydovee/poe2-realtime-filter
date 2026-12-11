@@ -13,7 +13,8 @@ import {
   X,
 } from "lucide-react";
 
-import { isDesktop, local, type LocalScheme } from "../../../lib/desktop";
+import { isDesktop, local } from "../../../lib/desktop";
+import { groupSchemesByLeague, isLeagueGroupOpen, resolveLatestLeague } from "../../../lib/scheme-groups";
 import { useAppStore } from "../../state/store";
 import type { DownloadOffer } from "../../state/types";
 import { Alert } from "../ui/alert";
@@ -29,6 +30,8 @@ import { SchemeRow } from "./scheme-row";
 /** 过滤器方案主区：工具栏 + 按赛季分组的方案列表。 */
 export function SchemeLibrary() {
   const library = useAppStore((state) => state.library);
+  const leagueCatalog = useAppStore((state) => state.leagueCatalog);
+  const leagueCatalogServer = useAppStore((state) => state.leagueCatalogServer);
   const busy = useAppStore((state) => state.managerBusy);
   const error = useAppStore((state) => state.managerError);
   const managerDialog = useAppStore((state) => state.managerDialog);
@@ -42,7 +45,7 @@ export function SchemeLibrary() {
   const pickPackage = useAppStore((state) => state.pickPackage);
   const openExport = useAppStore((state) => state.openExport);
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [openOverrides, setOpenOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
   // 方案引用了本机没有的基础过滤器时，向后端询问可用的下载来源。
   const missing = missingBaseNames(library?.schemes);
@@ -62,23 +65,22 @@ export function SchemeLibrary() {
     };
   }, [missing, refreshTick, patchManager]);
 
-  const groups = useMemo(() => {
-    const byLeague = new Map<string, LocalScheme[]>();
-    const search = query.trim().toLocaleLowerCase();
-    for (const scheme of library?.schemes ?? []) {
-      if (search && !scheme.name.toLocaleLowerCase().includes(search)) continue;
-      const list = byLeague.get(scheme.profile.league);
-      if (list) list.push(scheme);
-      else byLeague.set(scheme.profile.league, [scheme]);
-    }
-    return [...byLeague];
-  }, [library, query]);
+  const server = library?.server ?? "international";
+  const activeCatalog = leagueCatalogServer === server ? leagueCatalog : null;
+  const latestLeague = useMemo(() => resolveLatestLeague(server, activeCatalog), [server, activeCatalog]);
+  const searching = query.trim().length > 0;
 
-  const toggleLeague = (league: string) =>
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (next.has(league)) next.delete(league);
-      else next.add(league);
+  const groups = useMemo(
+    () => groupSchemesByLeague(library?.schemes, { server, catalog: activeCatalog, query }),
+    [library, server, activeCatalog, query],
+  );
+
+  const groupKey = (league: string) => `${server}\0${league}`;
+
+  const toggleLeague = (league: string, currentlyOpen: boolean) =>
+    setOpenOverrides((current) => {
+      const next = new Map(current);
+      next.set(groupKey(league), !currentlyOpen);
       return next;
     });
 
@@ -161,15 +163,19 @@ export function SchemeLibrary() {
           <EmptyState compact icon={<SearchX className="size-4" aria-hidden="true" />} title="没有匹配的方案" description="换一个关键词试试。" />
         )}
         {library &&
-          groups.map(([league, schemes]) => {
-            const open = !collapsed.has(league);
+          groups.map(({ league, schemes }) => {
+            const open = isLeagueGroupOpen(league, {
+              latestLeague,
+              searching,
+              override: openOverrides.get(groupKey(league)),
+            });
             return (
               <section key={league} aria-label={league || "待选赛季"} className="mb-2 last:mb-0">
                 <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1">
                   <button
                     type="button"
                     aria-expanded={open}
-                    onClick={() => toggleLeague(league)}
+                    onClick={() => toggleLeague(league, open)}
                     className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm py-1 text-left text-sm font-semibold text-ink"
                   >
                     {open ? (

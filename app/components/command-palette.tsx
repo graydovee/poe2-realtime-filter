@@ -15,6 +15,7 @@ import {
   FilePen,
   Layers,
   ListX,
+  Megaphone,
   PackagePlus,
   PackageSearch,
   PanelRight,
@@ -76,6 +77,14 @@ export function CommandPalette() {
         group: "界面",
         icon: Settings2,
         run: () => useAppStore.getState().setAiSettingsOpen(true),
+      },
+      {
+        id: "announcements",
+        label: "查看公告",
+        group: "界面",
+        keywords: "公告 更新 版本 通知",
+        icon: Megaphone,
+        run: () => useAppStore.getState().openAnnouncements("all"),
       },
       {
         id: "update",

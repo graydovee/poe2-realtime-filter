@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import type { AiDataChange, AiEvent } from "../../lib/ai";
+import { ANNOUNCEMENTS, unreadAnnouncements } from "../../lib/announcements";
 import { isDesktop, isTauri, mockEnabled } from "../../lib/desktop";
 import { useAppStore } from "./store";
 
@@ -42,12 +43,18 @@ export function useAppBridge() {
   const base = useAppStore((state) => state.profile.baseFilter);
   const baseRevision = useAppStore((state) => state.baseRevision);
   const server = useAppStore((state) => state.profile.server) ?? "international";
+  const libraryServer = useAppStore((state) => state.library?.server);
   const league = useAppStore((state) => state.profile.league);
 
   useEffect(() => {
     void Promise.resolve(useAppStore.persist.rehydrate()).then(() => {
       // 启动默认只打开检查器，AI 助手默认收起，按需通过顶栏按钮或 Ctrl+Shift+A 展开。
       useAppStore.setState({ inspectorOpen: true, aiOpen: false });
+      // 恢复持久化状态后再检查未读公告，避免冷启动时读取本地记录前闪烁弹窗。
+      const state = useAppStore.getState();
+      if (unreadAnnouncements(ANNOUNCEMENTS, state.dismissedAnnouncementIds).length > 0) {
+        state.openAnnouncements("startup");
+      }
     });
   }, []);
 
@@ -61,9 +68,15 @@ export function useAppBridge() {
     return subscribe("local-refresh", () => {
       const state = useAppStore.getState();
       void state.reloadLibrary();
+      if (state.library?.server) void state.loadCatalog(state.library.server).catch(() => {});
       state.patchManager({ refreshTick: state.refreshTick + 1 });
     });
   }, [view]);
+
+  useEffect(() => {
+    if (!isDesktop() || view !== "manager" || !libraryServer) return;
+    void useAppStore.getState().loadCatalog(libraryServer).catch(() => {});
+  }, [view, libraryServer]);
 
   useEffect(() => {
     if (!isDesktop() || view !== "editor") return;

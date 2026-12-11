@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanup, color, highlight, icons, labels, sound } from "./ui-helpers.mjs";
+import { announcements, cleanup, color, highlight, icons, labels, schemeGroups, sound } from "./ui-helpers.mjs";
 
 test.after(cleanup);
 
@@ -205,4 +205,72 @@ test("颜色转换：过滤器的 R G B (A) 与预览用的十六进制", () => 
 test("套用预设时只写入填写的特效项", () => {
   assert.deepEqual(labels.pickEffects({ id: "p", beam: "Red", icon: "1 Red Star" }), { beam: "Red", icon: "1 Red Star" });
   assert.deepEqual(labels.pickEffects({ id: "p" }), {});
+});
+
+test("方案分组排序与默认折叠：最新赛季排最前且默认展开，其余赛季默认折叠", () => {
+  const schemes = [
+    { name: "终极打宝", profile: { league: "Forbidden Rites" } },
+    { name: "历史开荒", profile: { league: "Dawn of the Hunt" } },
+    { name: "永久刷图", profile: { league: "Standard" } },
+    { name: "国际服开荒", profile: { league: "Conquerors of Wraeclast" } },
+    { name: "专家开荒", profile: { league: "HC Conquerors of Wraeclast" } },
+    { name: "待选赛季方案", profile: { league: "" } },
+  ];
+  const catalog = {
+    defaultLeague: "Conquerors of Wraeclast",
+    leagues: [
+      { id: "Conquerors of Wraeclast", label: "Conquerors of Wraeclast", hardcore: false, permanent: false },
+      { id: "HC Conquerors of Wraeclast", label: "HC Conquerors of Wraeclast", hardcore: true, permanent: false },
+      { id: "Standard", label: "Standard", hardcore: false, permanent: true },
+    ],
+  };
+
+  // 有行情目录时：最新赛季在最前，依次是当前活跃专家服、永久服、历史赛季（新到旧）、待选赛季。
+  const grouped = schemeGroups.groupSchemesByLeague(schemes, { server: "international", catalog });
+  assert.deepEqual(
+    grouped.map((group) => group.league),
+    ["Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard", "Forbidden Rites", "Dawn of the Hunt", ""],
+  );
+  assert.equal(grouped[0].isLatest, true);
+  assert.equal(grouped[1].isLatest, false);
+
+  // 未拉取到目录时也能按 versions.json 把 1.0.0 最新赛季排在最前。
+  const offline = schemeGroups.groupSchemesByLeague(schemes, { server: "international", catalog: null });
+  assert.deepEqual(
+    offline.map((group) => group.league),
+    ["Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard", "Forbidden Rites", "Dawn of the Hunt", ""],
+  );
+
+  // 默认只展开最新赛季，其余赛季默认折叠；搜索时全部展开；手动切换优先于默认状态。
+  const latestLeague = schemeGroups.resolveLatestLeague("international", catalog);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Conquerors of Wraeclast", { latestLeague, searching: false }), true);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Forbidden Rites", { latestLeague, searching: false }), false);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Standard", { latestLeague, searching: false }), false);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Forbidden Rites", { latestLeague, searching: true }), true);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Forbidden Rites", { latestLeague, searching: false, override: true }), true);
+  assert.equal(schemeGroups.isLeagueGroupOpen("Conquerors of Wraeclast", { latestLeague, searching: false, override: false }), false);
+});
+
+test("启动公告：支持启用开关、时间窗口、已忽略过滤与「下次不再提示」切换", () => {
+  const sample = [
+    { id: "a1", enabled: true, category: "version", publishedAt: "2026-12-12", title: "1.0.0", summary: "s", sections: [{ title: "t", items: [{ text: "x" }] }] },
+    { id: "a2", enabled: false, category: "notice", publishedAt: "2026-12-12", title: "关闭", summary: "s", sections: [{ title: "t", items: [{ text: "x" }] }] },
+    { id: "a3", enabled: true, startsAt: "2026-12-20T00:00:00Z", category: "notice", publishedAt: "2026-12-12", title: "未生效", summary: "s", sections: [{ title: "t", items: [{ text: "x" }] }] },
+    { id: "a4", enabled: true, expiresAt: "2026-12-10T00:00:00Z", category: "notice", publishedAt: "2026-12-01", title: "已过期", summary: "s", sections: [{ title: "t", items: [{ text: "x" }] }] },
+    { id: "a5", enabled: true, startsAt: "2026-12-01T00:00:00Z", expiresAt: "2026-12-31T00:00:00Z", category: "notice", publishedAt: "2026-12-12", title: "生效中", summary: "s", sections: [{ title: "t", items: [{ text: "x" }] }] },
+  ];
+  const now = Date.parse("2026-12-12T12:00:00Z");
+
+  assert.deepEqual(
+    announcements.activeAnnouncements(sample, now).map((entry) => entry.id),
+    ["a1", "a5"],
+  );
+  assert.deepEqual(
+    announcements.unreadAnnouncements(sample, ["a1"], now).map((entry) => entry.id),
+    ["a5"],
+  );
+  assert.deepEqual(announcements.nextDismissedIds(["a1"], "a1", true), ["a1"]);
+  assert.deepEqual(announcements.nextDismissedIds(["a1"], "a5", true), ["a1", "a5"]);
+  assert.deepEqual(announcements.nextDismissedIds(["a1", "a5"], "a1", false), ["a5"]);
+  assert.ok(announcements.ANNOUNCEMENTS.some((entry) => entry.id === "release-1.0.0"));
 });

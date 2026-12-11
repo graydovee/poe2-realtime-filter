@@ -32,14 +32,12 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const LEAGUE: LeagueCatalog = {
   leagues: [
-    { id: "Forbidden Rites", label: "Forbidden Rites", hardcore: false, permanent: false },
-    { id: "Hardcore Forbidden Rites", label: "Hardcore Forbidden Rites", hardcore: true, permanent: false },
-    { id: "Runes of Aldur", label: "Runes of Aldur", hardcore: false, permanent: false },
-    { id: "Hardcore Runes of Aldur", label: "Hardcore Runes of Aldur", hardcore: true, permanent: false },
+    { id: "Conquerors of Wraeclast", label: "Conquerors of Wraeclast", hardcore: false, permanent: false },
+    { id: "HC Conquerors of Wraeclast", label: "HC Conquerors of Wraeclast", hardcore: true, permanent: false },
     { id: "Standard", label: "Standard", hardcore: false, permanent: true },
     { id: "Hardcore", label: "Hardcore", hardcore: true, permanent: true },
   ],
-  defaultLeague: "Forbidden Rites",
+  defaultLeague: "Conquerors of Wraeclast",
   capturedAt: new Date().toISOString(),
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
@@ -47,11 +45,11 @@ const LEAGUE: LeagueCatalog = {
 /** 腾讯服的赛季目录照 poecurrency.top 的写法，赛季 ID 沿用接口原值。 */
 const TENCENT_LEAGUE: LeagueCatalog = {
   leagues: [
+    { id: "1.0.0", label: "1.0.0", hardcore: false, permanent: false },
     { id: "0.5.5", label: "0.5.5", hardcore: false, permanent: false },
-    { id: "RunesofAldur", label: "RunesofAldur", hardcore: false, permanent: false },
     { id: "standard", label: "standard", hardcore: false, permanent: true },
   ],
-  defaultLeague: "0.5.5",
+  defaultLeague: "1.0.0",
   capturedAt: new Date().toISOString(),
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 };
@@ -254,12 +252,12 @@ let library: Library = {
       id: "scheme-1",
       name: "崇高石开荒",
       description: "开荒期用，崇高石以上保留光柱，其余交给基础过滤器。",
-      profile: profile("Runes of Aldur", BASE),
+      profile: profile("Conquerors of Wraeclast", BASE),
       autoRefresh: true,
       installed: {
         name: "崇高石开荒.filter",
         directory: "C:\\Users\\grayd\\Documents\\My Games\\Path of Exile 2",
-        marketCapturedAt: "2026-11-26T08:40:00.000Z",
+        marketCapturedAt: "2026-12-12T08:40:00.000Z",
       },
       status: "过滤器已写入游戏目录",
     },

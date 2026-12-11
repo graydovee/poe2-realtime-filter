@@ -11,23 +11,28 @@ execFileSync(
   process.execPath,
   [
     "node_modules/typescript/bin/tsc",
+    "lib/announcements.ts",
     "lib/color.ts",
     "lib/effect-labels.ts",
     "lib/filter-highlight.ts",
     "lib/map-icon.ts",
+    "lib/scheme-groups.ts",
     "lib/sound-library.ts",
     "--outDir", output,
-    "--rootDir", "lib",
     "--module", "commonjs",
     "--target", "es2021",
+    "--esModuleInterop",
+    "--resolveJsonModule",
     "--skipLibCheck",
   ],
   { stdio: "pipe" },
 );
 
-export const color = require(path.join(output, "color.js"));
-export const labels = require(path.join(output, "effect-labels.js"));
-export const highlight = require(path.join(output, "filter-highlight.js"));
-export const icons = require(path.join(output, "map-icon.js"));
-export const sound = require(path.join(output, "sound-library.js"));
+export const announcements = require(path.join(output, "lib/announcements.js"));
+export const color = require(path.join(output, "lib/color.js"));
+export const labels = require(path.join(output, "lib/effect-labels.js"));
+export const highlight = require(path.join(output, "lib/filter-highlight.js"));
+export const icons = require(path.join(output, "lib/map-icon.js"));
+export const schemeGroups = require(path.join(output, "lib/scheme-groups.js"));
+export const sound = require(path.join(output, "lib/sound-library.js"));
 export const cleanup = () => rmSync(output, { recursive: true, force: true });
