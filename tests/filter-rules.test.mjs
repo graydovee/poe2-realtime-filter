@@ -13,7 +13,7 @@ const profile = (patch) => ({ ...DEFAULT_PROFILE, ...patch });
 test("默认 4 条价格档复刻基础过滤器里四枚通货的特效", () => {
   const generated = generateFilter(profile({ skippedItemIds: [] }), snapshot);
   assert.equal(generated.appliedRules.length, 4);
-  const baseline = readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
+  const baseline = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
   const expectations = [
     ["default-exalted", "Exalted Orb", ["\tPlayEffect White", "\tMinimapIcon 1 Yellow Circle", "\tSetFontSize 42", "\tPlayAlertSound 2 300"]],
     ["default-chaos", "Chaos Orb", ["\tPlayEffect Yellow", "\tPlayAlertSound 2 300"]],

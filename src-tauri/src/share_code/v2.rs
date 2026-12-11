@@ -32,7 +32,7 @@ struct Unpacked {
 struct BodyCodec {
     version: BodyVersion,
     pack: fn(&Share) -> Result<Vec<u8>>,
-    unpack: fn(&[u8]) -> Result<Unpacked>,
+    unpack: fn(&[u8], Option<u32>) -> Result<Unpacked>,
 }
 
 // Read every released layout.
@@ -56,7 +56,7 @@ impl ShareDecoder for Codec {
         let frame = frame::Frame::read(&bytes)?;
         let body = body_codec(frame.version)?;
         positional::check_catalog_version(frame.catalog)?;
-        let unpacked = (body.unpack)(&frame.inflate()?)?;
+        let unpacked = (body.unpack)(&frame.inflate()?, frame.catalog)?;
         check_json_size(&unpacked.share, INFLATED_TOO_LARGE)?;
         Ok(DecodedShare {
             share: unpacked.share,
@@ -69,7 +69,7 @@ impl ShareDecoder for Codec {
 impl ShareEncoder for Codec {
     fn encode(&self, share: &Share) -> Result<String> {
         let (version, bytes) = pack_body(share)?;
-        encode_shortest(&bytes, version, positional::catalog_version()?)
+        encode_shortest(&bytes, version, positional::catalog_version_for(share)?)
     }
 }
 

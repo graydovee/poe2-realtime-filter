@@ -1,6 +1,6 @@
-import categoryTree from "../data/item-categories.json";
+import categoryTree from "../data/versions/1.0.0/item-categories.json";
 import { buildCatalogTree, catalogItems, catalogNode, groupName, itemLabel, searchCatalog } from "./catalog";
-import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, ITEM_CATALOG, PICKER_ITEMS, UNIQUE_ITEMS, marketItemId } from "./data";
+import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, ITEM_CATALOG, PICKER_ITEMS, UNIQUE_ITEMS, defaultRulesFor, getCatalog, marketItemId } from "./data";
 import { DEFAULT_PROFILE } from "./default-profile";
 import { DROP_KEYS, rarityInterval, supportsDropField } from "./drop-conditions";
 import { displayPrice, itemPrice, marketSource, toDivines, toExalted } from "./pricing";
@@ -286,29 +286,30 @@ export function defaultProfile(input: { server?: GameServer; league?: string; us
     league,
     originalLeague: league,
     locale: server === "tencent" ? "cn" : "tw",
-    rules: input.useDefaultRules === false ? [] : base.rules,
+    rules: input.useDefaultRules === false ? [] : defaultRulesFor(league),
   };
 }
 
-function itemsForCategoryPath(rawPath: string): ItemDefinition[] | undefined {
+function itemsForCategoryPath(rawPath: string, league?: string): ItemDefinition[] | undefined {
   const segments = rawPath
     .trim()
     .split("/")
     .map((part) => part.trim())
     .filter(Boolean);
   if (!segments.length) return undefined;
-  const node = catalogNode(PICKER_TREE, segments);
+  const tree = league ? buildCatalogTree(getCatalog(league).pickerItems) : PICKER_TREE;
+  const node = catalogNode(tree, segments);
   return node ? catalogItems(node) : undefined;
 }
 
-function compatibleWithDrop(item: ItemDefinition, drop: DropConditions | undefined): boolean {
+function compatibleWithDrop(item: ItemDefinition, drop: DropConditions | undefined, equipmentClasses?: ReadonlySet<number>): boolean {
   if (!drop || typeof drop !== "object") return true;
   if (drop.rarity?.enabled) {
     const [lo, hi] = rarityInterval(item, drop.rarity.value);
     if (lo > hi) return false;
   }
   for (const field of DROP_KEYS) {
-    if (drop[field]?.enabled && !supportsDropField(item, field)) return false;
+    if (drop[field]?.enabled && !supportsDropField(item, field, equipmentClasses)) return false;
   }
   return true;
 }
@@ -318,16 +319,18 @@ export function expandCategoryPaths(input: {
   categoryPaths?: string[];
   excludeCategoryPaths?: string[];
   dropConditions?: DropConditions;
+  league?: string;
 }) {
+  const catalog = getCatalog(input.league);
   const excluded = new Set<string>();
   for (const rawPath of input.excludeCategoryPaths ?? []) {
-    const items = itemsForCategoryPath(rawPath);
+    const items = itemsForCategoryPath(rawPath, input.league);
     if (!items) throw new Error(`未找到排除分类路径：${rawPath}`);
     for (const item of items) excluded.add(item.id);
   }
   const collected = new Map<string, ItemDefinition>();
   for (const rawPath of input.categoryPaths ?? []) {
-    const items = itemsForCategoryPath(rawPath);
+    const items = itemsForCategoryPath(rawPath, input.league);
     if (!items) throw new Error(`未找到分类路径「${rawPath}」，请先调用 catalog_categories 查看合法分类路径`);
     for (const item of items) {
       if (!excluded.has(item.id)) collected.set(item.id, item);
@@ -336,7 +339,7 @@ export function expandCategoryPaths(input: {
   const itemIds: string[] = [];
   const skippedUnsupported: string[] = [];
   for (const item of collected.values()) {
-    if (compatibleWithDrop(item, input.dropConditions)) {
+    if (compatibleWithDrop(item, input.dropConditions, catalog.equipmentClasses)) {
       itemIds.push(item.id);
     } else {
       skippedUnsupported.push(itemLabel(item, "cn"));
@@ -354,7 +357,8 @@ export function expandCategoryPaths(input: {
  * 展开一条规则中的 `target.categoryPaths`（同时兼容把合法分类路径误填入 `target.itemIds` 的情况），
  * 并在启用掉落条件时自动过滤不兼容的基底（例如未鉴定阶级排除珠宝和圣物），输出标准的 FilterRule 对象。
  */
-export function expandRuleCategories(input: { rule: Record<string, unknown> }) {
+export function expandRuleCategories(input: { rule: Record<string, unknown>; league?: string }) {
+  const catalog = getCatalog(input.league);
   const rule = JSON.parse(JSON.stringify(input.rule ?? {})) as Record<string, unknown>;
   const target = rule.target;
   if (!target || typeof target !== "object" || Array.isArray(target)) {
@@ -374,9 +378,9 @@ export function expandRuleCategories(input: { rule: Record<string, unknown> }) {
   const keptIds: string[] = [];
   const inferredPaths: string[] = [];
   for (const entry of rawItemIds) {
-    if (FILTER_ITEMS_BY_ID.has(entry)) {
+    if (catalog.filterItemsById.has(entry)) {
       keptIds.push(entry);
-    } else if (itemsForCategoryPath(entry)) {
+    } else if (itemsForCategoryPath(entry, input.league)) {
       inferredPaths.push(entry);
     } else {
       keptIds.push(entry);
@@ -397,6 +401,7 @@ export function expandRuleCategories(input: { rule: Record<string, unknown> }) {
     categoryPaths: allPaths,
     excludeCategoryPaths: excludePaths,
     dropConditions: drop,
+    league: input.league,
   });
   const merged = [...new Set([...keptIds, ...expanded.itemIds])];
   if (merged.length > 2000) {

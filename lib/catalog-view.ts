@@ -1,13 +1,19 @@
-import categoryTree from "../data/item-categories.json";
+import categoryTree100 from "../data/versions/1.0.0/item-categories.json";
 import type { ItemDefinition } from "./types";
+import { CURRENT_GAME_VERSION, type GameVersion } from "./versions";
 
-type DropMetadata = {
+export type DropMetadata = {
   items: Record<string, { icon?: string; dropLevel?: number | null; itemClass?: number }>;
   uniques: Record<string, Record<string, string | null>>;
   localizedUniqueNames: Record<string, { cn: string; tw: string }>;
   stackable: string[];
   /** 装备基底会不会以普通、魔法或稀有掉落：客户端表里编号带 Unique 的基底只出传奇，记为 false。 */
   dropEnabled: Record<string, boolean>;
+};
+
+export type CategoryTreeData = {
+  itemClasses: { equipment: number[]; uniqueBases: number[] };
+  roots: Category[];
 };
 
 /** 图标记的是图片地址：PoE2 Wiki 的文件路径拼成该站的图片地址，其余是完整的地址。 */
@@ -20,39 +26,63 @@ const iconUrl = (path?: string | null) => {
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
 type Category = { key: string; uniques?: string; children?: Category[] };
-/** 客户端的物品类别编号里属于装备的这些类别：每一条记录都是一个装备基底，选择器把每件分成普通基底和传奇两种条目。 */
-export const EQUIPMENT_CLASSES = new Set<number>(categoryTree.itemClasses.equipment);
-/** 出传奇的叶子上，传奇所在的路径（分类树里叶子的 uniques）。 */
-const UNIQUE_PATHS = new Map<string, string[]>();
-const index = (nodes: Category[], prefix: string[]) => {
-  for (const node of nodes) {
-    const path = [...prefix, node.key];
-    if (node.uniques) UNIQUE_PATHS.set(path.join("/"), node.uniques.split("/"));
-    if (node.children) index(node.children, path);
-  }
-};
-index(categoryTree.roots as Category[], []);
+/** 当前默认版本的装备类别编号。 */
+export const EQUIPMENT_CLASSES = new Set<number>(categoryTree100.itemClasses.equipment);
 
 export type ClassMatch = { item: ItemDefinition; members: ItemDefinition[] };
 
 /**
- * 整类匹配登记表：整类条目按游戏里的类名登记它覆盖的客户端类别编号，成员是这些类别里的逐件物品。
- * 规则把一个类别的成员全部选中时，生成器换成一条 Class 条件。没登记的不做整类匹配：
- * - Stackable Currency、Map Fragments、Tablet、Augment 的范围和选择器里的分类对不上；
- * - Fishing Rods、Instance Local Items 不是可选物品，Instance Local Items 还和 Quest Items 挤在同一个分类里。
- * 类别和物品的对应关系由 tests/class-matches.test.mjs 对照内置的 NeverSink 过滤器核对。
+ * 整类匹配登记表（按游戏大版本独立配置）：整类条目按游戏里的类名登记它覆盖的客户端类别编号，
+ * 成员是这些类别里的逐件物品。规则把一个类别的成员全部选中时，生成器换成一条 Class 条件。
  */
-const CLASS_ITEMS: Record<string, number[]> = {
-  Charms: [33], "Life Flasks": [0], "Mana Flasks": [1], Omen: [108], Incubators: [76], "Pinnacle Keys": [109, 117], "Vault Keys": [90],
+const COMMON_CLASS_ITEMS: Record<string, number[]> = {
+  Charms: [33], "Life Flasks": [0], "Mana Flasks": [1], Omen: [108], Incubators: [76], "Vault Keys": [90],
   "Skill Gems": [18, 78], "Support Gems": [19],
-  Amulets: [4], Rings: [5], Belts: [21], Jewels: [42], Shields: [26], Foci: [81], Quivers: [20], Bucklers: [94],
+  Amulets: [4], Rings: [5], Belts: [21], Jewels: [42], Foci: [81], Quivers: [20], Bucklers: [94],
   Wands: [8], Sceptres: [32], Spears: [79], "One Hand Maces": [12], Bows: [13], Staves: [14], Crossbows: [80],
   "Two Hand Maces": [17], Quarterstaves: [58], Talismans: [110], Gloves: [22], Boots: [23], "Body Armours": [24], Helmets: [25],
   "Expedition Logbook": [74, 75], "Quest Items": [31], Waystones: [35],
 };
 
+export const CLASS_ITEMS_BY_VERSION: Record<GameVersion, Record<string, number[]>> = {
+  "0.5.5": {
+    ...COMMON_CLASS_ITEMS,
+    "Pinnacle Keys": [109, 117],
+    Shields: [26],
+  },
+  "1.0.0": {
+    ...COMMON_CLASS_ITEMS,
+    "Pinnacle Keys": [109, 119],
+    "Tower Shields": [26],
+    Targes: [116],
+    "Crest Shields": [117],
+    Daggers: [7],
+    "One Hand Swords": [9],
+    "Two Hand Swords": [15],
+    Traps: [98],
+    Wombgifts: [118],
+    Coin: [122],
+  },
+};
+
 // 选择器、过滤器生成、分享码和目录更新使用同一套派生逻辑。此模块会在 QuickJS 里执行，只用 ES2021 的库函数。
-export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadata) {
+export function deriveCatalogView(
+  items: ItemDefinition[],
+  metadata: DropMetadata,
+  tree: CategoryTreeData = categoryTree100 as CategoryTreeData,
+  classItems: Record<string, number[]> = CLASS_ITEMS_BY_VERSION[CURRENT_GAME_VERSION],
+) {
+  const equipmentClasses = new Set<number>(tree.itemClasses.equipment);
+  const uniquePaths = new Map<string, string[]>();
+  const indexTree = (nodes: Category[], prefix: string[]) => {
+    for (const node of nodes) {
+      const path = [...prefix, node.key];
+      if (node.uniques) uniquePaths.set(path.join("/"), node.uniques.split("/"));
+      if (node.children) indexTree(node.children, path);
+    }
+  };
+  indexTree(tree.roots, []);
+
   const stackableNames = new Set(metadata.stackable);
   // 未切割宝石每个等级是一件独立物品，掉落数据和图标仍按不带等级后缀的基底名查。
   const itemCatalog = items.map((item) => {
@@ -68,7 +98,7 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
   });
 
   // 普通基底只给会以普通、魔法或稀有掉落的装备基底出；只出传奇的基底（例如符文之叉）只以传奇的身份出现。
-  const equipment = itemCatalog.filter((item) => EQUIPMENT_CLASSES.has(item.itemClass ?? -1) && !item.ambiguous && item.matcher.baseType);
+  const equipment = itemCatalog.filter((item) => equipmentClasses.has(item.itemClass ?? -1) && !item.ambiguous && item.matcher.baseType);
   const equipmentIds = new Set(equipment.map((item) => item.id));
   const baseVariants = equipment.filter((item) => metadata.dropEnabled[item.name] !== false).map((item): ItemDefinition => ({
     ...item,
@@ -84,7 +114,7 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
   const legacyUniqueGroups = new Map<string, ItemDefinition[]>();
   for (const item of itemCatalog) {
     const names = metadata.uniques[item.name];
-    const path = UNIQUE_PATHS.get(item.categoryPath.join("/"));
+    const path = uniquePaths.get(item.categoryPath.join("/"));
     if (!names || !path || item.ambiguous || !item.matcher.baseType) continue;
     const variants = Object.keys(names).sort();
     const several = variants.length > 1;
@@ -123,8 +153,8 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
 
   // 登记过的整类条目：成员是它的类别里的逐件物品。装备的每个类型按普通基底、传奇各派生一个带稀有度的整类变体。
   const inClasses = (ids: number[]) => (item: ItemDefinition) => item.itemClass !== undefined && ids.includes(item.itemClass);
-  const registered = itemCatalog.filter((item) => item.matcher.class && CLASS_ITEMS[item.matcher.class]);
-  const equipmentTypes = registered.filter((item) => CLASS_ITEMS[item.matcher.class!].every((id) => EQUIPMENT_CLASSES.has(id)));
+  const registered = itemCatalog.filter((item) => item.matcher.class && classItems[item.matcher.class]);
+  const equipmentTypes = registered.filter((item) => classItems[item.matcher.class!].every((id) => equipmentClasses.has(id)));
   const others = registered.filter((item) => !equipmentTypes.includes(item));
   const typeVariants = equipmentTypes.map((item): [ItemDefinition, ItemDefinition] => [
     { ...item, id: `base:${item.id}`, categoryPath: item.categoryPath.slice(0, -1), matcher: { class: item.matcher.class, nonUnique: true }, ambiguous: false },
@@ -132,21 +162,22 @@ export function deriveCatalogView(items: ItemDefinition[], metadata: DropMetadat
   ]);
   const equipmentClassVariants = typeVariants.flat();
   const classMatches: ClassMatch[] = [
-    ...others.map((item) => ({ item, members: concreteItems.filter(inClasses(CLASS_ITEMS[item.matcher.class!])) })),
+    ...others.map((item) => ({ item, members: concreteItems.filter(inClasses(classItems[item.matcher.class!])) })),
     ...equipmentTypes.flatMap((item, index) => {
-      const members = concreteItems.filter(inClasses(CLASS_ITEMS[item.matcher.class!]));
+      const members = concreteItems.filter(inClasses(classItems[item.matcher.class!]));
       const [base, unique] = typeVariants[index];
-      return [
-        { item: base, members: members.filter((member) => member.matcher.nonUnique) },
-        { item: unique, members: members.filter((member) => member.category === "unique") },
-      ];
+      const result: ClassMatch[] = [{ item: base, members: members.filter((member) => member.matcher.nonUnique) }];
+      const uniqueMembers = members.filter((member) => member.category === "unique");
+      if (uniqueMembers.length) result.push({ item: unique, members: uniqueMembers });
+      return result;
     }),
   ];
 
-  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...legacyUniqueEntries, ...equipmentClassVariants];
+  const activeEquipmentClassVariants = classMatches.map((match) => match.item).filter((item) => equipmentClassVariants.includes(item));
+  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...legacyUniqueEntries, ...activeEquipmentClassVariants];
   // 只能整类选择的分类（远征日志、任务物品）没有逐件物品，登记的整类条目就是选择器里的条目，放在它所代表的分类下。
   const classOnlyItems = classMatches
-    .filter((match) => !match.members.length && !equipmentClassVariants.includes(match.item))
+    .filter((match) => !match.members.length && !activeEquipmentClassVariants.includes(match.item))
     .map((match) => ({ ...match.item, categoryPath: match.item.categoryPath.slice(0, -1) }));
 
   return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems], uniques: uniqueVariants, legacyUniqueGroups };

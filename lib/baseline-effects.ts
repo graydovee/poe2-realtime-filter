@@ -1,4 +1,4 @@
-import { CLASS_OF_ITEM, DEFAULT_EFFECT_ITEMS, FILTER_ITEMS_BY_ID } from "./data";
+import { DEFAULT_EFFECT_ITEMS, getCatalog, type CatalogBundle } from "./data";
 import { ACTION_GROUPS, tokenize, type BlockAction } from "./filter-blocks";
 import type { EffectPreset, ItemDefinition, RuleEffects } from "./types";
 
@@ -118,12 +118,12 @@ export function canFollowBaselineItem(item: ItemDefinition | undefined): item is
   return Boolean(item?.known && !item.ambiguous && item.matcher.baseType);
 }
 
-function catalogProbe(item: ItemDefinition): Probe {
+function catalogProbe(item: ItemDefinition, catalog: CatalogBundle): Probe {
   const { baseType, gemLevel, rarity, nonUnique } = item.matcher;
   const [group, leaf] = item.categoryPath;
   // 通货用「Stackable Currency」加普通品质的探针：通货分类里可堆叠的物品，碎片里只取通货碎片，不取各种裂片。其他物品只用目录有把握的条件，不假定其掉落属性。
   const currency = group === "currency" && item.stackable === true && (leaf !== "shards" || item.category === "currency");
-  const className = item.matcher.class ?? CLASS_OF_ITEM.get(item.id)?.item.matcher.class ?? (currency ? "Stackable Currency" : undefined);
+  const className = item.matcher.class ?? catalog.classOfItem.get(item.id)?.item.matcher.class ?? (currency ? "Stackable Currency" : undefined);
   return {
     baseType: baseType!.toLowerCase(), className: className?.toLowerCase(), gemLevel,
     rarity: rarity ? rarities.indexOf(rarity) : (currency ? 0 : undefined), nonUnique, currency,
@@ -212,38 +212,40 @@ function styleFor(blocks: BlockIndex, item: Probe, audio: AudioReferences): Inhe
 }
 
 /** 在应用了修改的基础过滤器里，找出最终落进这些规则、因此被隐藏的物品。结果不确定的物品不算。 */
-export function hiddenByOverlays(text: string, hiddenBlocks: Set<number>, itemIds: Iterable<string>): ItemDefinition[] {
+export function hiddenByOverlays(text: string, hiddenBlocks: Set<number>, itemIds: Iterable<string>, versionOrLeague?: string | null): ItemDefinition[] {
+  const catalog = getCatalog(versionOrLeague);
   const index = indexBlocks(readBlocks(text));
   const hidden: ItemDefinition[] = [];
   for (const itemId of itemIds) {
-    const item = FILTER_ITEMS_BY_ID.get(itemId);
+    const item = catalog.filterItemsById.get(itemId);
     if (!canFollowBaselineItem(item)) continue;
-    const final = finalState(index, catalogProbe(item));
+    const final = finalState(index, catalogProbe(item, catalog));
     if (final && !final.show && final.block !== undefined && hiddenBlocks.has(final.block)) hidden.push(item);
   }
   return hidden;
 }
 
-function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<string>): BaseInspection["styles"] {
+function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<string>, catalog: CatalogBundle): BaseInspection["styles"] {
   const index = indexBlocks(blocks);
   const entries: [string, InheritedStyle][] = [];
   for (const itemId of itemIds) {
-    const item = FILTER_ITEMS_BY_ID.get(itemId);
+    const item = catalog.filterItemsById.get(itemId);
     if (!canFollowBaselineItem(item)) continue;
-    entries.push([itemId, styleFor(index, catalogProbe(item), audio) ?? {
+    entries.push([itemId, styleFor(index, catalogProbe(item, catalog), audio) ?? {
       effects: {}, actions: [], warning: `无法确定基础过滤器中「${item.name}」的显示特效，使用游戏默认显示样式。`,
     }]);
   }
   return Object.fromEntries(entries);
 }
 
-export function inspectBaseStyles(baseline: string, itemIds: Iterable<string> = Object.values(DEFAULT_EFFECT_ITEMS)): BaseInspection["styles"] {
-  return itemStyles(readBlocks(baseline), {}, itemIds);
+export function inspectBaseStyles(baseline: string, itemIds: Iterable<string> = Object.values(DEFAULT_EFFECT_ITEMS), versionOrLeague?: string | null): BaseInspection["styles"] {
+  return itemStyles(readBlocks(baseline), {}, itemIds, getCatalog(versionOrLeague));
 }
 
-export function inspectBaseFilter(baseline: string, audio: AudioReferences): BaseInspection {
+export function inspectBaseFilter(baseline: string, audio: AudioReferences, versionOrLeague?: string | null): BaseInspection {
+  const catalog = getCatalog(versionOrLeague);
   const blocks = readBlocks(baseline);
-  const styles = itemStyles(blocks, audio, FILTER_ITEMS_BY_ID.keys());
+  const styles = itemStyles(blocks, audio, catalog.filterItemsById.keys(), catalog);
   const presets = new Map<string, EffectPreset>();
   function add(effects: RuleEffects, sourceItemId?: string) {
     if (!Object.keys(effects).length) return;

@@ -1,49 +1,61 @@
-import categoryTree from "../data/item-categories.json";
+import categories055 from "../data/versions/0.5.5/item-categories.json";
+import categories100 from "../data/versions/1.0.0/item-categories.json";
 import type { CatalogNode } from "./catalog-view";
 import type { ItemDefinition, Locale } from "./types";
+import { resolveGameVersion, type GameVersion } from "./versions";
 
 export { buildCatalogTree, catalogItems, type CatalogNode } from "./catalog-view";
 
 type Category = { key: string; name: Record<Locale, string>; icon?: string; children?: Category[] };
 const pathKey = (path: string[]) => path.join("/");
 
-/** 分类树（data/item-categories.json）里的每个节点，按路径查：显示顺序是它在树里的先后，名字跟着节点走。 */
-const CATEGORIES = new Map<string, { order: number; node: Category }>();
-const index = (nodes: Category[], prefix: string[]) => {
-  for (const node of nodes) {
-    const path = [...prefix, node.key];
-    CATEGORIES.set(pathKey(path), { order: CATEGORIES.size, node });
-    if (node.children) index(node.children, path);
-  }
+function indexTree(roots: Category[]) {
+  const map = new Map<string, { order: number; node: Category }>();
+  const index = (nodes: Category[], prefix: string[]) => {
+    for (const node of nodes) {
+      const path = [...prefix, node.key];
+      map.set(pathKey(path), { order: map.size, node });
+      if (node.children) index(node.children, path);
+    }
+  };
+  index(roots, []);
+  return map;
+}
+
+const CATEGORIES_BY_VERSION: Record<GameVersion, Map<string, { order: number; node: Category }>> = {
+  "0.5.5": indexTree(categories055.roots as Category[]),
+  "1.0.0": indexTree(categories100.roots as Category[]),
 };
-index(categoryTree.roots, []);
+
+const categoriesFor = (versionOrLeague?: string | null) => CATEGORIES_BY_VERSION[resolveGameVersion(versionOrLeague)];
 
 /** 分类在菜单里的显示顺序：分类树里的先后。树里没有的路径排在最后，保持插入顺序。 */
-export function groupOrder(path: string[]): number {
-  return CATEGORIES.get(pathKey(path))?.order ?? CATEGORIES.size;
+export function groupOrder(path: string[], versionOrLeague?: string | null): number {
+  const map = categoriesFor(versionOrLeague);
+  return map.get(pathKey(path))?.order ?? map.size;
 }
 
 /** 分类的名字。整类条目的路径以 class-selection 结尾，去掉它再查；树里没有的路径用最后一段。 */
-export function groupName(path: string[], locale: Locale): string {
+export function groupName(path: string[], locale: Locale, versionOrLeague?: string | null): string {
   const lookup = path[path.length - 1] === "class-selection" ? path.slice(0, -1) : path;
-  return CATEGORIES.get(pathKey(lookup))?.node.name[locale] ?? path[path.length - 1] ?? "";
+  return categoriesFor(versionOrLeague).get(pathKey(lookup))?.node.name[locale] ?? path[path.length - 1] ?? "";
 }
 
-/** 分类自己的图标，是分类树（data/item-categories.json）里记着的图片地址；分类没有单独的图标时返回 undefined。 */
-export function categoryIcon(path: string[]): string | undefined {
+/** 分类自己的图标，是分类树里记着的图片地址；分类没有单独的图标时返回 undefined。 */
+export function categoryIcon(path: string[], versionOrLeague?: string | null): string | undefined {
   const lookup = path[path.length - 1] === "class-selection" ? path.slice(0, -1) : path;
-  return CATEGORIES.get(pathKey(lookup))?.node.icon;
+  return categoriesFor(versionOrLeague).get(pathKey(lookup))?.node.icon;
 }
 
 /**
  * 每个分类用的图标，键是分类路径（"a/b/c"）：分类自己的图片，没有的用分类下第一件带图标的物品的图标，
  * 再没有的用子分类的（按显示顺序找第一个有的）。
  */
-export function catalogIcons(tree: CatalogNode): Map<string, string | undefined> {
+export function catalogIcons(tree: CatalogNode, versionOrLeague?: string | null): Map<string, string | undefined> {
   const map = new Map<string, string | undefined>();
   const walk = (node: CatalogNode): string | undefined => {
-    const fromChildren = [...node.children].sort((a, b) => groupOrder(a.path) - groupOrder(b.path)).map(walk).find(Boolean);
-    const icon = categoryIcon(node.path) ?? node.items.find((item) => item.iconUrl)?.iconUrl ?? fromChildren;
+    const fromChildren = [...node.children].sort((a, b) => groupOrder(a.path, versionOrLeague) - groupOrder(b.path, versionOrLeague)).map(walk).find(Boolean);
+    const icon = categoryIcon(node.path, versionOrLeague) ?? node.items.find((item) => item.iconUrl)?.iconUrl ?? fromChildren;
     map.set(node.path.join("/"), icon);
     return icon;
   };
@@ -61,6 +73,7 @@ export function catalogNode(root: CatalogNode, path: string[]): CatalogNode | un
   for (const key of path) { const next = node.children.find((child) => child.key === key); if (!next) return undefined; node = next; }
   return node;
 }
+
 export function searchCatalog(items: ItemDefinition[], query: string): ItemDefinition[] {
   const normalized = query.trim().toLocaleLowerCase();
   if (!normalized) return items;

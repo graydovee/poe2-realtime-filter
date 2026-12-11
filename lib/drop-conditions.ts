@@ -1,5 +1,4 @@
-import { EQUIPMENT_CLASSES } from "./catalog-view";
-import { FILTER_ITEMS_BY_ID } from "./data";
+import { getCatalog } from "./data";
 import type { DropBound, DropConditions, DropField, DropNumber, FilterRule, ItemDefinition, ItemRarity } from "./types";
 
 export const DROP_FIELDS = {
@@ -37,22 +36,27 @@ export function rarityInterval(item: ItemDefinition, rarity?: ItemRarity): Inter
 
 /** 装备的客户端类别编号里，这几类没有孔：饰品、箭袋、珠宝和圣物。 */
 const NO_SOCKETS = new Set([4, 5, 20, 21, 42, 86]);
-const isEquipment = (item: ItemDefinition) => item.itemClass !== undefined && EQUIPMENT_CLASSES.has(item.itemClass);
 
-export function supportsDropField(item: ItemDefinition, field: DropField): boolean {
+export function supportsDropField(
+  item: ItemDefinition,
+  field: DropField,
+  equipmentClasses: ReadonlySet<number> = getCatalog().equipmentClasses,
+): boolean {
+  const isEquipment = item.itemClass !== undefined && equipmentClasses.has(item.itemClass);
   switch (field) {
     case "stackSize": return Boolean(item.stackable);
-    case "sockets": return isEquipment(item) && !NO_SOCKETS.has(item.itemClass!);
-    case "unidentifiedTier": return isEquipment(item) && item.itemClass !== 42 && item.itemClass !== 86 && item.matcher.rarity !== "Unique";
+    case "sockets": return isEquipment && !NO_SOCKETS.has(item.itemClass!);
+    case "unidentifiedTier": return isEquipment && item.itemClass !== 42 && item.itemClass !== 86 && item.matcher.rarity !== "Unique";
     case "itemLevel": return true;
   }
 }
 
-export function dropConditionsIssue(rule: FilterRule): string | undefined {
+export function dropConditionsIssue(rule: FilterRule, versionOrLeague?: string | null): string | undefined {
   const drop = rule.target.dropConditions;
   if (drop === undefined) return;
   if (!drop || typeof drop !== "object" || Array.isArray(drop)) return "掉落条件格式无效";
-  const items = rule.target.itemIds.map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item));
+  const catalog = getCatalog(versionOrLeague);
+  const items = rule.target.itemIds.map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item));
   const active = Object.entries(drop).some(([, entry]) => entry?.enabled === true);
   if (active && (rule.target.itemEnabled === false || !items.length)) return "请为掉落条件选择物品或分类";
   for (const [key, entry] of Object.entries(drop)) {
@@ -74,7 +78,7 @@ export function dropConditionsIssue(rule: FilterRule): string | undefined {
     if (entry.enabled) {
       const [lo, hi] = dropInterval(field, bounds);
       if (lo > hi) return `${label}区间需要至少包含一个有效数值`;
-      const unsupported = items.filter((item) => !supportsDropField(item, field));
+      const unsupported = items.filter((item) => !supportsDropField(item, field, catalog.equipmentClasses));
       if (unsupported.length) return `${label}不适用于 ${unsupported.slice(0, 3).map((item) => item.name).join("、")}${unsupported.length > 3 ? `等 ${unsupported.length} 项` : ""}`;
       if (field === "unidentifiedTier" && drop.rarity?.enabled && drop.rarity.value !== "Rare") return "未鉴定阶级适用于稀有装备";
     }

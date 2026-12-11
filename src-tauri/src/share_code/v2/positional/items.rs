@@ -1,8 +1,12 @@
 //! Category paths, stable slots, and list references for the positional body.
 
 use super::wire::{invalid, put_uint, Reader};
-use crate::engine::{self, Result};
+use crate::{
+    engine::{self, Result},
+    share_code::Share,
+};
 use serde::Deserialize;
+use serde_json::json;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
@@ -27,6 +31,8 @@ pub(super) type Address = (usize, usize);
 #[derive(Deserialize)]
 pub(super) struct Catalog {
     pub(super) version: u32,
+    #[serde(rename = "gameVersion")]
+    pub(super) game_version: String,
     groups: Vec<Group>,
     current: HashMap<String, Address>,
     tree: Node,
@@ -118,12 +124,40 @@ impl Group {
     }
 }
 
-static CATALOG: LazyLock<Result<Catalog>> = LazyLock::new(|| {
-    engine::call("shareCatalog", ()).map_err(|error| format!("无法读取分享码的物品目录：{error}"))
+static CATALOGS: LazyLock<Result<Vec<Catalog>>> = LazyLock::new(|| {
+    engine::call("shareCatalogs", ()).map_err(|error| format!("无法读取分享码的物品目录：{error}"))
 });
 
 pub(super) fn catalog() -> Result<&'static Catalog> {
-    CATALOG.as_ref().map_err(Clone::clone)
+    let list = CATALOGS.as_ref().map_err(Clone::clone)?;
+    list.iter()
+        .max_by_key(|c| c.version)
+        .ok_or_else(|| "分享码的物品目录为空".into())
+}
+
+pub(super) fn catalog_by_version(written: Option<u32>) -> Result<&'static Catalog> {
+    let target = written.unwrap_or(1);
+    let list = CATALOGS.as_ref().map_err(Clone::clone)?;
+    if let Some(found) = list.iter().find(|c| c.version == target) {
+        return Ok(found);
+    }
+    let latest = list.iter().map(|c| c.version).max().unwrap_or(1);
+    Err(if target > latest {
+        format!("分享码来自第 {target} 版物品目录，当前客户端使用第 {latest} 版，请升级客户端")
+    } else {
+        format!("分享码来自第 {target} 版物品目录，当前客户端不支持该版本，请让分享者用新版客户端重新导出")
+    }
+    .into())
+}
+
+pub(super) fn catalog_for_share(share: &Share) -> Result<&'static Catalog> {
+    let league = share.profile.get("league").and_then(|v| v.as_str());
+    let game_version: String = engine::call("resolveGameVersion", json!({ "league": league }))
+        .map_err(|error| format!("无法解析方案所属的游戏版本：{error}"))?;
+    let list = CATALOGS.as_ref().map_err(Clone::clone)?;
+    list.iter()
+        .find(|c| c.game_version == game_version)
+        .ok_or_else(|| format!("缺少 {game_version} 版本的分享码物品目录"))
 }
 
 pub(super) fn write_list(
@@ -596,6 +630,7 @@ mod tests {
             .collect();
         Catalog {
             version: 1,
+            game_version: "1.0.0".into(),
             groups,
             current,
             tree: Node {

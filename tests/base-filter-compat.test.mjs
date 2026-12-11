@@ -6,28 +6,47 @@ import { DEFAULT_PROFILE, cleanup, engine, generateOnBase, makeRule, snapshot, v
 
 test.after(cleanup);
 
-const build = (rules) => ({ ...DEFAULT_PROFILE, rules });
+const build = (rules, league = "Standard") => ({ ...DEFAULT_PROFILE, league, rules });
 const rule = (id, itemIds) => makeRule({ id, name: id, target: { itemIds }, effects: { beam: "Blue" } });
-const current = readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
-// 行号以最终文本为准：取第一条生效的旧类别条件所在的行。
-const firstUseLine = (filter) => filter.split("\n").findIndex((line) => /^\s*Class\b.*"Socketable"/.test(line)) + 1;
+const current = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
+const legacy055 = readFileSync("vendor/neversink/0.5.5/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
+const firstUseLine = (filter, className = "Socketable") =>
+  filter.split("\n").findIndex((line) => new RegExp(`^\\s*Class\\b.*"${className}"`).test(line)) + 1;
 
-test("参考版本号和内置 NeverSink 的文件头一致", () => {
-  const header = current.match(/^#\s*VERSION:\s*(\S+)/m);
-  assert.ok(header, "内置的 NeverSink 没有版本行");
-  assert.equal(engine.NEVERSINK_REFERENCE_VERSION, header[1]);
+test("各版本的参考版本号和各自内置 NeverSink 的文件头一致", () => {
+  const header100 = current.match(/^#\s*VERSION:\s*(\S+)/m);
+  assert.ok(header100, "内置 1.0.0 NeverSink 没有版本行");
+  assert.equal(engine.NEVERSINK_REFERENCE_VERSION, header100[1]);
+  assert.equal(engine.neversinkReferenceVersionFor("1.0.0"), header100[1]);
+
+  const header055 = legacy055.match(/^#\s*VERSION:\s*(\S+)/m);
+  assert.ok(header055, "内置 0.5.5 NeverSink 没有版本行");
+  assert.equal(engine.neversinkReferenceVersionFor("0.5.5"), header055[1]);
 });
 
-test("内置的 NeverSink 里没有已改名的类别", () => {
-  assert.deepEqual(Object.keys(engine.RENAMED_ITEM_CLASSES), ["Socketable"]);
-  const output = generateOnBase(build([rule("orb", ["divine-orb"])]), current, snapshot);
-  assert.deepEqual(output.safetyReport.baselineIssues, []);
-  assert.equal(output.safetyReport.passed, true);
-  assert.ok(!output.safetyReport.warnings.some((line) => line.includes("NeverSink")), output.safetyReport.warnings.join(" / "));
+test("1.0.0 和 0.5.5 内置的 NeverSink 里各自没有已改名或拆分的类别", () => {
+  assert.deepEqual(Object.keys(engine.RENAMED_ITEM_CLASSES), ["Socketable", "Shields"]);
+  assert.deepEqual(Object.keys(engine.renamedItemClassesFor("0.5.5")), ["Socketable"]);
+
+  const out100 = generateOnBase(build([rule("orb", ["divine-orb"])], "Conquerors of Wraeclast"), current, { ...snapshot, league: "Conquerors of Wraeclast" });
+  assert.deepEqual(out100.safetyReport.baselineIssues, []);
+  assert.equal(out100.safetyReport.passed, true);
+  assert.ok(!out100.safetyReport.warnings.some((line) => line.includes("NeverSink")), out100.safetyReport.warnings.join(" / "));
+
+  const out055 = generateOnBase(build([rule("orb", ["divine-orb"])], "0.5.5"), legacy055, { ...snapshot, league: "0.5.5" });
+  assert.deepEqual(out055.safetyReport.baselineIssues, []);
+  assert.equal(out055.safetyReport.passed, true);
+  assert.ok(!out055.safetyReport.warnings.some((line) => line.includes("NeverSink")), out055.safetyReport.warnings.join(" / "));
+});
+
+test("1.0.0 方案使用 0.5.5 旧基础过滤器（含 Shields）时：报出行号且不通过安全检查", () => {
+  const out = generateOnBase(build([rule("orb", ["divine-orb"])], "Conquerors of Wraeclast"), legacy055, { ...snapshot, league: "Conquerors of Wraeclast" });
+  assert.equal(out.safetyReport.passed, false);
+  assert.ok(out.safetyReport.baselineIssues.some((msg) => msg.includes('"Shields"') && msg.includes("Tower Shields")), out.safetyReport.baselineIssues.join(" / "));
+  assert.ok(out.safetyReport.warnings.some((entry) => entry.includes("NeverSink 0.10.4") && entry.includes("1.0.0")), out.safetyReport.warnings.join(" / "));
 });
 
 test("基础过滤器用了已改名的类别：报出行号，并且不通过安全检查", () => {
-  // 模拟 2025 年 12 月之前的 NeverSink：注释行里的旧名字不算，只有生效的条件才算。
   const stale = [
     "# NeverSink's filter (fixture)", "# VERSION:  0.8.3", "",
     "Show # currency", "\tClass == \"Stackable Currency\"", "\tSetFontSize 40", "",
@@ -42,7 +61,6 @@ test("基础过滤器用了已改名的类别：报出行号，并且不通过�
     `第 ${line} 行：物品类别 "Socketable" 已被游戏改名为 "Augment"，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。（共 2 行用了旧名字）`,
   ]);
   assert.equal(output.safetyReport.passed, false);
-  // 文件头写着 0.8.3，比内置的参考版本旧：给出不阻断的提醒。
   assert.ok(output.safetyReport.warnings.some((entry) => entry.includes("NeverSink 0.8.3") && entry.includes(engine.NEVERSINK_REFERENCE_VERSION)), output.safetyReport.warnings.join(" / "));
 });
 

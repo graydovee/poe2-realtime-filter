@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronRight, Coins, Gem, Layers, Package, SearchX,
 import { canFollowBaselineItem } from "../../lib/baseline-effects";
 import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
-import { FILTER_ITEMS_BY_ID, PICKER_ITEMS, marketItemId } from "../../lib/data";
+import { getCatalog, marketItemId } from "../../lib/data";
 import { CURRENCY_ITEMS, CURRENCY_SYMBOLS, itemPrice, type CurrencyPoint } from "../../lib/pricing";
 import type { Currency, FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
 import { useAppStore, useEditorMarket } from "../state/store";
@@ -52,11 +52,11 @@ function CategoryImage({ src, root, size, glyph }: { src?: string; root: string 
   return <CachedItemImage src={src} alt="" width={size} height={size} className="size-full object-contain" onError={() => setFailed(true)} />;
 }
 
-function itemMeta(item: ItemDefinition) {
+function itemMeta(item: ItemDefinition, league?: string) {
   const parts: string[] = [];
   if (item.category === "unique") parts.push(`传奇 · ${item.baseLocaleNames?.[LOCALE] ?? item.matcher.baseType}`);
   if (item.matcher.nonUnique) {
-    parts.push(groupName(item.categoryPath, LOCALE) + (item.dropLevel ? ` · 掉落等级 ${item.dropLevel}` : ""));
+    parts.push(groupName(item.categoryPath, LOCALE, league) + (item.dropLevel ? ` · 掉落等级 ${item.dropLevel}` : ""));
   }
   if (itemLabel(item, LOCALE) !== item.name) parts.push(item.name);
   return parts.join(" · ");
@@ -67,7 +67,7 @@ const loadedIcons = new Set<string>();
 
 /** 计价通货的小图标。图标还在取或者取不回来时，那个位置显示通货字母。 */
 function CurrencyIcon({ currency }: { currency: Currency }) {
-  const item = FILTER_ITEMS_BY_ID.get(CURRENCY_ITEMS[currency]);
+  const item = getCatalog().filterItemsById.get(CURRENCY_ITEMS[currency]);
   const src = item?.iconUrl;
   const [state, setState] = useState(() => (src && loadedIcons.has(src) ? "loaded" : "loading"));
   return (
@@ -164,7 +164,10 @@ type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boo
   | { onPick: (id: string) => void; onToggle?: never; onClear?: never }
 );
 
-function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
+function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
+  const league = useAppStore((state) => state.profile.league);
+  const catalog = useMemo(() => getCatalog(league), [league]);
+  const items = customItems ?? catalog.pickerItems;
   const [query, setQuery] = useState("");
   const [path, setPath] = useState<string[]>([]);
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -178,15 +181,15 @@ function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, market, onTog
   const matching = useMemo(() => searchCatalog(items, query), [items, query]);
   const current = catalogNode(tree, path) ?? tree;
   const selectedItems = useMemo(
-    () => [...selected].map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item)),
-    [selected],
+    () => [...selected].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item)),
+    [selected, catalog],
   );
   const visibleItems = selectedOnly ? searchCatalog(selectedItems, query) : search || flat ? matching : current.items;
   const hasVisibleItems = visibleItems.length > 0;
   const scope = search ? matching : catalogItems(current);
   const stackables = scope.filter((item) => item.stackable);
   const canBatch = Boolean(search || path.length);
-  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE) : "全部物品";
+  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE, league) : "全部物品";
   const count = (items: ItemDefinition[]) => items.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
 
   // 每个分类的物品总数只和目录有关，算一次就够。
@@ -203,7 +206,7 @@ function ItemPicker({ itemIds, items = PICKER_ITEMS, flat = false, market, onTog
   }, [tree]);
 
   // 每个分类的图标：分类自己的图片，没有的用分类下第一件带图标的物品的图标。
-  const icons = useMemo(() => catalogIcons(tree), [tree]);
+  const icons = useMemo(() => catalogIcons(tree, league), [tree, league]);
 
   const rows = useMemo(() => {
     const list: TreeRow[] = [];
@@ -573,9 +576,10 @@ export function ItemPickerDialog() {
   if (typeof target !== "string") {
     const rule = profile.rules.find((entry) => entry.id === target.ruleId);
     if (!rule) return null;
+    const catalog = getCatalog(profile.league);
     const candidates = target.itemIds
-      ? target.itemIds.flatMap((id) => FILTER_ITEMS_BY_ID.get(id) ?? [])
-      : PICKER_ITEMS;
+      ? target.itemIds.flatMap((id) => catalog.filterItemsById.get(id) ?? [])
+      : catalog.pickerItems;
     return (
       <ConfirmDialog
         open

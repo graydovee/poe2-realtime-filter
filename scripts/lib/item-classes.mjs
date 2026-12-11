@@ -1,41 +1,12 @@
 import fs from "node:fs";
+import path from "node:path";
+import { CURRENT_VERSION, versionDataDir } from "./item-data.mjs";
 
 /**
  * 物品的分类：选择器里的分类树和「客户端记录 → 分类路径」的规则。
- *
- * 分类树是 data/item-categories.json，层级、名字和顺序照物品列表里的分类。
- * 每件物品归到哪个叶子由客户端 BaseItemTypes 表的记录决定：物品类别编号（ItemClass）、标签（Tags）和编号（Id）。
- * 规则 reproduce 物品列表的归属，tests/item-categories.test.mjs 拿参考数据（data/item-category-reference.json）逐件核对。
+ * 按游戏大版本分别提供独立的分类树、ItemClass 表和 Tag 编号表（0.5.5 与 1.0.0 各自独立）。
  */
 
-/** 分类树。每个节点有 key、三语名字 name，可以有 children；uniques 是这件物品上的传奇所在的叶子（"a/b/c"）。 */
-export const CATEGORY_TREE = JSON.parse(fs.readFileSync(new URL("../../data/item-categories.json", import.meta.url), "utf8"));
-
-/** 按选择器里的显示顺序列出全部节点：路径（"a/b/c"）、节点、是不是叶子。 */
-export const CATEGORY_NODES = (() => {
-  const nodes = [];
-  const walk = (children, prefix) => {
-    for (const node of children) {
-      const path = [...prefix, node.key].join("/");
-      nodes.push({ path, node, leaf: !node.children?.length });
-      if (node.children) walk(node.children, [...prefix, node.key]);
-    }
-  };
-  walk(CATEGORY_TREE.roots, []);
-  return nodes;
-})();
-
-export const LEAF_PATHS = CATEGORY_NODES.filter((entry) => entry.leaf).map((entry) => entry.path);
-const NODE_BY_PATH = new Map(CATEGORY_NODES.map((entry) => [entry.path, entry.node]));
-const pathKey = (path) => path.join("/");
-
-/** 这件物品上的传奇所在的分类路径；这个叶子不出传奇时返回 undefined。 */
-export const uniquePathFor = (path) => NODE_BY_PATH.get(pathKey(path))?.uniques?.split("/") ?? undefined;
-
-/**
- * 游戏数据里有、当前不会掉落的物品。物品列表把它们归在「其他 › 不存在」，这份名单跟着物品列表。
- * 其余分类都由规则算出来，这一类没有可依据的字段。
- */
 export const UNAVAILABLE = new Set([
   "Sun Artifact", "Order Artifact", "Exotic Coinage", "Broken Circle Artifact", "Black Scythe Artifact", "Petition Splinter", "Runic Splinter",
   "Idol of Estazunti", "Omen of Corruption", "Founders Verisium",
@@ -43,197 +14,15 @@ export const UNAVAILABLE = new Set([
   "Forgotten Reliquary Key", "Decaying Reliquary Key", "Cosmic Reliquary Key", "Archive Reliquary Key", "Ancient Reliquary Key",
 ]);
 
-/** 装备类别的编号。这些类别里的每一行都是一个装备基底，选择器给它们分成普通基底和传奇两种条目。 */
-export const EQUIPMENT_CLASSES = new Set(CATEGORY_TREE.itemClasses.equipment);
-/** 装备之外会出传奇的基底：药瓶、咒符和石板。 */
-export const UNIQUE_BASE_CLASSES = new Set([...EQUIPMENT_CLASSES, ...CATEGORY_TREE.itemClasses.uniqueBases]);
-
-/** 客户端的物品类别编号 → 过滤器里 Class 条件用的类名。 */
-export const ITEM_CLASS_NAMES = {
-  0: "Life Flasks", 1: "Mana Flasks", 4: "Amulets", 5: "Rings", 8: "Wands", 12: "One Hand Maces", 13: "Bows",
-  14: "Staves", 17: "Two Hand Maces", 18: "Skill Gems", 19: "Support Gems", 20: "Quivers", 21: "Belts", 22: "Gloves",
-  23: "Boots", 24: "Body Armours", 25: "Helmets", 26: "Shields", 30: "Stackable Currency", 31: "Quest Items", 32: "Sceptres", 33: "Charms",
-  35: "Waystones", 38: "Map Fragments", 39: "Map Fragments", 42: "Jewels", 47: "Inscribed Ultimatum", 58: "Quarterstaves", 74: "Expedition Logbook", 75: "Expedition Logbook",
-  76: "Incubators", 78: "Skill Gems", 79: "Spears", 80: "Crossbows", 81: "Foci", 86: "Relics", 88: "Map Fragments", 90: "Vault Keys",
-  91: "Trial Coins", 94: "Bucklers", 106: "Augment", 107: "Tablet", 108: "Omen", 109: "Pinnacle Keys", 110: "Talismans",
-  111: "Skill Gems", 112: "Support Gems", 113: "Spirit Gems", 116: "Wombgifts", 117: "Pinnacle Keys",
-};
-
-/**
- * 整类条目（过滤器里写 Class 条件的那些）在目录里的分类路径。它们不是可选物品，这条路径只说明它代表哪一类物品。
- * 一个类别的物品分布在几个叶子里时（头盔按属性分成七个，盾牌分成三个，预兆分在四个玩法下），写它所在的分组。
- */
-export const CLASS_ENTRY_PATHS = {
-  "Body Armours": ["equipment", "body-armour"], Boots: ["equipment", "boots"], Gloves: ["equipment", "gloves"], Helmets: ["equipment", "helmets"],
-  Bows: ["equipment", "two-hand", "bows"], Crossbows: ["equipment", "two-hand", "crossbows"], Wands: ["equipment", "one-hand", "wands"],
-  Staves: ["equipment", "two-hand", "staves"], "One Hand Maces": ["equipment", "one-hand", "one-hand-maces"],
-  "Two Hand Maces": ["equipment", "two-hand", "two-hand-maces"], Quarterstaves: ["equipment", "two-hand", "quarterstaves"],
-  Sceptres: ["equipment", "one-hand", "sceptres"], Spears: ["equipment", "one-hand", "spears"], Talismans: ["equipment", "two-hand", "talismans"],
-  Amulets: ["equipment", "accessories", "amulets"], Rings: ["equipment", "accessories", "rings"], Belts: ["equipment", "accessories", "belts"],
-  Jewels: ["equipment", "accessories", "jewels"], Shields: ["equipment", "off-hand"], Foci: ["equipment", "off-hand", "foci"],
-  Quivers: ["equipment", "off-hand", "quivers"], Bucklers: ["equipment", "off-hand", "bucklers"],
-  "Life Flasks": ["equipment", "accessories", "flasks"], "Mana Flasks": ["equipment", "accessories", "flasks"], Charms: ["equipment", "accessories", "charms"],
-  "Skill Gems": ["gems", "runic"], "Support Gems": ["gems", "lineage"],
-  "Quest Items": ["other", "quest-items"], "Instance Local Items": ["other", "quest-items"],
-  "Expedition Logbook": ["gameplay", "expedition", "fragments"], "Vault Keys": ["endgame", "vault-keys"], "Pinnacle Keys": ["endgame", "keys"],
-  Waystones: ["endgame", "waystones"], Omen: ["gameplay", "ritual", "equipment-omens"], "Augment": ["runes", "normal"],
-  Incubators: ["gameplay", "temple", "currency"], "Stackable Currency": ["currency", "currency"],
-  "Map Fragments": ["gameplay", "ritual", "fragments"], Tablet: ["endgame", "tablets"], "Fishing Rods": ["other", "quest-items"],
-};
-
-// 客户端标签的编号。
 const ATTRIBUTE_TAG = { 38: "str", 39: "dex", 40: "int", 41: "str-dex", 42: "str-int", 43: "dex-int", 44: "str-dex-int" };
-const RUNE_TAG = 1165, RUNIC_GEM_TAG = 1252, IDOL_TAG = 305, SOUL_CORE_TAG = 1104;
-const ESSENCE_TAG = 303, CATALYST_TAG = 621, REFINED_CATALYST_TAG = 1244, OIL_TAG = 463, SHARD_TAG = 232, QUALITY_TAG = 350, TEMPLE_TAG = 1322;
-const ONE_HAND = { 8: "wands", 12: "one-hand-maces", 32: "sceptres", 79: "spears" };
-const TWO_HAND = { 13: "bows", 14: "staves", 17: "two-hand-maces", 58: "quarterstaves", 80: "crossbows", 110: "talismans" };
 const ACCESSORY = { 4: "amulets", 5: "rings", 21: "belts", 42: "jewels" };
 const ARMOUR = { 22: "gloves", 23: "boots", 24: "body-armour", 25: "helmets" };
 const TIERED_ORB = /^Currency\/Currency(?:RerollRare|AddModToRare|UpgradeMagicToRare|AddModToMagic|UpgradeToMagic|AddSkillGemSocket)\d*$/;
-// 地图预兆的编号：影响地图、怪物、神龛、商人这些的预兆，其余的 Omen 都是作用在一件物品上的装备预兆。
 const MAP_OMEN = /Map|LowLife|Death|Strongbox|Tormented|RogueExile|Shrine|SellVendor|Gamble/;
 const CORRUPTED_ESSENCE = /^Essence of (?:the )?(?:Hysteria|Horror|Delirium|Breach|Abyss|Insanity)$/;
 
 const has = (record, tag) => record.Tags?.includes(tag) ?? false;
-/** 编号去掉固定的前缀，剩下能看出玩法的路径。 */
 const shortId = (record) => String(record.Id ?? "").replace(/^Metadata\/Items\//, "");
-
-function fragmentPath(record) {
-  const id = shortId(record);
-  if (/^Ultimatum\//.test(id)) return ["endgame", "chaos-trials"];
-  if (/^Pinnacle\/(?:PinnacleKey|BurningMonolithKey|Mothersoul)/.test(id)) return ["endgame", "keys"];
-  if (/Breach/.test(id)) return ["gameplay", "breach", "fragments"];
-  if (/Affliction|Delirium/.test(id)) return ["gameplay", "delirium", "fragments"];
-  if (/Expedition/.test(id)) return ["gameplay", "expedition", "fragments"];
-  if (/Abyss/.test(id)) return ["gameplay", "abyss", "fragments"];
-  if (/Ritual|Wildwood/.test(id)) return ["gameplay", "ritual", "fragments"];
-  return undefined;
-}
-
-/** 符文、灵魂核心和魔偶都是客户端的 Augment 类别（106），按标签分，标签分不出的档次看编号。 */
-function augmentPath(record) {
-  const id = shortId(record);
-  // 深渊的凝视和神庙的圣典带着各自玩法的标签。
-  if (has(record, 1189)) return ["gameplay", "abyss", "runes"];
-  if (has(record, 1109)) return ["gameplay", "temple", "cores"];
-  if (has(record, SOUL_CORE_TAG)) {
-    // 灵核维斯玛的标签和普通核心一样，物品列表把它归在高级核心。
-    return ["runes", has(record, 1107) || has(record, 1108) || id === "SoulCores/SoulCoreVision" ? "greater-soul-cores" : "soul-cores"];
-  }
-  // 高级魔偶的编号带着 Special、Corrupted，或者是 Carved 开头；雕琢的四个在客户端里挂的是符文标签。
-  if (has(record, IDOL_TAG) || /^SoulCores\/Carved/.test(id)) {
-    return ["runes", /^SoulCores\/(?:TalismanSpecial|IdolSpecial|IdolCorrupted|IdolHawk|Carved)/.test(id) ? "greater-idols" : "idols"];
-  }
-  if (has(record, RUNE_TAG)) {
-    if (has(record, 1152) || has(record, 1153) || has(record, 1154)) return ["runes", "normal"];
-    if (has(record, 1155)) return ["runes", "perfect"];
-    return ["runes", /^SoulCores\/Rune(?:OfTheAncients|Special|WardSpecial)/.test(id) ? "greater" : "special"];
-  }
-  return undefined;
-}
-
-/** 通货（Stackable Currency，30）里混着各种玩法的材料，依次看标签和编号。 */
-function currencyPath(record, name) {
-  const id = shortId(record);
-  if (has(record, ESSENCE_TAG)) {
-    if (CORRUPTED_ESSENCE.test(name)) return ["essences", "corrupted"];
-    if (/^Perfect Essence/.test(name)) return ["essences", "perfect"];
-    if (/^Greater Essence/.test(name)) return ["essences", "greater"];
-    return ["essences", "normal"];
-  }
-  if (has(record, REFINED_CATALYST_TAG)) return ["gameplay", "breach", "refined-catalysts"];
-  if (has(record, CATALYST_TAG)) return ["gameplay", "breach", "catalysts"];
-  if (has(record, OIL_TAG)) return ["gameplay", "delirium", /^Ancient /.test(name) ? "ancient-oils" : "oils"];
-  if (/AbyssalBenchTicket/.test(id)) return ["gameplay", "abyss", "bones"];
-  if (/CurrencyBreachShard$/.test(id)) return ["gameplay", "breach", "fragments"];
-  if (/CurrencyAfflictionShard$/.test(id)) return ["gameplay", "delirium", "fragments"];
-  if (/^Currency\/Expedition\/ExpeditionPinnacleKeyShard$/.test(id)) return ["gameplay", "expedition", "fragments"];
-  if (/^Currency\/CurrencyVerisiumAlloy/.test(id)) return ["gameplay", "expedition", "alloys"];
-  // 维金矿石和它的几个变种：维金、精品维金、液体维金，还有几件传奇专属的星辉矿石。
-  if (/^Currency\/CurrencyVerisium(?:Metal|Ore)/.test(id) || id === "Currency/CurrencyRerollRemnant") return ["gameplay", "expedition", "anvils"];
-  if (/ Flux$/.test(name) || id === "Currency/CurrencyUpgradeInherentTo20") return ["gameplay", "expedition", "solvents"];
-  if (/^Sanctum\//.test(id)) return ["endgame", "sekhema-trials"];
-  if (has(record, TEMPLE_TAG)) return ["gameplay", "temple", "currency"];
-  if (has(record, QUALITY_TAG)) return ["currency", "quality"];
-  if (TIERED_ORB.test(id)) return ["currency", "tiered"];
-  if (has(record, SHARD_TAG) || /^Currency\/(?:GoldCoin|CurrencyIdentification|CurrencyAddEquipmentSocket)$/.test(id)) return ["currency", "shards"];
-  return ["currency", "currency"];
-}
-
-/**
- * 按客户端记录给一件物品定分类路径：叶子在分类树里的路径，例如 ["equipment", "helmets", "str"]。
- * 类别没有登记、或者记录缺着定属性要用的标签时返回 undefined。
- */
-export function categoryPathFor(record, name = record.Name) {
-  const uncut = /^Uncut (Skill|Spirit|Support) Gem \(Level \d+\)$/.exec(name);
-  if (uncut) return ["gems", uncut[1].toLowerCase()];
-  if (UNAVAILABLE.has(name)) return ["other", "unavailable"];
-  const attribute = ATTRIBUTE_TAG[record.Tags?.find((tag) => tag in ATTRIBUTE_TAG) ?? ""];
-  switch (record.ItemClass) {
-    case 0: case 1: return ["equipment", "accessories", "flasks"];
-    case 33: return ["equipment", "accessories", "charms"];
-    case 4: case 5: case 21: case 42: return ["equipment", "accessories", ACCESSORY[record.ItemClass]];
-    case 8: case 12: case 32: case 79: return ["equipment", "one-hand", ONE_HAND[record.ItemClass]];
-    case 13: case 14: case 17: case 58: case 80: case 110: return ["equipment", "two-hand", TWO_HAND[record.ItemClass]];
-    case 20: return ["equipment", "off-hand", "quivers"];
-    case 81: return ["equipment", "off-hand", "foci"];
-    case 94: return ["equipment", "off-hand", "bucklers"];
-    case 26: return attribute ? ["equipment", "off-hand", "shields-" + attribute] : undefined;
-    case 22: case 23: case 24: case 25: return attribute ? ["equipment", ARMOUR[record.ItemClass], attribute] : undefined;
-    case 86: return ["endgame", "sekhema-trials"];
-    case 18: case 78: return ["gems", "runic"];
-    // 符文辅助宝石带符文标签（1252）、掉落等级是 1；血脉宝石的掉落等级是 65，其中两颗也带着符文标签。
-    case 19: return has(record, RUNIC_GEM_TAG) && record.DropLevel === 1 ? ["gems", "runic"] : ["gems", "lineage"];
-    case 111: return ["gems", "skill"];
-    case 113: return ["gems", "spirit"];
-    case 112: return ["gems", "support"];
-    case 106: return augmentPath(record);
-    case 116: return ["gameplay", "breach", "legacies"];
-    case 108: {
-      const id = shortId(record);
-      if (/^Expedition\//.test(id)) return ["gameplay", "expedition", "omens"];
-      if (/Abyss/.test(id)) return ["gameplay", "abyss", "omens"];
-      return ["gameplay", "ritual", MAP_OMEN.test(id) ? "map-omens" : "equipment-omens"];
-    }
-    case 107: return ["endgame", "tablets"];
-    // 孵化器里只有神庙的瓦尔孵卵器是掉落的物品。
-    case 76: return /^Currency\/CurrencyIncursion/.test(shortId(record)) ? ["gameplay", "temple", "currency"] : undefined;
-    case 35: return ["endgame", "waystones"];
-    case 90: return ["endgame", "vault-keys"];
-    case 74: case 75: return ["gameplay", "expedition", "fragments"];
-    case 47: return ["endgame", "chaos-trials"];
-    case 91: return ["endgame", "sekhema-trials"];
-    case 38: case 39: case 88: case 109: case 117: return fragmentPath(record);
-    // 泰瑟奇术通量是按等级卖的符文技能宝石，在客户端里是一件通货。
-    case 30: return /^Currency\/CurrencySetKalguuranSkillGemLevel\d+$/.test(shortId(record)) ? ["gems", "runic"] : currencyPath(record, name);
-    default: return undefined;
-  }
-}
-
-/** 同名记录可以分属几个类别（巅峰钥匙碎片同时也是任务物品），取类别登记过分类的那一条。 */
-export const classifiedRecord = (entry, name = entry.name) => entry?.records.find((record) => categoryPathFor(record, name));
-
-/**
- * 给目录里的每件物品定分类路径，就地改写 categoryPath。整类条目不是可选物品，它的路径只说明它代表哪一类物品。
- * 客户端表里没有、或者类别还没登记分类的物品放进「其他物品」，返回它们的名字。
- */
-export function categorizeCatalog(catalog, client) {
-  const unclassified = [];
-  for (const item of catalog.items) {
-    if (item.matcher.class) {
-      item.categoryPath = [...(CLASS_ENTRY_PATHS[item.matcher.class] ?? ["other"]), "class-selection"];
-      continue;
-    }
-    // 按不区分大小写查找客户端记录，物品名在两边的大小写写法可能不同。
-    const record = classifiedRecord(client.byLowerName.get(item.name.toLowerCase()), item.name);
-    if (record) item.categoryPath = categoryPathFor(record, item.name);
-    else {
-      item.categoryPath = ["other", "other-items"];
-      unclassified.push(item.name);
-    }
-  }
-  return unclassified;
-}
 
 const attributeLeaves = (theirPrefix, group) => Object.fromEntries(
   [["str", "str"], ["dex", "dex"], ["int", "int"], ["str_dex", "str-dex"], ["str_int", "str-int"], ["dex_int", "dex-int"], ["str_dex_int", "str-dex-int"]]
@@ -241,10 +30,101 @@ const attributeLeaves = (theirPrefix, group) => Object.fromEntries(
 );
 const typeLeaves = (theirPrefix, group, types) => Object.fromEntries(types.map(([their, mine]) => [theirPrefix + their, ["equipment", group, mine]]));
 
-/**
- * 物品列表里的叶子（"分类/子分类"）→ 分类树里的路径。tests/item-categories.test.mjs 用它核对规则的结果。
- */
-export const LIST_LEAF_PATHS = Object.fromEntries(Object.entries({
+const VERSION_SPECS = {
+  "0.5.5": {
+    tags: {
+      rune: 1165, runicGem: 1252, idol: 305, soulCore: 1104,
+      greaterSoulCore1: 1107, greaterSoulCore2: 1108, templeCore: 1109,
+      normalRune1: 1152, normalRune2: 1153, normalRune3: 1154, perfectRune: 1155,
+      abyssRune: 1189, essence: 303, catalyst: 621, refinedCatalyst: 1244,
+      oil: 463, shard: 232, quality: 350, temple: 1322,
+    },
+    oneHand: { 8: "wands", 12: "one-hand-maces", 32: "sceptres", 79: "spears" },
+    twoHand: { 13: "bows", 14: "staves", 17: "two-hand-maces", 58: "quarterstaves", 80: "crossbows", 110: "talismans" },
+    splitShields: false,
+    wombgiftClass: 116,
+    pinnacleClasses: [38, 39, 88, 109, 117],
+    coinClass: null,
+    itemClassNames: {
+      0: "Life Flasks", 1: "Mana Flasks", 4: "Amulets", 5: "Rings", 8: "Wands", 12: "One Hand Maces", 13: "Bows",
+      14: "Staves", 17: "Two Hand Maces", 18: "Skill Gems", 19: "Support Gems", 20: "Quivers", 21: "Belts", 22: "Gloves",
+      23: "Boots", 24: "Body Armours", 25: "Helmets", 26: "Shields", 30: "Stackable Currency", 31: "Quest Items", 32: "Sceptres", 33: "Charms",
+      35: "Waystones", 38: "Map Fragments", 39: "Map Fragments", 42: "Jewels", 47: "Inscribed Ultimatum", 58: "Quarterstaves", 74: "Expedition Logbook", 75: "Expedition Logbook",
+      76: "Incubators", 78: "Skill Gems", 79: "Spears", 80: "Crossbows", 81: "Foci", 86: "Relics", 88: "Map Fragments", 90: "Vault Keys",
+      91: "Trial Coins", 94: "Bucklers", 106: "Augment", 107: "Tablet", 108: "Omen", 109: "Pinnacle Keys", 110: "Talismans",
+      111: "Skill Gems", 112: "Support Gems", 113: "Spirit Gems", 116: "Wombgifts", 117: "Pinnacle Keys",
+    },
+    extraClassPaths: {
+      Shields: ["equipment", "off-hand"],
+    },
+    extraListLeaves: {},
+  },
+  "1.0.0": {
+    tags: {
+      rune: 1169, runicGem: 1258, idol: 305, soulCore: 1106,
+      greaterSoulCore1: 1109, greaterSoulCore2: 1110, templeCore: 1111,
+      normalRune1: 1155, normalRune2: 1156, normalRune3: 1157, perfectRune: 1158,
+      abyssRune: 1195, essence: 303, catalyst: 621, refinedCatalyst: 1250,
+      oil: 463, shard: 232, quality: 350, temple: 1330,
+    },
+    oneHand: { 7: "daggers", 8: "wands", 9: "one-hand-swords", 12: "one-hand-maces", 32: "sceptres", 79: "spears", 98: "traps" },
+    twoHand: { 13: "bows", 14: "staves", 15: "two-hand-swords", 17: "two-hand-maces", 58: "quarterstaves", 80: "crossbows", 110: "talismans" },
+    splitShields: true,
+    wombgiftClass: 118,
+    pinnacleClasses: [38, 39, 88, 109, 119],
+    coinClass: 122,
+    itemClassNames: {
+      0: "Life Flasks", 1: "Mana Flasks", 4: "Amulets", 5: "Rings", 7: "Daggers", 8: "Wands", 9: "One Hand Swords", 12: "One Hand Maces", 13: "Bows",
+      14: "Staves", 15: "Two Hand Swords", 17: "Two Hand Maces", 18: "Skill Gems", 19: "Support Gems", 20: "Quivers", 21: "Belts", 22: "Gloves",
+      23: "Boots", 24: "Body Armours", 25: "Helmets", 26: "Tower Shields", 30: "Stackable Currency", 31: "Quest Items", 32: "Sceptres", 33: "Charms",
+      35: "Waystones", 38: "Map Fragments", 39: "Map Fragments", 42: "Jewels", 47: "Inscribed Ultimatum", 58: "Quarterstaves", 74: "Expedition Logbook", 75: "Expedition Logbook",
+      76: "Incubators", 78: "Skill Gems", 79: "Spears", 80: "Crossbows", 81: "Foci", 86: "Relics", 88: "Map Fragments", 90: "Vault Keys",
+      91: "Trial Coins", 94: "Bucklers", 98: "Traps", 106: "Augment", 107: "Tablet", 108: "Omen", 109: "Pinnacle Keys", 110: "Talismans",
+      111: "Skill Gems", 112: "Support Gems", 113: "Spirit Gems", 116: "Targes", 117: "Crest Shields", 118: "Wombgifts", 119: "Pinnacle Keys", 122: "Coin",
+    },
+    extraClassPaths: {
+      "Tower Shields": ["equipment", "off-hand", "shields-str"],
+      Targes: ["equipment", "off-hand", "shields-str-dex"],
+      "Crest Shields": ["equipment", "off-hand", "shields-str-int"],
+      Daggers: ["equipment", "one-hand", "daggers"],
+      "One Hand Swords": ["equipment", "one-hand", "one-hand-swords"],
+      "Two Hand Swords": ["equipment", "two-hand", "two-hand-swords"],
+      Traps: ["equipment", "one-hand", "traps"],
+      Wombgifts: ["gameplay", "breach", "legacies"],
+      Coin: ["currency", "currency"],
+    },
+    extraListLeaves: {
+      "one_hand_weapons/one_hand_swords": ["equipment", "one-hand", "one-hand-swords"],
+      "one_hand_weapons/daggers": ["equipment", "one-hand", "daggers"],
+      "one_hand_weapons/traps": ["equipment", "one-hand", "traps"],
+      "two_hand_weapons/two_hand_swords": ["equipment", "two-hand", "two-hand-swords"],
+      "unique_one_hand_weapons/unique_one_hand_swords": ["uniques", "one-hand", "one-hand-swords"],
+      "unique_one_hand_weapons/unique_daggers": ["uniques", "one-hand", "daggers"],
+      "unique_two_hand_weapons/unique_two_hand_swords": ["uniques", "two-hand", "two-hand-swords"],
+      "conquerors/conquerors_currency": ["gameplay", "conquerors", "currency"],
+    },
+  },
+};
+
+const BASE_CLASS_ENTRY_PATHS = {
+  "Body Armours": ["equipment", "body-armour"], Boots: ["equipment", "boots"], Gloves: ["equipment", "gloves"], Helmets: ["equipment", "helmets"],
+  Bows: ["equipment", "two-hand", "bows"], Crossbows: ["equipment", "two-hand", "crossbows"], Wands: ["equipment", "one-hand", "wands"],
+  Staves: ["equipment", "two-hand", "staves"], "One Hand Maces": ["equipment", "one-hand", "one-hand-maces"],
+  "Two Hand Maces": ["equipment", "two-hand", "two-hand-maces"], Quarterstaves: ["equipment", "two-hand", "quarterstaves"],
+  Sceptres: ["equipment", "one-hand", "sceptres"], Spears: ["equipment", "one-hand", "spears"], Talismans: ["equipment", "two-hand", "talismans"],
+  Amulets: ["equipment", "accessories", "amulets"], Rings: ["equipment", "accessories", "rings"], Belts: ["equipment", "accessories", "belts"],
+  Jewels: ["equipment", "accessories", "jewels"], Foci: ["equipment", "off-hand", "foci"],
+  Quivers: ["equipment", "off-hand", "quivers"], Bucklers: ["equipment", "off-hand", "bucklers"],
+  "Life Flasks": ["equipment", "accessories", "flasks"], "Mana Flasks": ["equipment", "accessories", "flasks"], Charms: ["equipment", "accessories", "charms"],
+  "Skill Gems": ["gems", "runic"], "Support Gems": ["gems", "lineage"],
+  "Quest Items": ["other", "quest-items"], "Instance Local Items": ["other", "quest-items"],
+  "Expedition Logbook": ["gameplay", "expedition", "fragments"], "Vault Keys": ["endgame", "vault-keys"], "Pinnacle Keys": ["endgame", "keys"],
+  Waystones: ["endgame", "waystones"], Omen: ["gameplay", "ritual", "equipment-omens"], Augment: ["runes", "normal"],
+  Incubators: ["gameplay", "temple", "currency"], "Stackable Currency": ["currency", "currency"],
+  "Map Fragments": ["gameplay", "ritual", "fragments"], Tablet: ["endgame", "tablets"], "Fishing Rods": ["other", "quest-items"],
+};
+
+const BASE_LIST_LEAVES = {
   "currency/currency_items": ["currency", "currency"], "currency/tiered_currency": ["currency", "tiered"],
   "currency/quality_currency": ["currency", "quality"], "currency/currency_shards": ["currency", "shards"],
   "unique_one_hand_weapons/unique_one_hand_maces": ["uniques", "one-hand", "one-hand-maces"], "unique_one_hand_weapons/unique_wands": ["uniques", "one-hand", "wands"],
@@ -287,4 +167,199 @@ export const LIST_LEAF_PATHS = Object.fromEntries(Object.entries({
   ...typeLeaves("off_hand/", "off-hand", [["shields_str", "shields-str"], ["shields_str_dex", "shields-str-dex"], ["shields_str_int", "shields-str-int"], ["foci", "foci"], ["quivers", "quivers"], ["bucklers", "bucklers"]]),
   ...attributeLeaves("helmets", "helmets"), ...attributeLeaves("gloves", "gloves"), ...attributeLeaves("body_armours", "body-armour"), ...attributeLeaves("boots", "boots"),
   "misc/unavailable_items": ["other", "unavailable"],
-}).map(([leaf, path]) => [leaf, path.join("/")]));
+};
+
+const CACHE = new Map();
+
+export function itemClassesFor(version = CURRENT_VERSION) {
+  if (CACHE.has(version)) return CACHE.get(version);
+  const spec = VERSION_SPECS[version];
+  if (!spec) throw new Error("未知的游戏大版本分类规则：" + version);
+  const { tags } = spec;
+  const CATEGORY_TREE = JSON.parse(fs.readFileSync(path.join(versionDataDir(version), "item-categories.json"), "utf8"));
+
+  const CATEGORY_NODES = [];
+  const walk = (children, prefix) => {
+    for (const node of children) {
+      const nodePath = [...prefix, node.key].join("/");
+      CATEGORY_NODES.push({ path: nodePath, node, leaf: !node.children?.length });
+      if (node.children) walk(node.children, [...prefix, node.key]);
+    }
+  };
+  walk(CATEGORY_TREE.roots, []);
+
+  const LEAF_PATHS = CATEGORY_NODES.filter((entry) => entry.leaf).map((entry) => entry.path);
+  const NODE_BY_PATH = new Map(CATEGORY_NODES.map((entry) => [entry.path, entry.node]));
+  const uniquePathFor = (p) => NODE_BY_PATH.get(p.join("/"))?.uniques?.split("/") ?? undefined;
+
+  const EQUIPMENT_CLASSES = new Set(CATEGORY_TREE.itemClasses.equipment);
+  const UNIQUE_BASE_CLASSES = new Set([...EQUIPMENT_CLASSES, ...CATEGORY_TREE.itemClasses.uniqueBases]);
+  const ITEM_CLASS_NAMES = spec.itemClassNames;
+  const CLASS_ENTRY_PATHS = { ...BASE_CLASS_ENTRY_PATHS, ...spec.extraClassPaths };
+  const LIST_LEAF_PATHS = Object.fromEntries(
+    Object.entries({ ...BASE_LIST_LEAVES, ...spec.extraListLeaves }).map(([leaf, p]) => [leaf, p.join("/")]),
+  );
+
+  function fragmentPath(record) {
+    const id = shortId(record);
+    if (/^Ultimatum\//.test(id)) return ["endgame", "chaos-trials"];
+    if (/^Pinnacle\/(?:PinnacleKey|BurningMonolithKey|Mothersoul)/.test(id)) return ["endgame", "keys"];
+    if (/^Currency\/Conquerors\//.test(id)) return ["endgame", "keys"];
+    if (/Breach/.test(id)) return ["gameplay", "breach", "fragments"];
+    if (/Affliction|Delirium/.test(id)) return ["gameplay", "delirium", "fragments"];
+    if (/Expedition/.test(id)) return ["gameplay", "expedition", "fragments"];
+    if (/Abyss/.test(id)) return ["gameplay", "abyss", "fragments"];
+    if (/Ritual|Wildwood/.test(id)) return ["gameplay", "ritual", "fragments"];
+    return undefined;
+  }
+
+  function augmentPath(record) {
+    const id = shortId(record);
+    if (has(record, tags.abyssRune)) return ["gameplay", "abyss", "runes"];
+    if (has(record, tags.templeCore)) return ["gameplay", "temple", "cores"];
+    if (has(record, tags.soulCore)) {
+      return ["runes", has(record, tags.greaterSoulCore1) || has(record, tags.greaterSoulCore2) || id === "SoulCores/SoulCoreVision" ? "greater-soul-cores" : "soul-cores"];
+    }
+    if (has(record, tags.idol) || /^SoulCores\/Carved/.test(id)) {
+      return ["runes", /^SoulCores\/(?:TalismanSpecial|IdolSpecial|IdolCorrupted|IdolHawk|Carved)/.test(id) ? "greater-idols" : "idols"];
+    }
+    if (has(record, tags.rune)) {
+      if (has(record, tags.normalRune1) || has(record, tags.normalRune2) || has(record, tags.normalRune3)) return ["runes", "normal"];
+      if (has(record, tags.perfectRune)) return ["runes", "perfect"];
+      return ["runes", /^SoulCores\/Rune(?:OfTheAncients|Special|WardSpecial)/.test(id) ? "greater" : "special"];
+    }
+    return undefined;
+  }
+
+  function currencyPath(record, name) {
+    const id = shortId(record);
+    if (/^Currency\/Conquerors/.test(id)) return ["gameplay", "conquerors", "currency"];
+    if (has(record, tags.essence)) {
+      if (CORRUPTED_ESSENCE.test(name)) return ["essences", "corrupted"];
+      if (/^Perfect Essence/.test(name)) return ["essences", "perfect"];
+      if (/^Greater Essence/.test(name)) return ["essences", "greater"];
+      return ["essences", "normal"];
+    }
+    if (has(record, tags.refinedCatalyst)) return ["gameplay", "breach", "refined-catalysts"];
+    if (has(record, tags.catalyst)) return ["gameplay", "breach", "catalysts"];
+    if (has(record, tags.oil)) return ["gameplay", "delirium", /^Ancient /.test(name) ? "ancient-oils" : "oils"];
+    if (/AbyssalBenchTicket/.test(id)) return ["gameplay", "abyss", "bones"];
+    if (/CurrencyBreachShard$/.test(id)) return ["gameplay", "breach", "fragments"];
+    if (/CurrencyAfflictionShard$/.test(id)) return ["gameplay", "delirium", "fragments"];
+    if (/^Currency\/Expedition\/ExpeditionPinnacleKeyShard$/.test(id)) return ["gameplay", "expedition", "fragments"];
+    if (/^Currency\/CurrencyVerisiumAlloy/.test(id)) return ["gameplay", "expedition", "alloys"];
+    if (/^Currency\/CurrencyVerisium(?:Metal|Ore)/.test(id) || id === "Currency/CurrencyRerollRemnant") return ["gameplay", "expedition", "anvils"];
+    if (/ Flux$/.test(name) || id === "Currency/CurrencyUpgradeInherentTo20") return ["gameplay", "expedition", "solvents"];
+    if (/^Sanctum\//.test(id)) return ["endgame", "sekhema-trials"];
+    if (has(record, tags.temple)) return ["gameplay", "temple", "currency"];
+    if (has(record, tags.quality)) return ["currency", "quality"];
+    if (TIERED_ORB.test(id)) return ["currency", "tiered"];
+    if (has(record, tags.shard) || /^Currency\/(?:GoldCoin|CurrencyIdentification|CurrencyAddEquipmentSocket)$/.test(id)) return ["currency", "shards"];
+    return ["currency", "currency"];
+  }
+
+  const pinnacleSet = new Set(spec.pinnacleClasses);
+
+  function categoryPathFor(record, name = record.Name) {
+    const uncut = /^Uncut (Skill|Spirit|Support) Gem \(Level \d+\)$/.exec(name);
+    if (uncut) return ["gems", uncut[1].toLowerCase()];
+    if (UNAVAILABLE.has(name)) return ["other", "unavailable"];
+    const attribute = ATTRIBUTE_TAG[record.Tags?.find((tag) => tag in ATTRIBUTE_TAG) ?? ""];
+    const cls = record.ItemClass;
+    if (cls === 0 || cls === 1) return ["equipment", "accessories", "flasks"];
+    if (cls === 33) return ["equipment", "accessories", "charms"];
+    if (cls in ACCESSORY) return ["equipment", "accessories", ACCESSORY[cls]];
+    if (cls in spec.oneHand) return ["equipment", "one-hand", spec.oneHand[cls]];
+    if (cls in spec.twoHand) return ["equipment", "two-hand", spec.twoHand[cls]];
+    if (cls === 20) return ["equipment", "off-hand", "quivers"];
+    if (cls === 81) return ["equipment", "off-hand", "foci"];
+    if (cls === 94) return ["equipment", "off-hand", "bucklers"];
+    if (spec.splitShields) {
+      if (cls === 26) return ["equipment", "off-hand", "shields-str"];
+      if (cls === 116) return ["equipment", "off-hand", "shields-str-dex"];
+      if (cls === 117) return ["equipment", "off-hand", "shields-str-int"];
+    } else if (cls === 26) {
+      return attribute ? ["equipment", "off-hand", "shields-" + attribute] : undefined;
+    }
+    if (cls in ARMOUR) return attribute ? ["equipment", ARMOUR[cls], attribute] : undefined;
+    if (cls === 86 || cls === 91) return ["endgame", "sekhema-trials"];
+    if (cls === 18 || cls === 78) return ["gems", "runic"];
+    if (cls === 19) return has(record, tags.runicGem) && record.DropLevel === 1 ? ["gems", "runic"] : ["gems", "lineage"];
+    if (cls === 111) return ["gems", "skill"];
+    if (cls === 113) return ["gems", "spirit"];
+    if (cls === 112) return ["gems", "support"];
+    if (cls === 106) return augmentPath(record);
+    if (cls === spec.wombgiftClass) return ["gameplay", "breach", "legacies"];
+    if (cls === 108) {
+      const id = shortId(record);
+      if (/^Expedition\//.test(id)) return ["gameplay", "expedition", "omens"];
+      if (/Abyss/.test(id)) return ["gameplay", "abyss", "omens"];
+      return ["gameplay", "ritual", MAP_OMEN.test(id) ? "map-omens" : "equipment-omens"];
+    }
+    if (cls === 107) return ["endgame", "tablets"];
+    if (cls === 76) return /^Currency\/CurrencyIncursion/.test(shortId(record)) ? ["gameplay", "temple", "currency"] : undefined;
+    if (cls === 35) return ["endgame", "waystones"];
+    if (cls === 90) return ["endgame", "vault-keys"];
+    if (cls === 74 || cls === 75) return ["gameplay", "expedition", "fragments"];
+    if (cls === 47) return ["endgame", "chaos-trials"];
+    if (pinnacleSet.has(cls)) return fragmentPath(record);
+    if (spec.coinClass !== null && cls === spec.coinClass) return ["currency", "currency"];
+    if (cls === 30) return /^Currency\/CurrencySetKalguuranSkillGemLevel\d+$/.test(shortId(record)) ? ["gems", "runic"] : currencyPath(record, name);
+    return undefined;
+  }
+
+  const classifiedRecord = (entry, name = entry.name) => entry?.records.find((record) => categoryPathFor(record, name));
+
+  function categorizeCatalog(catalog, client) {
+    const unclassified = [];
+    for (const item of catalog.items) {
+      if (item.matcher.class) {
+        item.categoryPath = [...(CLASS_ENTRY_PATHS[item.matcher.class] ?? ["other"]), "class-selection"];
+        continue;
+      }
+      const record = classifiedRecord(client.byLowerName.get(item.name.toLowerCase()), item.name);
+      if (record) item.categoryPath = categoryPathFor(record, item.name);
+      else {
+        item.categoryPath = ["other", "other-items"];
+        unclassified.push(item.name);
+      }
+    }
+    return unclassified;
+  }
+
+  const api = {
+    version,
+    RUNIC_GEM_TAG: tags.runicGem,
+    CATEGORY_TREE,
+    CATEGORY_NODES,
+    LEAF_PATHS,
+    uniquePathFor,
+    UNAVAILABLE,
+    EQUIPMENT_CLASSES,
+    UNIQUE_BASE_CLASSES,
+    ITEM_CLASS_NAMES,
+    CLASS_ENTRY_PATHS,
+    categoryPathFor,
+    classifiedRecord,
+    categorizeCatalog,
+    LIST_LEAF_PATHS,
+  };
+  CACHE.set(version, api);
+  return api;
+}
+
+const DEFAULT_API = itemClassesFor(CURRENT_VERSION);
+export const {
+  CATEGORY_TREE,
+  CATEGORY_NODES,
+  LEAF_PATHS,
+  uniquePathFor,
+  EQUIPMENT_CLASSES,
+  UNIQUE_BASE_CLASSES,
+  ITEM_CLASS_NAMES,
+  CLASS_ENTRY_PATHS,
+  categoryPathFor,
+  classifiedRecord,
+  categorizeCatalog,
+  LIST_LEAF_PATHS,
+} = DEFAULT_API;

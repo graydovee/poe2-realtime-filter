@@ -2,22 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { categoryPathFor, classifiedRecord, UNIQUE_BASE_CLASSES } from "./lib/item-classes.mjs";
+import { itemClassesFor } from "./lib/item-classes.mjs";
 import { loadClient } from "./lib/client-data.mjs";
 import { editDropMetadata, removeEntry, setEntry } from "./lib/drop-metadata.mjs";
-import { CATEGORY_REFERENCE, ITEM_DETAILS } from "./lib/item-data.mjs";
-import { BASE_CLASSES, namesInClasses } from "./sync-client-items.mjs";
-
-/**
- * 按物品列表核对目录里的传奇、通货、材料、宝石和终局物品，并给没有图标的物品补图标。
- * 收哪些物品和传奇、传奇挂在哪件基底上、传奇的译名，都以 data/item-list.json 为准：列表里有的补上，没有的去掉。
- * 图标取自 data/item-details.json。
- *
- *   node scripts/sync-item-list.mjs <client-version-directory> [--apply]
- *
- * 不带 --apply 只报告差异。装备基底、药瓶和咒符的清单由 sync-client-items.mjs 按物品列表补全。
- * 新物品的分类由 lib/item-classes.mjs 的规则按客户端记录算出来。整个流程用 update-item-catalog.mjs 一次跑完。
- */
+import { CURRENT_VERSION, loadVersionData, versionDataDir } from "./lib/item-data.mjs";
+import { baseClassesFor, namesInClasses } from "./sync-client-items.mjs";
 
 const LEVELED = /\(Level \d+\)$/;
 const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -29,42 +18,31 @@ const categoryFor = (categoryPath) => {
   if (categoryPath.join("/") === "endgame/waystones") return "map";
   return CATEGORY_BY_ROOT[root] ?? "base";
 };
-/** 换界石名字里的阶数；别的物品是 0。 */
 const waystoneTier = (name) => Number(/^Waystone \(Tier (\d+)\)$/.exec(name)?.[1] ?? 0);
 
-/**
- * 比对物品列表和目录，返回要做的改动：
- * - items：物品列表里要加的通货、材料、宝石和终局物品，和列表里没有、要从目录里去掉的物品；
- * - uniques：要加、要去、要换基底、要改译名的传奇；
- * - icons：能从物品详情里补上图标的物品和传奇（目录里还没有图标的）。
- */
-export function buildItemPlan({ client, catalog, metadata, reference, details }) {
+export function buildItemPlan({ client, catalog, metadata, reference, details = { items: {}, uniques: {} }, version = CURRENT_VERSION }) {
+  const { categoryPathFor, classifiedRecord, UNIQUE_BASE_CLASSES } = itemClassesFor(version);
+  const baseClasses = baseClassesFor(version);
   const concrete = catalog.items.filter((item) => !item.matcher.class);
   const catalogByName = new Map(concrete.map((item) => [item.name.toLowerCase(), item]));
   const classEntryNames = new Set(catalog.items.filter((item) => item.matcher.class).map((item) => item.name.toLowerCase()));
-  // 传奇挂得上基底的目录条目：客户端类别属于装备、药瓶、咒符和石板的那些。
-  const uniqueBaseNames = new Set(namesInClasses(catalog, client, UNIQUE_BASE_CLASSES));
+  const uniqueBaseNames = new Set(namesInClasses(catalog, client, UNIQUE_BASE_CLASSES, version));
 
   const itemPlan = { add: [], remove: [] };
   for (const listed of reference.items) {
-    // 装备基底、药瓶和咒符的清单由 sync-client-items.mjs 按物品列表补全。
-    if (BASE_CLASSES.has(listed.itemClass)) continue;
+    if (baseClasses.has(listed.itemClass)) continue;
     const entry = client.byName.get(listed.name) ?? client.byLowerName.get(listed.name.toLowerCase());
     if (!entry || catalogByName.has(entry.name.toLowerCase()) || classEntryNames.has(entry.name.toLowerCase())) continue;
     const record = classifiedRecord(entry);
     if (!record) continue;
-    // 按等级拆分的物品共用一个不带等级的基底名，不单独收。
     if ([...catalogByName.keys()].some((other) => other.startsWith(entry.name.toLowerCase() + " (level "))) continue;
     itemPlan.add.push({ name: entry.name, categoryPath: categoryPathFor(record, entry.name), localeNames: entry.localeNames, icon: details.items[entry.name]?.icon });
   }
-  // 新物品按分类排；换界石从高阶到低阶。
   itemPlan.add.sort((a, b) => a.categoryPath.join("/").localeCompare(b.categoryPath.join("/")) || waystoneTier(b.name) - waystoneTier(a.name));
-  // 物品列表里没有的物品从目录里去掉。只给传奇挂基底的几件（列表里的 uniqueBases）留着。
   const kept = new Set([...reference.items, ...reference.uniqueBases].map((item) => item.name.toLowerCase()));
   const removed = new Set(concrete.filter((item) => !kept.has(item.name.toLowerCase())).map((item) => item.name));
   itemPlan.remove.push(...removed);
 
-  // 一件传奇在物品列表里可以有几条记录，各写一个基底（例如三色珠宝上的 Grand Spectrum）。
   const listedUniques = new Map();
   for (const { name, base, cn, tw } of reference.uniques) {
     const listed = listedUniques.get(name) ?? { bases: [], cn, tw };
@@ -81,10 +59,8 @@ export function buildItemPlan({ client, catalog, metadata, reference, details })
       uniquePlan.withoutBase.push(name);
       continue;
     }
-    // 目录里挂的基底只要还在物品列表写的这几个里就不动。
     const base = hanging.includes(catalogBaseOf.get(name)) ? catalogBaseOf.get(name) : hanging[0];
     const icon = details.uniques[name]?.icon ?? null;
-    // 译名是物品列表里的传奇名。
     const localized = { cn: listed.cn ?? mine[name]?.cn, tw: listed.tw ?? mine[name]?.tw };
     if (!catalogBaseOf.has(name)) uniquePlan.add.push({ name, base, ...localized, icon });
     else {
@@ -106,7 +82,6 @@ export function buildItemPlan({ client, catalog, metadata, reference, details })
   return { uniques: uniquePlan, uniqueIcons, items: itemPlan, icons };
 }
 
-/** 把比对结果里的报告写成人读的行。 */
 export function describePlan(plan) {
   const lines = [];
   const section = (title, rows) => {
@@ -124,15 +99,10 @@ export function describePlan(plan) {
   return lines;
 }
 
-/**
- * 把比对结果写进目录，返回一个交给 editDropMetadata 改写数据文件的函数。
- * 传奇的图标在物品详情里没有时记为 null，选择器退回用基底自己的图标。
- */
 export function applyItemPlan(plan, catalog) {
   const removed = new Set(plan.items.remove);
   catalog.items = catalog.items.filter((item) => !removed.has(item.name));
   for (const item of plan.items.add) {
-    // 换界石每个阶数是一件独立物品，靠 WaystoneTier 区分，没有行情。
     const tier = item.categoryPath.join("/") === "endgame/waystones" ? waystoneTier(item.name) : 0;
     catalog.items.push({
       id: slugOf(item.name),
@@ -151,7 +121,6 @@ export function applyItemPlan(plan, catalog) {
 
   return (sections) => {
     for (const item of plan.items.add) if (item.icon) setEntry(sections.items, item.name, { icon: item.icon });
-    // items 段只留目录里物品的记录：按等级拆分的物品，带等级的全名和不带等级的名字都算。
     const recorded = new Set(catalog.items.filter((item) => !item.matcher.class).flatMap((item) => [item.name, item.name.replace(/ \(Level \d+\)$/, "")]));
     for (const entry of [...sections.items]) if (!recorded.has(entry.name)) removeEntry(sections.items, entry.name);
     for (const { name, icon } of plan.icons.fill) {
@@ -185,21 +154,26 @@ export function applyItemPlan(plan, catalog) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [clientRoot] = process.argv.slice(2);
-  if (!clientRoot) throw new Error("Usage: node scripts/sync-item-list.mjs <client-version-directory> [--apply]");
+  const args = process.argv.slice(2);
+  const optIndex = args.indexOf("--game-version");
+  const version = optIndex >= 0 ? args[optIndex + 1] : CURRENT_VERSION;
+  const clientRoot = args.find((arg, i) => !arg.startsWith("--") && (optIndex < 0 || i !== optIndex + 1));
+  if (!clientRoot) throw new Error("Usage: node scripts/sync-item-list.mjs <client-version-directory> [--game-version <version>] [--apply]");
   const client = loadClient(clientRoot);
-  const catalogFile = path.resolve("data/item-catalog.json");
-  const metadataFile = path.resolve("data/item-drop-metadata.json");
+  const { CATEGORY_REFERENCE, ITEM_DETAILS } = loadVersionData(version);
+  const dir = versionDataDir(version);
+  const catalogFile = path.join(dir, "item-catalog.json");
+  const metadataFile = path.join(dir, "item-drop-metadata.json");
   const catalog = JSON.parse(fs.readFileSync(catalogFile, "utf8"));
   const metadataText = fs.readFileSync(metadataFile, "utf8");
-  const plan = buildItemPlan({ client, catalog, metadata: JSON.parse(metadataText), reference: CATEGORY_REFERENCE, details: ITEM_DETAILS });
+  const plan = buildItemPlan({ client, catalog, metadata: JSON.parse(metadataText), reference: CATEGORY_REFERENCE, details: ITEM_DETAILS, version });
   for (const line of describePlan(plan)) console.log(line);
-  if (!process.argv.includes("--apply")) {
-    console.log("\n只报告差异。加 --apply 写入，然后运行 node scripts/update-item-catalog.mjs 完成其余步骤。");
+  if (!args.includes("--apply")) {
+    console.log("\n只报告差异。加 --apply 写入，然后运行 npm run catalog:update 完成其余步骤。");
   } else {
     const { text } = editDropMetadata(metadataText, applyItemPlan(plan, catalog));
     fs.writeFileSync(catalogFile, JSON.stringify(catalog, null, 2) + "\n");
     fs.writeFileSync(metadataFile, text);
-    console.log("\n已写入。接着运行 node scripts/update-item-catalog.mjs 完成其余步骤。");
+    console.log("\n已写入。接着运行 npm run catalog:update 完成其余步骤。");
   }
 }

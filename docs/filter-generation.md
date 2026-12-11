@@ -28,7 +28,7 @@ Tauri 客户端使用静态 Next.js 页面呈现编辑器。Rust 管理方案、
 
 优先级依次为跳过物品、列表中第一条命中的规则、基础过滤器。没有基础过滤器时，跳过物品暂存，未命中规则的物品使用游戏默认显示。
 
-选择物品支持中英文搜索、分类与搜索结果批量选择。物品目录是 0.5.5 版本物品列表：收哪些物品和传奇、传奇挂在哪件基底上、传奇的译名，都以 `data/item-list.json` 为准，`npm run validate:data` 逐件核对目录和它完全一致。上游数据由 poe2-filter-data skill 取来，写成成品文件放在 `data/` 下；生成目录的脚本只读这些成品文件和客户端的物品表（`BaseItemTypes`，提供其余物品的三语名称、物品类别和掉落等级），不联网。可堆叠名单和图标取自 `data/item-details.json`。图标从上游按需加载：PoE2 Wiki 的图片文件，或另一家图床上的完整地址；分类的图标记在分类树的 `icon` 里，也是图床上的地址；搜索目录随客户端提供。
+选择物品支持中英文搜索、分类与搜索结果批量选择。物品目录按游戏大版本独立存放在 `data/versions/<版本号>/`（由 `data/versions.json` 登记各版本与市场赛季别名），当前包含 `0.5.5` 与 `1.0.0` 两套独立数据，运行时根据方案所选赛季对应的版本号自动选用：收哪些物品和传奇、传奇挂在哪件基底上、传奇的译名，都以对应版本的 `item-list.json` 为准，`npm run validate:data` 逐版逐件核对目录和它完全一致。上游数据由 poe2-filter-data skill 取来，写成成品文件放在版本目录下；生成目录的脚本只读这些成品文件和客户端的物品表（`BaseItemTypes`，提供其余物品的三语名称、物品类别和掉落等级），不联网。可堆叠名单和图标取自 `item-details.json`。图标从上游按需加载：PoE2 Wiki 的图片文件，或另一家图床上的完整地址；分类的图标记在分类树的 `icon` 里，也是图床上的地址；搜索目录随客户端提供。
 
 装备基底清单照物品列表，由 `node scripts/sync-client-items.mjs <客户端版本目录>` 写进目录。只给传奇挂基底、物品列表里没有单列的几件（华服装束、永恒珠宝、戒指、永霜法杖、饕餮法杖）也在目录里，只以传奇的身份出现。
 
@@ -78,20 +78,18 @@ Tauri 客户端使用静态 Next.js 页面呈现编辑器。Rust 管理方案、
 
 ### 升级物品目录
 
-物品目录是 0.5.5 版本物品列表。上游数据由独立的 poe2-filter-data skill（https://git.graydove.cn/graydove/poe2-spider）取来，
-怎么取、有哪些参数见它的说明；物品种类和物品目录的生成规则见 `scripts/lib/item-classes.mjs` 和各脚本开头的说明：
+物品目录按游戏大版本独立存放在 `data/versions/<版本号>/`（并在 `data/versions.json` 中登记版本号、分享码目录版本、内置 NeverSink 参考版本及各市场赛季别名）。新增大版本时从上一版本目录完整拷贝一份再升级，不改写旧版本数据：
 
 ```bash
-# 1. 取上游数据：物品列表和物品详情两个成品文件写进 data/；其余参数见 poe2-filter-data 的说明
-node <poe2-spider>/poe2-filter-data/scripts/update-filter-data.mjs --version <游戏版本> --data <客户端数据仓库根目录>
+# 1. 取上游数据或合成目标版本的 item-list.json 与 item-details.json 写入 data/versions/<版本号>/
 
-# 2. 生成目录；不带 --apply 只报告差异
-npm run catalog:update -- --client <客户端版本目录> [--apply]
+# 2. 生成目标版本目录；不带 --apply 只报告差异
+npm run catalog:update -- --game-version <版本号> --client <客户端版本目录> [--apply]
 ```
 
-`catalog:update` 不联网。它由物品列表和客户端表生成参考数据，按同一份列表补全装备基底、核对传奇、通货、材料、宝石和终局物品（列表里有的补上，没有的去掉），用客户端表刷新三语名字和掉落等级，按物品详情补图标和可堆叠名单，最后按客户端表给每件物品定分类、同步分享码的槽位和分类序号，并运行 `validate:data`。
+`catalog:update` 不联网。它由物品列表和客户端表生成参考数据，按同一份列表补全装备基底、核对传奇、通货、材料、宝石和终局物品（列表里有的补上，没有的去掉），用客户端表刷新三语名字和掉落等级，按物品详情补图标和可堆叠名单，最后按客户端表给每件物品定分类、同步分享码的槽位和分类序号，并运行 `validate:data` 核对全部受支持版本。
 
-物品目录跟着物品列表走。列表调整分类时，先改 `data/item-categories.json`，然后按 `tests/item-categories.test.mjs` 报出的差异调整 `scripts/lib/item-classes.mjs` 的规则，最后 `node scripts/build-catalog-groups.mjs <客户端版本目录>` 给目录重新定分类。
+物品目录跟着物品列表走。列表调整分类时，先改对应版本的 `item-categories.json`，然后按 `tests/item-categories.test.mjs` 报出的差异调整 `scripts/lib/item-classes.mjs` 的规则，最后 `node scripts/build-catalog-groups.mjs <客户端版本目录> --game-version <版本号>` 给目录重新定分类。
 
 ## 生成与安装
 
@@ -103,8 +101,8 @@ npm run catalog:update -- --client <客户端版本目录> [--apply]
 
 游戏遇到不认识的物品类别时会拒绝加载整份过滤器，所以基础过滤器也要和当前游戏版本相符。生成器在拼好的最终文本上检查所有生效的 `Class` 条件（注释行不算）：
 
-- 用了游戏已经改名的类别（名单在 `lib/filter-engine.ts` 的 `RENAMED_ITEM_CLASSES`，目前只有 `Socketable → Augment`）时，安全检查不通过，不安装。提示里带着最终文本里的行号，和游戏报错里的行号是同一个数，例如「第 5602 行：物品类别 "Socketable" 已被游戏改名为 "Augment"」。安装时把这个原因直接告诉用户。
-- 基础过滤器是 NeverSink、且文件头里的版本号比应用内置的参考版本旧时，给一条不阻断的提醒。参考版本在 `NEVERSINK_REFERENCE_VERSION`，测试保证它和仓库里的 NeverSink 文件头一致。
+- 用了该版本已经改名或拆分的类别（记在 `data/versions.json` 各版本的 `renamedItemClasses`：`0.5.5` 为 `Socketable → Augment`，`1.0.0` 另含 `Shields → Tower Shields / Targes / Crest Shields`）时，安全检查不通过，不安装。提示里带着最终文本里的行号，和游戏报错里的行号是同一个数，例如「第 5602 行：物品类别 "Socketable" 已被游戏改名为 "Augment"」。安装时把这个原因直接告诉用户。
+- 基础过滤器是 NeverSink、且文件头里的版本号比该版本内置的参考版本旧时，给一条不阻断的提醒。参考版本记在 `data/versions.json` 的 `neversinkReferenceVersion`，测试保证它和 `vendor/neversink/<版本号>/` 里的文件头一致。
 
 名单只收录有 GGG 官方依据的改名。
 

@@ -12,21 +12,26 @@ use crate::{
     engine::Result,
     share_code::{Share, MAX_JSON},
 };
-use items::{catalog, read_list, write_list, Catalog};
+use items::{catalog, catalog_by_version, catalog_for_share, read_list, write_list, Catalog};
 use metadata::Layout;
 pub(super) use metadata::Packed;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use wire::{invalid, put_uint, Reader};
 
-/// Version of the item catalog that share codes are written against.
+/// Latest item catalog version supported by this client.
 pub(super) fn catalog_version() -> Result<u32> {
     Ok(catalog()?.version)
 }
 
-/// Rejects a code that was written against another item catalog.
+/// Item catalog version corresponding to the scheme's league.
+pub(super) fn catalog_version_for(share: &Share) -> Result<u32> {
+    Ok(catalog_for_share(share)?.version)
+}
+
+/// Rejects a code that was written against an unsupported item catalog.
 pub(super) fn check_catalog_version(written: Option<u32>) -> Result<()> {
-    catalog()?.check_version(written)
+    catalog_by_version(written).map(|_| ())
 }
 
 pub(super) const CODEC: BodyCodec = BodyCodec {
@@ -66,44 +71,44 @@ const MAX_SELECTED: usize = 2000;
 const MAX_SKIPPED: usize = 5000;
 
 fn pack(share: &Share) -> Result<Vec<u8>> {
-    metadata::carried(pack_with(share, catalog()?, Layout::Plain)?)
+    metadata::carried(pack_with(share, catalog_for_share(share)?, Layout::Plain)?)
 }
 
-fn unpack(bytes: &[u8]) -> Result<Unpacked> {
+fn unpack(bytes: &[u8], written: Option<u32>) -> Result<Unpacked> {
     Ok(Unpacked {
-        share: unpack_with(bytes, catalog()?, Layout::Plain)?,
+        share: unpack_with(bytes, catalog_by_version(written)?, Layout::Plain)?,
         ignored: 0,
     })
 }
 
 fn pack_described(share: &Share) -> Result<Vec<u8>> {
-    metadata::carried(pack_with(share, catalog()?, Layout::Described)?)
+    metadata::carried(pack_with(share, catalog_for_share(share)?, Layout::Described)?)
 }
 
-fn unpack_described(bytes: &[u8]) -> Result<Unpacked> {
+fn unpack_described(bytes: &[u8], written: Option<u32>) -> Result<Unpacked> {
     Ok(Unpacked {
-        share: unpack_with(bytes, catalog()?, Layout::Described)?,
+        share: unpack_with(bytes, catalog_by_version(written)?, Layout::Described)?,
         ignored: 0,
     })
 }
 
 fn pack_edited(share: &Share) -> Result<Vec<u8>> {
-    metadata::carried(pack_with(share, catalog()?, Layout::Edits)?)
+    metadata::carried(pack_with(share, catalog_for_share(share)?, Layout::Edits)?)
 }
 
-fn unpack_edited(bytes: &[u8]) -> Result<Unpacked> {
+fn unpack_edited(bytes: &[u8], written: Option<u32>) -> Result<Unpacked> {
     Ok(Unpacked {
-        share: unpack_with(bytes, catalog()?, Layout::Edits)?,
+        share: unpack_with(bytes, catalog_by_version(written)?, Layout::Edits)?,
         ignored: 0,
     })
 }
 
 fn pack_extensible(share: &Share) -> Result<Vec<u8>> {
-    metadata::carried(pack_extensible_with(share, catalog()?)?)
+    metadata::carried(pack_extensible_with(share, catalog_for_share(share)?)?)
 }
 
-fn unpack_extensible(bytes: &[u8]) -> Result<Unpacked> {
-    let (share, ignored) = unpack_extensible_with(bytes, catalog()?)?;
+fn unpack_extensible(bytes: &[u8], written: Option<u32>) -> Result<Unpacked> {
+    let (share, ignored) = unpack_extensible_with(bytes, catalog_by_version(written)?)?;
     Ok(Unpacked { share, ignored })
 }
 
@@ -111,7 +116,7 @@ fn unpack_extensible(bytes: &[u8]) -> Result<Unpacked> {
 /// field that only format 3 writes.
 pub(super) fn pack_oldest(share: &Share) -> Result<(BodyVersion, Packed)> {
     let layout = oldest_layout(share);
-    let catalog = catalog()?;
+    let catalog = catalog_for_share(share)?;
     Ok((
         BodyVersion {
             format: 2,

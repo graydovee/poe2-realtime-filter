@@ -1,6 +1,7 @@
 import { hiddenByOverlays, inspectBaseStyles } from "./baseline-effects";
 import { applyOverlays, overlayWarnings, resolveOverlays, type OverlayState } from "./base-overlays";
-import { CLASS_MATCHES, CLASS_MATCH_BY_ID, CLASS_OF_ITEM, FALLBACK_SNAPSHOT, FILTER_ITEMS_BY_ID, ITEM_CATALOG, UNIQUE_ITEMS, marketItemId, type ClassMatch } from "./data";
+import { FALLBACK_SNAPSHOT, getCatalog, marketItemId, type CatalogBundle, type ClassMatch } from "./data";
+import { CURRENT_GAME_VERSION, VERSION_META } from "./versions";
 import { DROP_KEYS, dropInterval, dropLines, rarityInterval, type Interval } from "./drop-conditions";
 import { parseFilterBlocks, soundLine } from "./filter-blocks";
 import { marketSource, toExalted } from "./pricing";
@@ -99,7 +100,7 @@ function candidateRarity({ item, rule }: Candidate): Interval {
   return rarityInterval(item, drop?.rarity?.enabled ? drop.rarity.value : drop?.unidentifiedTier?.enabled ? "Rare" : undefined);
 }
 
-function covers(earlier: Candidate, current: Candidate): boolean {
+function covers(earlier: Candidate, current: Candidate, classOfItem: Map<string, ClassMatch>): boolean {
   const outer = earlier.item.matcher;
   const inner = current.item.matcher;
   const outerKey = matchKey(earlier.item);
@@ -109,8 +110,8 @@ function covers(earlier: Candidate, current: Candidate): boolean {
   // 整类条目不限阶数，盖得住它那一类里的每一阶换界石；选定一阶的块只盖得住同一阶。
   if (outer.waystoneTier !== undefined && outer.waystoneTier !== inner.waystoneTier) return false;
   // 逐件物品自己不带 Class 条件，它属于哪个类别记在登记表里。
-  const outerClass = outer.class ?? CLASS_OF_ITEM.get(earlier.item.id)?.item.matcher.class;
-  const innerClass = inner.class ?? CLASS_OF_ITEM.get(current.item.id)?.item.matcher.class;
+  const outerClass = outer.class ?? classOfItem.get(earlier.item.id)?.item.matcher.class;
+  const innerClass = inner.class ?? classOfItem.get(current.item.id)?.item.matcher.class;
   if (outerClass && outerClass !== innerClass) return false;
   if (!encloses(candidateRarity(earlier), candidateRarity(current))) return false;
   return DROP_KEYS.every((field) => {
@@ -122,17 +123,17 @@ function covers(earlier: Candidate, current: Candidate): boolean {
 }
 
 /** 一件物品属于哪个游戏类别：整类条目自己带着 Class 条件，其余的记在登记表里。 */
-const classOf = (item: ItemDefinition) => item.matcher.class ?? CLASS_OF_ITEM.get(item.id)?.item.matcher.class;
+const classOf = (item: ItemDefinition, classOfItem: Map<string, ClassMatch>) => item.matcher.class ?? classOfItem.get(item.id)?.item.matcher.class;
 /** 不带基底、也不带稀有度的条目：整类条目和换界石各阶。 */
 const unbased = (item: ItemDefinition) => !item.matcher.baseType && !item.matcher.nonUnique && !item.matcher.rarity;
 
-function overlapsSkipped(item: ItemDefinition, skipped: ItemDefinition[]): boolean {
+function overlapsSkipped(item: ItemDefinition, skipped: ItemDefinition[], classOfItem: Map<string, ClassMatch>): boolean {
   return skipped.some((other) => {
     if (other.id === item.id) return true;
     // 这类条目按类别比：整类条目和它那一类里的物品是同一批，跳过了一个，另一个也不再生成规则。
     if (unbased(other) && unbased(item)) {
-      const otherClass = classOf(other);
-      if (otherClass && otherClass === classOf(item)) return other.matcher.waystoneTier === undefined || item.matcher.waystoneTier === undefined
+      const otherClass = classOf(other, classOfItem);
+      if (otherClass && otherClass === classOf(item, classOfItem)) return other.matcher.waystoneTier === undefined || item.matcher.waystoneTier === undefined
         || other.matcher.waystoneTier === item.matcher.waystoneTier;
       return false;
     }
@@ -189,8 +190,8 @@ function classMatchBlock(rule: FilterRule, match: ClassMatch, actions: string[])
  * 带价格条件的规则不合并：整类条目没有行情，表达不了价格区间。
  * 这一类里有物品在跳过物品里时也不合并，否则整类块会盖掉基础过滤器对那件物品的处理。
  */
-function compactClassMatches(selected: Set<string>, skipped: Set<string>): ClassMatch[] {
-  const full = CLASS_MATCHES.filter((match) =>
+function compactClassMatches(selected: Set<string>, skipped: Set<string>, classMatches: ClassMatch[]): ClassMatch[] {
+  const full = classMatches.filter((match) =>
     match.members.length > 0 && match.members.every((item) => selected.has(item.id) && !skipped.has(item.id)));
   return full.filter((match) => !full.some((other) => other !== match && other.members.length > match.members.length
     && match.members.every((item) => other.members.some((member) => member.id === item.id))));
@@ -200,15 +201,21 @@ function snapshotUsable(snapshot: MarketSnapshot): boolean {
   return snapshot.source !== FALLBACK_SNAPSHOT.source && Date.parse(snapshot.expiresAt) >= Date.now();
 }
 
-/**
- * 游戏已经改名的物品类别（旧名 → 现名）。过滤器里再用旧名字，游戏会拒绝加载整份过滤器，报的是
- * 「无法分析规则 Class 参数：找不到与 "Socketable" 完全相符的物品种类」。
- * 依据：GGG 的过滤器更新公告（2025-12，Path of Exile 2: The Last of the Druids）的 Updated Keywords 一节。
- */
-export const RENAMED_ITEM_CLASSES: Record<string, string> = { Socketable: "Augment" };
+/** 当前默认游戏版本中游戏已经改名或拆分的物品类别（旧名 → 现名）。 */
+export const RENAMED_ITEM_CLASSES: Record<string, string> = VERSION_META[CURRENT_GAME_VERSION].renamedItemClasses;
 
-/** 仓库内置的 NeverSink 版本。本地的基础过滤器比它旧时提醒用户；tests 保证它和 vendor 里的文件头一致。 */
-export const NEVERSINK_REFERENCE_VERSION = "0.10.4";
+/** 当前默认游戏版本仓库内置的 NeverSink 参考版本。 */
+export const NEVERSINK_REFERENCE_VERSION: string = VERSION_META[CURRENT_GAME_VERSION].neversinkReferenceVersion;
+
+/** 按版本号或市场赛季别名取该版本的改名类别表。 */
+export function renamedItemClassesFor(versionOrLeague?: string | null): Record<string, string> {
+  return getCatalog(versionOrLeague).renamedItemClasses;
+}
+
+/** 按版本号或市场赛季别名取该版本内置的 NeverSink 参考版本。 */
+export function neversinkReferenceVersionFor(versionOrLeague?: string | null): string {
+  return getCatalog(versionOrLeague).neversinkReferenceVersion;
+}
 
 /** 过滤器里生效的 Class 条件用到的类名 → 出现的行号（从 1 数）。注释行不算，`Class == "A" "B"` 和 `Class A` 两种写法都算。 */
 function classLineNumbers(filterFile: string): Map<string, number[]> {
@@ -226,13 +233,14 @@ function classLineNumbers(filterFile: string): Map<string, number[]> {
   return lines;
 }
 
-/** 在最终文本上查已改名的类别，这样报出的行号和游戏报的行号是同一个数。 */
-function renamedClassIssues(filterFile: string): string[] {
+/** 在最终文本上查已改名或拆分的类别，这样报出的行号和游戏报的行号是同一个数。 */
+function renamedClassIssues(filterFile: string, renamedClasses: Record<string, string>): string[] {
   const used = classLineNumbers(filterFile);
-  return Object.entries(RENAMED_ITEM_CLASSES).flatMap(([previous, current]) => {
+  return Object.entries(renamedClasses).flatMap(([previous, current]) => {
     const found = used.get(previous);
     if (!found) return [];
-    return [`第 ${found[0]} 行：物品类别 "${previous}" 已被游戏改名为 "${current}"，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。`
+    const action = current.includes(" / ") ? `已被游戏拆分为 "${current}"` : `已被游戏改名为 "${current}"`;
+    return [`第 ${found[0]} 行：物品类别 "${previous}" ${action}，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。`
       + (found.length > 1 ? `（共 ${found.length} 行用了旧名字）` : "")];
   });
 }
@@ -253,6 +261,7 @@ function olderVersion(left: number[], right: number[]): boolean {
 }
 
 function validateSafety(
+  catalog: CatalogBundle,
   baselineFile: string,
   baseline: string,
   hidden: Array<{ item: ItemDefinition; exaltedValue?: number }>,
@@ -277,11 +286,11 @@ function validateSafety(
   return {
     sourceVersion: "PoE2 client catalog",
     baselineFile,
-    catalogSize: ITEM_CATALOG.length,
+    catalogSize: catalog.itemCatalog.length,
     coveredItems: baseTypes.size + classes.size,
-    unknownItems: ITEM_CATALOG.filter((item) => !item.known).length,
+    unknownItems: catalog.itemCatalog.filter((item) => !item.known).length,
     unpricedItems: 0,
-    ambiguousItems: ITEM_CATALOG.filter((item) => item.ambiguous && !item.matcher.class).length,
+    ambiguousItems: catalog.itemCatalog.filter((item) => item.ambiguous && !item.matcher.class).length,
     hiddenHighValueItems,
     exclusionViolations,
     baselineIssues,
@@ -295,6 +304,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const standalone = baseline === null;
   const baselineFile = standalone ? "" : options.baselineName ?? baselineFileFor(profile);
   const league = profile.league ?? "Standard";
+  const catalog = getCatalog(league);
   const snapshot = inputSnapshot && inputSnapshot.league === league && snapshotUsable(inputSnapshot)
     ? inputSnapshot
     : { ...FALLBACK_SNAPSHOT, league };
@@ -307,22 +317,22 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const matched = new Set<string>();
   const applied = new Map<string, { rule: FilterRule; count: number }>();
   const baselineEffectItemIds = new Set(rules.flatMap(({ baselineEffectItemId }) => baselineEffectItemId === undefined ? [] : [baselineEffectItemId]));
-  const inherited = baseline !== null && baselineEffectItemIds.size ? inspectBaseStyles(baseline, baselineEffectItemIds) : {};
+  const inherited = baseline !== null && baselineEffectItemIds.size ? inspectBaseStyles(baseline, baselineEffectItemIds, catalog.version) : {};
   const warnings = Object.values(inherited).flatMap(({ warning }) => warning ? [warning] : []);
   if (standalone && baselineEffectItemIds.size) warnings.push("跟随基础过滤器的规则使用游戏默认样式。");
   const soundFiles = new Set<string>();
   // 传奇条目是从基底派生的，不在原始目录里；价格表和「整个目录」的价格规则都把它们算上。
-  const pricedItems = [...ITEM_CATALOG, ...UNIQUE_ITEMS];
+  const pricedItems = [...catalog.itemCatalog, ...catalog.uniques];
   const exaltedValues = new Map(pricedItems.map((item) => {
     const price = item.priceable ? snapshot.prices[marketItemId(item)] : undefined;
     return [marketItemId(item), price && snapshot.rates ? toExalted({ amount: price.amount, currency: price.currency }, snapshot.rates) : undefined];
   }));
-  const unpriced = ITEM_CATALOG.filter((item) => item.priceable && exaltedValues.get(item.id) === undefined).length;
+  const unpriced = catalog.itemCatalog.filter((item) => item.priceable && exaltedValues.get(item.id) === undefined).length;
   // 没有有效挂牌的传奇很常见，它们只是交给基础过滤器，不算警告。
-  const unpricedUniques = UNIQUE_ITEMS.filter((item) => exaltedValues.get(item.id) === undefined).length;
+  const unpricedUniques = catalog.uniques.filter((item) => exaltedValues.get(item.id) === undefined).length;
   // 整类条目不算歧义项：它们要么由全选换出来，要么不可选。
-  const ambiguous = ITEM_CATALOG.filter((item) => item.ambiguous && !item.matcher.class).length;
-  const exclusions = [...skipped].map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item));
+  const ambiguous = catalog.itemCatalog.filter((item) => item.ambiguous && !item.matcher.class).length;
+  const exclusions = [...skipped].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item));
   const priorByBase = new Map<string, Candidate[]>();
   const coveredRules: SafetyReport["coveredRules"] = [];
 
@@ -330,12 +340,12 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     const { itemIds, useItems, usePrice } = conditionUse(rule);
     // 没选物品时规则作用于整个目录，但整类条目只在被选中（或由全选换出来）时才生成规则。
     const selectedItems = useItems
-      ? [...new Set(itemIds)].map((id) => FILTER_ITEMS_BY_ID.get(id)).filter((item): item is ItemDefinition => Boolean(item))
+      ? [...new Set(itemIds)].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item))
       : pricedItems.filter((item) => !item.matcher.class);
     const sourceItemId = rule.baselineEffectItemId;
     const actions = sourceItemId === undefined ? effectLines(rule, options.distinguishCustom ?? false) : inherited[sourceItemId]?.actions ?? [];
     // 整类条目排在它覆盖的逐件物品前面，后面的规则才能判断自己有没有被覆盖。
-    const compacted = useItems && !usePrice ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped) : [];
+    const compacted = useItems && !usePrice ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped, catalog.classMatches) : [];
     const compactedMembers = new Set(compacted.flatMap((match) => match.members.map((item) => item.id)));
     // 整类块排在最前面；被它覆盖的逐件物品还要走一遍循环，才能知道这条规则有没有被更早的规则盖住。
     const items = [
@@ -346,19 +356,19 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     let eligibleCount = 0;
     let emittedCount = 0;
     for (const item of items) {
-      if (!item || skipped.has(item.id) || overlapsSkipped(item, exclusions)) continue;
+      if (!item || skipped.has(item.id) || overlapsSkipped(item, exclusions, catalog.classOfItem)) continue;
       // 没登记的整类条目（Stackable Currency 等）不生成任何规则。
-      if (item.matcher.class && !CLASS_MATCH_BY_ID.has(item.id)) continue;
+      if (item.matcher.class && !catalog.classMatchById.has(item.id)) continue;
       const exaltedValue = item.priceable ? exaltedValues.get(marketItemId(item)) : undefined;
       if (!matches(rule, item, exaltedValue, snapshot)) continue;
       eligibleCount += 1;
       const key = matchKey(item) ?? "";
       const prior = priorByBase.get(key) ?? [];
       const candidate = { rule, item };
-      if (prior.some((earlier) => covers(earlier, candidate)) || (key && priorByBase.get("")?.some((earlier) => covers(earlier, candidate)))) continue;
+      if (prior.some((earlier) => covers(earlier, candidate, catalog.classOfItem)) || (key && priorByBase.get("")?.some((earlier) => covers(earlier, candidate, catalog.classOfItem)))) continue;
       if (!prior.length) priorByBase.set(key, prior);
       prior.push(candidate);
-      const match = CLASS_MATCH_BY_ID.get(item.id);
+      const match = catalog.classMatchById.get(item.id);
       if (match) {
         overrides.push(classMatchBlock(rule, match, actions));
         for (const member of match.members.length ? match.members : [match.item]) {
@@ -393,8 +403,9 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   if (skipped.size) warnings.push("跳过物品里的 " + skipped.size + " 件物品不参与自定义规则，保持基础过滤器效果。");
   if (baseline !== null) {
     const version = neversinkVersion(baseline);
-    if (version && olderVersion(version, NEVERSINK_REFERENCE_VERSION.split(".").map(Number))) {
-      warnings.push("基础过滤器是 NeverSink " + version.join(".") + "，比应用内置的参考版本 " + NEVERSINK_REFERENCE_VERSION + " 旧。游戏更新后，旧版里可能有已经改名或删除的类别和物品。");
+    const refVersion = catalog.neversinkReferenceVersion;
+    if (version && olderVersion(version, refVersion.split(".").map(Number))) {
+      warnings.push("基础过滤器是 NeverSink " + version.join(".") + "，比应用内置的参考版本 " + refVersion + " 旧。游戏更新后，旧版里可能有已经改名或删除的类别和物品。");
     }
   }
 
@@ -433,7 +444,8 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   if (baseline !== null && hiddenBlocks.size && snapshot.rates) {
     const floor = snapshot.rates.divineToExalted;
     editedHidden.push(...hiddenByOverlays(baseText ?? "", hiddenBlocks,
-      pricedItems.filter((item) => item.priceable && (exaltedValues.get(marketItemId(item)) ?? 0) >= floor).map((item) => item.id))
+      pricedItems.filter((item) => item.priceable && (exaltedValues.get(marketItemId(item)) ?? 0) >= floor).map((item) => item.id),
+      catalog.version)
       .map((item) => ({ item, exaltedValue: exaltedValues.get(marketItemId(item)) })));
   }
 
@@ -454,8 +466,8 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const filterFile = header + "\n" + (overrides.length ? overrides.join("\n\n") + "\n\n" : "") + (baseText ?? "Show\n");
   for (const match of filterFile.matchAll(/^\s*CustomAlertSound(?:Optional)?\s+"([^"\n]+)"/gm)) soundFiles.add(match[1]);
   // 基础过滤器可能和当前游戏版本不兼容。在拼好的最终文本上查，报出的行号才和游戏报的行号一致。
-  const baselineIssues = baseline === null ? [] : renamedClassIssues(filterFile);
-  const safetyReport = validateSafety(baselineFile, baseText ?? "", hidden, skipped, warnings, coveredRules, snapshot.rates?.divineToExalted, baselineIssues, editedHidden);
+  const baselineIssues = baseline === null ? [] : renamedClassIssues(filterFile, catalog.renamedItemClasses);
+  const safetyReport = validateSafety(catalog, baselineFile, baseText ?? "", hidden, skipped, warnings, coveredRules, snapshot.rates?.divineToExalted, baselineIssues, editedHidden);
   return {
     filterFile,
     baseText: baseText ?? "",

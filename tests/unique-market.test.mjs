@@ -95,8 +95,8 @@ test("国服赛季对应国际服赛季：名字对得上的用它，其余用�
   };
   assert.equal(tencent.referenceLeague("RunesofAldur", leagues), "Runes of Aldur");
   assert.equal(tencent.referenceLeague("standard", leagues), "Standard");
-  // 0.5.5 是版本号，国际服按赛季名登记，用当前赛季。
-  assert.equal(tencent.referenceLeague("0.5.5", leagues), "Forbidden Rites");
+  // 0.5.5 在 versions.json 里登记了对应的国际服赛季别名 Runes of Aldur；未知赛季退回国际服当前赛季。
+  assert.equal(tencent.referenceLeague("0.5.5", leagues), "Runes of Aldur");
   assert.equal(tencent.referenceLeague("", leagues), "Forbidden Rites");
 });
 

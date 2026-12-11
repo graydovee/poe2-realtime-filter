@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { cleanup, data } from "./helpers.mjs";
+
+test.after(cleanup);
 
 const rules = JSON.parse(readFileSync("data/default-rules.json", "utf8")).rules;
-const baseline = readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
+const baseline = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
 
 test("默认 4 条规则各自带着一套完整的特效和它的预设 ID", () => {
   assert.equal(rules.length, 4);
@@ -30,5 +33,17 @@ test("默认规则的特效确实来自基础过滤器原文", () => {
     assert.ok(block, "基线里找不到 " + itemName);
     assert.ok(block.includes("\tPlayEffect " + beam), itemName + " 的光柱应为 " + beam);
     assert.ok(block.includes("\tMinimapIcon " + icon), itemName + " 的图标应为 " + icon);
+  }
+});
+
+test("默认价格档覆盖通货、传奇、玩法、符文、精髓五个分类的全部可选物品（含探险日志）", () => {
+  const roots = new Set(["currency", "uniques", "gameplay", "runes", "essences"]);
+  for (const version of ["0.5.5", "1.0.0"]) {
+    const bundle = data.getCatalog(version);
+    const expected = bundle.pickerItems.filter((item) => roots.has(item.categoryPath[0])).map((item) => item.id);
+    assert.ok(expected.includes("class-expedition-logbook"), `${version} 玩法分类应包含探险日志`);
+    for (const rule of bundle.defaultRules) {
+      assert.deepEqual(rule.target.itemIds, expected, `${version} ${rule.id} 应完整勾选默认五个分类`);
+    }
   }
 });

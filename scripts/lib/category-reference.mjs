@@ -1,20 +1,16 @@
-import { LIST_LEAF_PATHS, ITEM_CLASS_NAMES, classifiedRecord } from "./item-classes.mjs";
+import { CURRENT_VERSION } from "./item-data.mjs";
+import { itemClassesFor } from "./item-classes.mjs";
 
 /**
- * 由物品列表（data/item-list.json）和客户端表生成参考数据：物品列表里每件物品所在的叶子，
+ * 由物品列表（data/versions/<version>/item-list.json）和客户端表生成参考数据：物品列表里每件物品所在的叶子，
  * 连同它客户端记录里定分类要用的字段（类别编号、标签、编号）。tests/item-categories.test.mjs 用它逐件核对分类规则。
- * 物品列表里的叶子到分类路径的对应写在 lib/item-classes.mjs 的 LIST_LEAF_PATHS。
  */
 
 const norm = (name) => name.toLowerCase().replace(/\s+/g, " ").trim();
 const facts = ({ ItemClass, Tags, Id, DropLevel }) => ({ itemClass: ItemClass, tags: Tags ?? [], id: String(Id).replace(/^Metadata\/Items\//, ""), dropLevel: DropLevel });
 
-/**
- * 物品名在物品列表和客户端表里的写法按不区分大小写对应。两类物品不进参考数据，名字记在返回值的 skipped 里：
- * 客户端里是内部记录、规则不定分类的；只从未切割的辅助宝石里切出来的普通辅助宝石。
- * 物品列表把符文辅助宝石和普通辅助宝石放在同一个叶子里：带符文标签的是符文辅助宝石，归到 gems/runic。
- */
-export function buildCategoryReference(client, list) {
+export function buildCategoryReference(client, list, version = list.version ?? CURRENT_VERSION) {
+  const { LIST_LEAF_PATHS, ITEM_CLASS_NAMES, RUNIC_GEM_TAG, classifiedRecord } = itemClassesFor(version);
   const recordOf = (name) => classifiedRecord(client.byLowerName.get(norm(name)), name);
   const firstRecord = (name) => client.byLowerName.get(norm(name))?.records[0];
   const items = [];
@@ -39,7 +35,7 @@ export function buildCategoryReference(client, list) {
       continue;
     }
     if (leaf === "skills_gem/support_gems" && record.ItemClass === 19) {
-      if (record.Tags?.includes(1252)) items.push({ name: entry.name, ...facts(record), leaf, path: "gems/runic" });
+      if (record.Tags?.includes(RUNIC_GEM_TAG)) items.push({ name: entry.name, ...facts(record), leaf, path: "gems/runic" });
       else skipped.cutOnly.push(entry.name);
       continue;
     }
@@ -56,7 +52,6 @@ export function buildCategoryReference(client, list) {
     hash: list.hash,
     items,
     uniques,
-    // 只在传奇的基底里出现、物品列表里没有单列的几件基底。
     uniqueBases: [...uniqueBases].filter(([name]) => !referenced.has(name)).map(([name, value]) => ({ name, ...value })),
     skipped,
     unknownClasses: [...knownClasses].filter((id) => !ITEM_CLASS_NAMES[id]),

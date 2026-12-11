@@ -6,7 +6,7 @@ import { catalogIcons, catalogView, categoryIcon, cleanup, data } from "./helper
 
 test.after(cleanup);
 
-const tree = JSON.parse(readFileSync("data/item-categories.json", "utf8"));
+const tree = JSON.parse(readFileSync("data/versions/1.0.0/item-categories.json", "utf8"));
 const catalog = catalogIcons(catalogView.buildCatalogTree(data.PICKER_ITEMS));
 
 test("分类树里记着的图标都是图床地址，顶层分类和各个分组都有", () => {

@@ -1034,9 +1034,10 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                     .and_then(Value::as_object)
                     .unwrap_or(add)
                     .clone();
+                let league = profile["league"].as_str().map(str::to_string);
                 let expanded: Value = engine::call(
                     "expandRuleCategories",
-                    json!({ "rule": Value::Object(raw_rule) }),
+                    json!({ "rule": Value::Object(raw_rule), "league": league }),
                 )?;
                 let mut rule = expanded["rule"]
                     .as_object()
@@ -1075,6 +1076,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                     .get("patch")
                     .and_then(Value::as_object)
                     .ok_or("updateRule 缺少 patch 对象")?;
+                let league = profile["league"].as_str().map(str::to_string);
                 let rules = profile["rules"].as_array_mut().ok_or("草稿规则列表无效")?;
                 let entry_val = rules
                     .iter_mut()
@@ -1093,7 +1095,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                         }
                     }
                 }
-                let expanded: Value = engine::call("expandRuleCategories", json!({ "rule": entry_val.clone() }))?;
+                let expanded: Value = engine::call("expandRuleCategories", json!({ "rule": entry_val.clone(), "league": league }))?;
                 *entry_val = expanded["rule"].clone();
                 details.insert("updatedRuleId".into(), json!(rule_id));
                 if expanded["expandedCount"].as_u64().unwrap_or(0) > 0 {
@@ -1445,16 +1447,17 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                 .as_object()
                 .ok_or("rule 必须是 JSON 对象")?
                 .clone();
-            let expanded: Value = engine::call(
-                "expandRuleCategories",
-                json!({ "rule": Value::Object(raw_rule) }),
-            )?;
-            let mut rule = expanded["rule"]
-                .as_object()
-                .ok_or("rule 必须是 JSON 对象")?
-                .clone();
             let index = args["index"].as_u64().map(|v| v as usize);
             mutate_scheme_profile(env, id, |scheme| {
+                let league = scheme.profile["league"].as_str().map(str::to_string);
+                let expanded: Value = engine::call(
+                    "expandRuleCategories",
+                    json!({ "rule": Value::Object(raw_rule.clone()), "league": league }),
+                )?;
+                let mut rule = expanded["rule"]
+                    .as_object()
+                    .ok_or("rule 必须是 JSON 对象")?
+                    .clone();
                 let used = taken_ids(&scheme.profile);
                 let assigned = match rule.get("id").and_then(Value::as_str) {
                     Some(existing) if !existing.is_empty() && !used.contains(existing) => existing.to_owned(),
@@ -1485,6 +1488,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                 .as_object()
                 .ok_or("patch 必须是 JSON 对象")?;
             mutate_scheme_profile(env, id, |scheme| {
+                let league = scheme.profile["league"].as_str().map(str::to_string);
                 let rules = scheme.profile["rules"]
                     .as_array_mut()
                     .ok_or("方案规则列表无效")?;
@@ -1505,7 +1509,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                         }
                     }
                 }
-                let expanded: Value = engine::call("expandRuleCategories", json!({ "rule": entry_val.clone() }))?;
+                let expanded: Value = engine::call("expandRuleCategories", json!({ "rule": entry_val.clone(), "league": league }))?;
                 *entry_val = expanded["rule"].clone();
                 Ok(json!({
                     "ruleId": rule_id,

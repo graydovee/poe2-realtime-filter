@@ -1,6 +1,6 @@
 import { canFollowBaselineItem } from "./baseline-effects";
 import { blockKey, conditionLineIssue, MAX_CONDITIONS, MAX_CONDITION_LENGTH, MAX_OVERLAYS } from "./base-overlays";
-import { FILTER_ITEMS_BY_ID, STYLE_LABELS } from "./data";
+import { getCatalog, STYLE_LABELS, type CatalogBundle } from "./data";
 import { dropConditionsIssue } from "./drop-conditions";
 import { mapIconShapes } from "./effect-labels";
 import { normalizeProfile } from "./profile";
@@ -19,18 +19,18 @@ function validatePoint(point:PricePoint,label:string){
  if(!number(point.amount,0,1e12)||!['divine','chaos','exalted','annulment'].includes(point.currency))throw new Error(label+'无效');
 }
 
-function validateRule(rule:FilterRule,ids:Set<string>){
+function validateRule(rule:FilterRule,ids:Set<string>,catalog:CatalogBundle){
  if(!rule||typeof rule.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(rule.id)||ids.has(rule.id))throw new Error('无效规则');
  ids.add(rule.id);
  if(typeof rule.name!=='string'||!rule.name.trim()||rule.name.length>100||/[\r\n]/.test(rule.name))throw new Error('规则名称需要1–100个字符');
  if(typeof rule.enabled!=='boolean'||typeof rule.hidden!=='boolean')throw new Error('无效规则');
  if(rule.followBaseline!==undefined&&rule.followBaseline!==false)throw new Error('无效的基础特效跟随设置');
  const source=rule.baselineEffectItemId;
- if(source!==undefined&&(typeof source!=='string'||!canFollowBaselineItem(FILTER_ITEMS_BY_ID.get(source))))throw new Error('无效的基础特效参考物品');
+ if(source!==undefined&&(typeof source!=='string'||!canFollowBaselineItem(catalog.filterItemsById.get(source))))throw new Error('无效的基础特效参考物品');
  if(rule.effectPresetId!==undefined&&(typeof rule.effectPresetId!=='string'||rule.effectPresetId.length>60||!/^[a-zA-Z0-9_-]+$/.test(rule.effectPresetId)))throw new Error('无效特效预设');
  if(!rule.target||typeof rule.target!=='object')throw new Error('规则缺少适用物品');
  const itemIds=rule.target.itemIds;
- if(!Array.isArray(itemIds)||itemIds.length>2000||itemIds.some(id=>typeof id!=='string'||!FILTER_ITEMS_BY_ID.has(id)))throw new Error('规则物品无效');
+ if(!Array.isArray(itemIds)||itemIds.length>2000||itemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error('规则物品无效');
  const range=rule.target.range;
  if(range){
   if(typeof range!=='object')throw new Error('无效价格区间');
@@ -39,7 +39,7 @@ function validateRule(rule:FilterRule,ids:Set<string>){
  }
  if(rule.target.itemEnabled!==undefined&&typeof rule.target.itemEnabled!=='boolean')throw new Error('无效规则');
  if(rule.target.priceEnabled!==undefined&&typeof rule.target.priceEnabled!=='boolean')throw new Error('无效规则');
- const dropIssue = dropConditionsIssue(rule);
+ const dropIssue = dropConditionsIssue(rule, catalog.version);
  if (dropIssue) throw new Error(`「${rule.name}」${dropIssue}`);
  validateEffects(rule.effects??{});
 }
@@ -102,12 +102,13 @@ export function validateProfile(input:unknown):FilterProfile {
  if(p.baseFilterHint!==undefined&&!name(p.baseFilterHint))throw new Error('无效的基础过滤器名称');
  if (p.server !== 'tencent' && (!p.league || !p.originalLeague))throw new Error('无效赛季');
  if(!Array.isArray(p.rules)||p.rules.length>100)throw new Error('自定义规则过多');
+ const catalog = getCatalog(p.league);
  const ids=new Set<string>();
- for(const rule of p.rules)validateRule(rule,ids);
+ for(const rule of p.rules)validateRule(rule,ids,catalog);
  if(!Array.isArray(p.overlays)||p.overlays.length>MAX_OVERLAYS)throw new Error('对基础规则的修改过多');
  if(typeof p.editsEnabled!=='boolean')throw new Error('无效的基础规则修改设置');
  const keys=new Set<string>();
  for(const overlay of p.overlays)validateOverlay(overlay,ids,keys);
- if(!Array.isArray(p.skippedItemIds)||p.skippedItemIds.length>5000||p.skippedItemIds.some(id=>typeof id!=='string'||!FILTER_ITEMS_BY_ID.has(id)))throw new Error('跳过物品无效');
+ if(!Array.isArray(p.skippedItemIds)||p.skippedItemIds.length>5000||p.skippedItemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error('跳过物品无效');
  return JSON.parse(JSON.stringify(p));
 }

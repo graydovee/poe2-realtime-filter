@@ -114,7 +114,7 @@ test("expandRuleCategories 展开装备分类并自动过滤不支持未鉴定�
   assert.ok(expanded.expandedCount > 500 && expanded.expandedCount <= 2000);
   assert.equal(expanded.rule.target.categoryPaths, undefined);
   // 展开后的规则应直接通过 validateProfile 校验
-  const profile = call("defaultProfile", { server: "tencent", league: "0.5.5", useDefaultRules: false });
+  const profile = call("defaultProfile", { server: "tencent", league: "1.0.0", useDefaultRules: false });
   profile.rules.push({ id: "eq-t5", ...expanded.rule });
   const validated = call("validate", profile);
   assert.equal(validated.rules.length, 1);

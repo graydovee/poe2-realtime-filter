@@ -1,6 +1,6 @@
 "use client";
 
-import { FILTER_ITEMS_BY_ID } from "../../lib/data";
+import { getCatalog } from "../../lib/data";
 import {
   DROP_FIELDS,
   DROP_KEYS,
@@ -11,6 +11,7 @@ import {
   supportsDropField,
 } from "../../lib/drop-conditions";
 import type { DropConditions, DropField, DropNumber, DropOperator, FilterRule, ItemRarity } from "../../lib/types";
+import { useAppStore } from "../state/store";
 import { CopyPasteButtons } from "./editor/copy-paste-buttons";
 import { Button } from "./ui/button";
 import { Disclosure } from "./ui/collapsible";
@@ -26,10 +27,12 @@ export function DropConditionsEditor({
   rule: FilterRule;
   onChange: (patch: Partial<FilterRule["target"]>) => void;
 }) {
+  const league = useAppStore((state) => state.profile.league);
+  const catalog = getCatalog(league);
   const drop = rule.target.dropConditions ?? {};
-  const issue = dropConditionsIssue(rule);
+  const issue = dropConditionsIssue(rule, league);
   const invalidStackIds = drop.stackSize?.enabled
-    ? rule.target.itemIds.filter((id) => !FILTER_ITEMS_BY_ID.get(id)?.stackable)
+    ? rule.target.itemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
     : [];
 
   function update(patch: DropConditions) {
@@ -45,8 +48,8 @@ export function DropConditionsEditor({
     const allSupported =
       rule.target.itemIds.length > 0 &&
       rule.target.itemIds.every((id) => {
-        const item = FILTER_ITEMS_BY_ID.get(id);
-        return item && supportsDropField(item, field);
+        const item = catalog.filterItemsById.get(id);
+        return item && supportsDropField(item, field, catalog.equipmentClasses);
       });
     return (
       <div key={field} className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface p-2.5">

@@ -85,7 +85,7 @@ test("旧方案里选的换界石整类条目，读取时展开成 16 阶", () =
 });
 
 test("分享码目录里 16 阶各有地址，整类条目的旧地址仍然有效", () => {
-  const catalog = JSON.parse(readFileSync("data/item-catalog.json", "utf8"));
+  const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
   const share = data.shareCatalog();
   for (const id of tierIds) {
     const [group, slot] = share.current[id];

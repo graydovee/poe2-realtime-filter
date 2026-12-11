@@ -25,7 +25,7 @@ test("旧方案里选的按基底合并的传奇条目，读取时展开成这�
 });
 
 test("按基底合并的旧传奇条目的地址留给旧分享码的槽位列表，不在整选范围里", () => {
-  const catalog = JSON.parse(readFileSync("data/item-catalog.json", "utf8"));
+  const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
   const share = data.shareCatalog();
   let addresses = 0;
   for (const [legacyId, members] of data.UNIQUE_GROUPS) {

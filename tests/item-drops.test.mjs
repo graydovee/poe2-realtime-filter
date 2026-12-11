@@ -6,8 +6,8 @@ import { cleanup, data, DEFAULT_PROFILE, itemLabel, makeRule, searchCatalog, val
 
 test.after(cleanup);
 
-const catalog = JSON.parse(readFileSync("data/item-catalog.json", "utf8"));
-const metadata = JSON.parse(readFileSync("data/item-drop-metadata.json", "utf8"));
+const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
+const metadata = JSON.parse(readFileSync("data/versions/1.0.0/item-drop-metadata.json", "utf8"));
 const pickerIds = new Set(data.PICKER_ITEMS.map((item) => item.id));
 const pathOf = (id) => data.FILTER_ITEMS_BY_ID.get(id)?.categoryPath.join("/");
 const idByName = (name) => catalog.items.find((item) => item.name === name)?.id;
@@ -25,8 +25,8 @@ test("只出传奇的基底没有普通变体，它只以传奇的身份出现",
   const uniqueOnly = Object.entries(metadata.dropEnabled).filter(([, enabled]) => !enabled).map(([name]) => name);
   assert.deepEqual(uniqueOnly.sort(), [
     "Aberrant Sledge", "Ancient Gauntlets", "Ancient Leggings", "Ancient Mail", "Ancient Visor", "Garment", "Glacial Fortress", "Heartwood Shortbow",
-    "Ornate Ringmail", "Perching Staff", "Permafrost Staff", "Primal Markings", "Ravenous Staff", "Reflecting Staff", "Ring", "Runic Fork",
-    "Tenebrous Crown", "Tethering Bands", "Timeless Jewel", "Twisted Wand", "Venerable Defender", "Veridical Chain", "Warding Quarterstaff",
+    "Ornate Ringmail", "Perching Staff", "Permafrost Staff", "Primal Markings", "Ravenous Staff", "Reflecting Staff", "Ring", "Rotwood Oar", "Runic Fork",
+    "Tenebrous Crown", "Tethering Bands", "Timeless Jewel", "Twisted Wand", "Venerable Defender", "Veridical Chain", "Warding Quarterstaff", "Winged Dagger",
   ]);
   // 有传奇的仅传奇基底只出现在传奇里，每件传奇一个条目；一件传奇都没有的不出现在选择器里。
   for (const name of uniqueOnly) {
@@ -40,26 +40,29 @@ test("只出传奇的基底没有普通变体，它只以传奇的身份出现",
 
 test("装备基底清单照物品列表", () => {
   // NeverSink 过滤器没有点名的普通基底（例如 Juggernaut Plate、Glorious Plate、Primordial Wand）也在物品列表里，照样收。
-  for (const name of ["Juggernaut Plate", "Chieftain Cuirass", "Colosseum Plate", "Glorious Plate", "Offering Wand", "Frigid Wand", "Torture Wand", "Critical Wand", "Primordial Wand", "Attuned Focus", "Magus Focus", "Brigand Mace", "Lumen Mace", "Solemn Maul", "Polished Targe"]) {
+  for (const name of ["Juggernaut Plate", "Chieftain Cuirass", "Colosseum Plate", "Glorious Plate", "Offering Wand", "Frigid Wand", "Torture Wand", "Critical Wand", "Primordial Wand", "Attuned Focus", "Oracular Focus", "Brigand Mace", "Lumen Mace", "Solemn Maul", "Polished Targe"]) {
     const item = data.FILTER_ITEMS_BY_ID.get(idByName(name));
     assert.ok(item, name);
     assert.ok(pickerIds.has(`base:${item.id}`), name + " 没有普通基底");
     assert.equal(item.localeNames.cn !== item.name, true, name + " 缺中文名");
   }
-  // 匕首、单手剑和双手剑的基底物品列表里没有，目录里也不收。
-  for (const name of ["Glass Shank", "Cinquedea", "Shortsword", "Dark Blade", "Corroded Longsword", "Ultra Greatsword"]) assert.equal(idByName(name), undefined, name);
+  // 1.0.0 新增匕首、单手剑、双手剑和陷阱基底；0.5.5 目录仍保持不收录。
+  for (const name of ["Glass Shank", "Cinquedea", "Shortsword", "Dark Blade", "Corroded Longsword", "Basket Trap"]) {
+    assert.ok(idByName(name), "1.0.0 应收录 " + name);
+    assert.equal(data.getCatalog("0.5.5").itemCatalog.find((i) => i.name === name), undefined, "0.5.5 不应收录 " + name);
+  }
   // 开发用的物品和符文锻造出来的衍生基底不收。
   for (const name of ["Keyblade", "Energy Blade", "Runeforged Fur Plate", "Runemastered Runic Fork"]) assert.equal(idByName(name), undefined, name);
-  // 法杖的 13 个普通基底都在「装备 › 单手武器 › 法杖」里；出了传奇的 8 个基底在「传奇 › 传奇单手 › 法杖」里，其中两把只出传奇。
+  // 法杖的 14 个普通基底都在「装备 › 单手武器 › 法杖」里；出了传奇的 9 个基底在「传奇 › 传奇单手 › 法杖」里，其中两把只出传奇。
   const normalWands = data.PICKER_ITEMS.filter((item) => pathOf(item.id) === "equipment/one-hand/wands").map((item) => item.matcher.baseType).sort();
-  assert.deepEqual(normalWands, ["Acrid Wand", "Attuned Wand", "Bone Wand", "Critical Wand", "Dueling Wand", "Frigid Wand", "Galvanic Wand", "Offering Wand", "Primordial Wand", "Siphoning Wand", "Torture Wand", "Volatile Wand", "Withered Wand"]);
+  assert.deepEqual(normalWands, ["Acrid Wand", "Attuned Wand", "Bone Wand", "Critical Wand", "Dueling Wand", "Frigid Wand", "Galvanic Wand", "Offering Wand", "Primordial Wand", "Searing Wand", "Siphoning Wand", "Torture Wand", "Volatile Wand", "Withered Wand"]);
   const uniqueWands = data.PICKER_ITEMS.filter((item) => pathOf(item.id) === "uniques/one-hand/wands");
-  assert.deepEqual(uniqueWands.map((item) => item.matcher.baseType).sort(), ["Acrid Wand", "Attuned Wand", "Bone Wand", "Runic Fork", "Siphoning Wand", "Twisted Wand", "Volatile Wand", "Withered Wand"]);
+  assert.deepEqual(uniqueWands.map((item) => item.matcher.baseType).sort(), ["Acrid Wand", "Attuned Wand", "Bone Wand", "Runic Fork", "Searing Wand", "Siphoning Wand", "Twisted Wand", "Volatile Wand", "Withered Wand"]);
   assert.ok(uniqueWands.every((item) => item.category === "unique" && item.categoryPath[0] === "uniques"), "传奇不在装备分类下");
   const uniqueOnlyWands = uniqueWands.filter((item) => ["Runic Fork", "Twisted Wand"].includes(item.matcher.baseType));
   assert.equal(uniqueOnlyWands.length, 2);
-  // 掉落等级取客户端的数值（Dueling Wand 原来记的是 Wiki 的 62，Sacred Bloom 是 1）。
-  for (const [name, level] of [["Juggernaut Plate", 45], ["Glorious Plate", 65], ["Dueling Wand", 65], ["Sacred Bloom", 65], ["Breachstone", 68]]) {
+  // 掉落等级取客户端的数值（1.0.0 中 Glorious Plate、Dueling Wand 掉落等级为 61）。
+  for (const [name, level] of [["Juggernaut Plate", 45], ["Glorious Plate", 61], ["Dueling Wand", 61], ["Sacred Bloom", 65], ["Breachstone", 68]]) {
     assert.equal(data.PICKER_ITEMS.find((item) => item.name === name && item.category !== "unique")?.dropLevel, level, name);
   }
   // 药瓶各档也在客户端表里，收在「装备 › 饰品 › 药剂」下。
@@ -121,9 +124,13 @@ test("传奇清单照物品列表", () => {
     assert.match(metadata.uniques[base][name], /^https:\/\/cdn\.poe2db\.tw\/image\//, name);
   }
   // 物品列表里没有的传奇不在目录里。
-  for (const name of ["Siegebreaker", "Kaom's Roots", "The Fallen Formation", "Forbidden Gaze", "Merit of Service", "Wylund's Stake", "The Deepest Tower", "Thunderstep"]) {
+  for (const name of ["Forbidden Gaze", "Merit of Service", "Wylund's Stake", "The Deepest Tower"]) {
     assert.equal(Object.values(metadata.uniques).some((variants) => name in variants), false, name);
     assert.equal(name in metadata.localizedUniqueNames, false, name);
+  }
+  // 1.0.0 新增传奇在目录里。
+  for (const name of ["Siegebreaker", "Kaom's Roots", "The Fallen Formation", "Thunderstep", "Oro's Sacrifice", "Belmund's Bane"]) {
+    assert.equal(Object.values(metadata.uniques).some((variants) => name in variants), true, name);
   }
   // 药瓶、咒符、石板和圣物上的传奇也各归「传奇」下对应的叶子，每件传奇一个条目。
   const uniqueLeaf = (base, name) => pathOf(data.PICKER_ITEMS.find((item) => item.category === "unique" && item.name === name && item.matcher.baseType === base).id);
@@ -136,7 +143,7 @@ test("传奇清单照物品列表", () => {
   assert.deepEqual(Object.fromEntries(["tablets", "relics"].map((key) => [key, count("uniques/misc/" + key)])), { tablets: 10, relics: 6 });
   // 传奇是独立的顶层分类，不在装备下；装备下面只有普通基底。
   assert.ok(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "equipment").every((item) => item.category !== "unique"));
-  assert.equal(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "uniques").length, 451);
+  assert.equal(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "uniques").length, 476);
   // 每件传奇的条目都能定价：价格键是传奇名加基底名，和 poe.ninja 的物品 ID 一致。
   const priced = data.PICKER_ITEMS.filter((item) => item.category === "unique");
   assert.ok(priced.every((item) => item.priceable && item.marketKey === `${item.name} ${item.matcher.baseType}`));
@@ -176,14 +183,15 @@ test("通货、材料和钥匙各在自己的分类里", () => {
   assert.ok(metadata.stackable.includes("Exotic Coinage") && metadata.stackable.includes("Ward Rune"));
   for (const name of ["Ancient Crisis Fragment", "Azmeri Reliquary Key", "Bronze Key"]) assert.equal(metadata.stackable.includes(name), false, name);
   // 物品列表里没有的物品不在目录里。
-  for (const name of ["Alchemy Shard", "Rogue's Marker", "Omen of Recombination", "Mutated Verisium", "Styrn's Anthem"]) assert.equal(idByName(name), undefined, name);
+  for (const name of ["Alchemy Shard", "Rogue's Marker", "Omen of Recombination", "Mutated Verisium"]) assert.equal(idByName(name), undefined, name);
   // 图标：图床上的完整地址。
   assert.match(metadata.items["Juggernaut Plate"].icon, /^https:\/\/cdn\.poe2db\.tw\/image\//);
 });
 
 test("选择器里没有按名字片段匹配的词", () => {
   // 物品列表的 1585 件物品里有 1584 件是逐件条目（远征日志是一件整类条目），加只给传奇挂基底的 5 件和 40 个整类条目。
-  assert.equal(catalog.items.length, 1629);
+  assert.equal(catalog.items.length, 1791);
+  assert.equal(data.getCatalog("0.5.5").itemCatalog.length, 1629);
   for (const item of data.PICKER_ITEMS) assert.notEqual(item.categoryPath.join("/"), "other/other-items", item.id);
   for (const id of ["gargantuan", "grand", "ultimate", "liquid", "omen", "rune", "tower-shield"]) {
     assert.equal(data.FILTER_ITEMS_BY_ID.has(id), false, id);
@@ -218,7 +226,8 @@ test("读取方案时去掉目录里已经没有的物品，不认识的仍然�
 });
 
 test("分享码目录带着物品目录的版本", () => {
-  assert.equal(catalog.catalogVersion, 1);
+  assert.equal(catalog.catalogVersion, 2);
   assert.equal(data.CATALOG_VERSION, catalog.catalogVersion);
   assert.equal(data.shareCatalog().version, catalog.catalogVersion);
+  assert.equal(data.shareCatalog("0.5.5").version, 1);
 });

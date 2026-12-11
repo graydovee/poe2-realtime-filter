@@ -1,5 +1,6 @@
 import type { Currency, ItemDefinition, LeagueCatalog, MarketPrice } from "../lib/types";
 import { normalizeLeague } from "../lib/profile";
+import { leagueAliasKey, marketLeaguesFor, resolveGameVersion } from "../lib/versions";
 import { marketSnapshot, mergeMarketQuotes, mergeStashQuotes, stashQuotes, type MarketQuotes, type MarketUpdate, type QuoteResponse } from "./market-quotes";
 import { UNIQUE_SOURCE } from "./unique-market";
 
@@ -17,15 +18,17 @@ export function tencentCatalog(input: unknown): LeagueCatalog {
   };
 }
 
-const leagueKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-
 /**
- * 国服赛季对应的国际服赛季，传奇的参考价从那里取：名字对得上的用它（RunesofAldur 对 Runes of Aldur），
- * 版本号这类对不上的（0.5.5）用国际服当前赛季。
+ * 国服赛季对应的国际服赛季，传奇的参考价从那里取：名字直接对得上的用它，
+ * 其余按 data/versions.json 的版本号对应到同版本的国际服赛季别名，找不到时用国际服当前赛季。
  */
 export function referenceLeague(league: string, catalog: LeagueCatalog): string {
-  const key = leagueKey(league);
-  return catalog.leagues.find((option) => leagueKey(option.id) === key)?.id ?? catalog.defaultLeague;
+  const key = leagueAliasKey(league);
+  if (!key) return catalog.defaultLeague;
+  const direct = catalog.leagues.find((option) => leagueAliasKey(option.id) === key)?.id;
+  if (direct) return direct;
+  const aliases = new Set(marketLeaguesFor(resolveGameVersion(league), "international").map(leagueAliasKey));
+  return catalog.leagues.find((option) => !option.permanent && aliases.has(leagueAliasKey(option.id)))?.id ?? catalog.defaultLeague;
 }
 
 type Quote = {

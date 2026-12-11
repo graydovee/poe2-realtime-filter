@@ -52,7 +52,7 @@ test('unknown conditions that affect the result warn instead of guessing', () =>
 });
 
 test('four real NeverSink currency styles can be determined', () => {
-  const baseline = readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", 'utf8');
+  const baseline = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", 'utf8');
   const styles = baseStyles(baseline);
   assert.deepEqual(Object.keys(styles), Object.values(DEFAULT_EFFECT_ITEMS));
   for (const [itemId, style] of Object.entries(styles)) {
@@ -244,9 +244,8 @@ test('profile validation accepts a wire reference without an effect snapshot and
 });
 
 test('new price tiers cover currency, uniques, gameplay, runes and essences, skipping equipment', () => {
-  // 整类条目没有行情，不在默认价格档的物品范围里。
   const pricedRoots = ['currency', 'uniques', 'gameplay', 'runes', 'essences'];
-  const priced = [...data.ITEM_CATALOG, ...data.UNIQUE_ITEMS].filter((item) => pricedRoots.includes(item.categoryPath[0]) && !item.matcher.class);
+  const priced = data.PICKER_ITEMS.filter((item) => pricedRoots.includes(item.categoryPath[0]));
   const equipment = data.ITEM_CATALOG.find((item) => item.categoryPath[0] === 'equipment' && item.categoryPath[1] === 'one-hand' && item.priceable && !item.ambiguous);
   for (const rule of DEFAULT_PROFILE.rules) {
     assert.deepEqual(rule.target.itemIds, priced.map((item) => item.id));

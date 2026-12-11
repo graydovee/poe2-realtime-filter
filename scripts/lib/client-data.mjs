@@ -18,9 +18,11 @@ export const isUniqueOnlyRecord = (record) => /Unique/.test(record.Id);
  */
 export function loadClient(clientRoot) {
   // 缺哪种语言的表，那种语言的名字就先用英文。
+  const hasLocale = {};
   const load = (language) => {
     const file = path.join(clientRoot, language, "BaseItemTypes.jsonl");
-    return fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+    hasLocale[language] = fs.existsSync(file);
+    return hasLocale[language] ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
   };
   const records = load("us");
   const localized = Object.fromEntries(LANGUAGES.slice(1).map((language) => [language, new Map(load(language).map((record) => [record.Id, record.Name]))]));
@@ -41,5 +43,5 @@ export function loadClient(clientRoot) {
     entry.records.push(record);
     entry.dropLevel = Math.max(...entry.records.map((item) => item.DropLevel));
   }
-  return { records, byName, byLowerName };
+  return { records, byName, byLowerName, hasLocale };
 }

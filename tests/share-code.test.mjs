@@ -13,8 +13,8 @@ test.after(cleanup);
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
-const catalog = readJson(path.join(root, "data/item-catalog.json"));
-const metadata = readJson(path.join(root, "data/item-drop-metadata.json"));
+const catalog = readJson(path.join(root, "data/versions/1.0.0/item-catalog.json"));
+const metadata = readJson(path.join(root, "data/versions/1.0.0/item-drop-metadata.json"));
 const { allocateShareGroups, allocateShareTree, buildCatalogTree, catalogItems, deriveCatalogView, projectShareCatalog } = catalogView;
 const resolve = ({ groups }, [group, slot]) => groups[group]?.slots[slot];
 const selectable = (items) => ({ filterItems: items, pickerItems: items });
@@ -40,7 +40,7 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   const dispatch = runInNewContext(bundle.text + "\ndesktopEngine.dispatch");
   const projection = JSON.parse(dispatch("shareCatalog", "null"));
   assert.deepEqual(projection, data.shareCatalog());
-  assert.deepEqual(Object.keys(projection).sort(), ["current", "groups", "tree", "version"]);
+  assert.deepEqual(Object.keys(projection).sort(), ["current", "gameVersion", "groups", "tree", "version"]);
   assert.equal(projection.version, catalog.catalogVersion);
   const picker = new Map(data.PICKER_ITEMS.map((item) => [item.id, item.categoryPath]));
   assert.deepEqual(Object.keys(projection.current).sort(), [...data.FILTER_ITEMS_BY_ID.keys()].sort());
@@ -65,7 +65,7 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   // 按基底合并的旧传奇条目只用于读取，当前地址在选择器未展示的组里。
   assert.equal(groupPath("unique:omen-crest-shield"), null);
   assert.equal(groupPath("omen-crest-shield"), null);
-  assert.equal(groupPath("base:class-shields"), null);
+  assert.equal(groupPath("base:class-tower-shields"), null);
   // 固定几处已分配地址，目录后续更新继续保留这些号码。
   assert.equal(catalog.shareGroups[2].slots["divine-orb"], 7);
   assert.equal(catalog.shareGroups[22].slots["class-waystones"], 0);
@@ -94,9 +94,8 @@ test("默认价格档的物品正好是通货、传奇、玩法、符文、精�
   const pricedRoots = [["currency"], ["uniques"], ["gameplay"], ["runes"], ["essences"]];
   const picker = new Set(data.PICKER_ITEMS.map((item) => item.id));
   for (const rule of data.DEFAULT_RULES) {
-    // 整类条目（远征日志）在选择器里，但它没有行情，不在价格档的物品范围里。
     const selected = [...new Set(pricedRoots.flatMap((path) => selectedIds(projection, nodeAt(path))))]
-      .filter((id) => picker.has(id) && !data.FILTER_ITEMS_BY_ID.get(id).matcher.class);
+      .filter((id) => picker.has(id));
     assert.deepEqual([...selected].sort(), [...rule.target.itemIds].sort(), rule.id);
   }
   // 分类重排后，新分类的分组号接在原有的分组之后。
@@ -120,7 +119,7 @@ test("调整目录、选择器和数据记录的顺序不会改变组号、槽�
   const reorderedTree = reverseTree(catalog.shareTree);
   assert.deepEqual(allocateShareGroups(reordered, view), catalog.shareGroups);
   assert.deepEqual(allocateShareTree(reorderedTree, reordered, view), catalog.shareTree);
-  const { version, ...projection } = data.shareCatalog();
+  const { version, gameVersion, ...projection } = data.shareCatalog();
   assert.deepEqual(projectShareCatalog(reordered, view, reorderedTree), projection);
 });
 
@@ -164,11 +163,13 @@ test("组号、组内槽位和同级序号跨过 127 后仍只追加", () => {
 function catalogFixture(t) {
   const workspace = mkdtempSync(path.join(tmpdir(), "poe2-share-catalog-"));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
-  mkdirSync(path.join(workspace, "data"));
+  mkdirSync(path.join(workspace, "data/versions/1.0.0"), { recursive: true });
+  writeFileSync(path.join(workspace, "data/versions.json"), readFileSync(path.join(root, "data/versions.json")));
+  writeFileSync(path.join(workspace, "data/versions/1.0.0/item-categories.json"), readFileSync(path.join(root, "data/versions/1.0.0/item-categories.json")));
   return {
     workspace,
-    catalogFile: path.join(workspace, "data/item-catalog.json"),
-    writeFixture: (name, contents) => writeFileSync(path.join(workspace, "data", name), JSON.stringify(contents)),
+    catalogFile: path.join(workspace, "data/versions/1.0.0/item-catalog.json"),
+    writeFixture: (name, contents) => writeFileSync(path.join(workspace, "data/versions/1.0.0", name), JSON.stringify(contents)),
   };
 }
 

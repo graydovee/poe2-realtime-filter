@@ -6,7 +6,7 @@ import { referenceLeague, tencentCatalog, tencentSnapshot } from "../worker/tenc
 import { generateFilter } from "../lib/filter-engine";
 import { inspectBaseFilter } from "../lib/baseline-effects";
 import { inspectBaseRules } from "../lib/base-overlays";
-import { FALLBACK_SNAPSHOT, ITEM_CATALOG, UNIQUE_ITEMS, shareCatalog } from "../lib/data";
+import { FALLBACK_SNAPSHOT, allShareCatalogs, getCatalog, resolveGameVersion, shareCatalog } from "../lib/data";
 import { normalizeLeague } from "../lib/profile";
 import { validateProfile } from "../lib/profile-validation";
 import type { BaseOverlay, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
@@ -28,20 +28,25 @@ function catalog(input: { economyLeagues?: Array<{ name: string; displayName?: s
   return { leagues: [...leagues.values()], defaultLeague: [...leagues.values()].find((entry) => !entry.hardcore && !entry.permanent)?.id ?? "Standard", capturedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600000).toISOString() };
 }
 
-/** 行情解析用的目录：原始物品加上每件传奇一个的派生条目，两者的价格键都在里面。 */
-const PRICED_CATALOG = [...ITEM_CATALOG, ...UNIQUE_ITEMS];
+/** 行情解析用的目录：按赛季对应的大版本取原始物品与传奇条目。 */
+const pricedCatalog = (league?: string) => {
+  const bundle = getCatalog(league);
+  return [...bundle.itemCatalog, ...bundle.uniques];
+};
 
 const api = {
   types: () => NINJA_TYPES,
   stashTypes: () => NINJA_STASH_TYPES,
   catalog,
-  shareCatalog,
-  snapshot: (input: Parameters<typeof internationalSnapshot>[0]) => internationalSnapshot(input, PRICED_CATALOG),
+  shareCatalog: (input?: { league?: string; version?: string }) => shareCatalog(input?.version ?? input?.league),
+  shareCatalogs: () => allShareCatalogs(),
+  resolveGameVersion: (input?: { league?: string }) => resolveGameVersion(input?.league),
+  snapshot: (input: Parameters<typeof internationalSnapshot>[0]) => internationalSnapshot(input, pricedCatalog(input.league)),
   referenceLeague: ({ league, catalog }: { league: string; catalog: LeagueCatalog }) => referenceLeague(league, catalog),
   tencentCatalog,
-  tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, PRICED_CATALOG),
+  tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, pricedCatalog(input.league)),
   validate: validateProfile,
-  baseStyles: ({ text, audio }: { text: string; audio: Record<string, string> }) => inspectBaseFilter(text, audio),
+  baseStyles: ({ text, audio, league }: { text: string; audio: Record<string, string>; league?: string }) => inspectBaseFilter(text, audio, league),
   // 草稿里的修改可以还没填完，这里只读它的结构，不跑方案校验。
   baseRules: ({ text, audio, baseName, overlays }: { text: string; audio: Record<string, string>; baseName: string; overlays: unknown }) =>
     inspectBaseRules(text, audio, baseName, Array.isArray(overlays) ? overlays as BaseOverlay[] : []),

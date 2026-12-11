@@ -32,8 +32,9 @@ execFileSync(
 copyFileSync("worker/market-adapter.mjs", path.join(output, "worker/market-adapter.mjs"));
 
 const core = require(path.join(output, "lib/filter-engine.js"));
+const versions = require(path.join(output, "lib/versions.js"));
 export const engine = { ...core, generateFilter: (profile, snapshot, options) =>
-  core.generateFilter(profile, readFileSync(path.join("vendor/neversink", core.baselineFileFor(profile)), "utf8"), snapshot, options)
+  core.generateFilter(profile, readFileSync(path.join("vendor/neversink", versions.resolveGameVersion(profile.league), core.baselineFileFor(profile)), "utf8"), snapshot, options)
 };
 export const { inspectBaseStyles: baseStyles, inspectBaseFilter, hiddenByOverlays } = require(path.join(output, "lib/baseline-effects.js"));
 export const blocks = require(path.join(output, "lib/filter-blocks.js"));

@@ -10,8 +10,8 @@ test.after(cleanup);
 
 test("NeverSink baseline and generated data are vendored", () => {
   execFileSync(process.execPath, ["scripts/validate-data.mjs"], { cwd: root, stdio: "pipe" });
-  assert.equal(existsSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter"), true);
-  const catalog = JSON.parse(readFileSync("data/item-catalog.json", "utf8"));
+  assert.equal(existsSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter"), true);
+  const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
   assert.ok(catalog.items.length >= 1000);
   assert.ok(catalog.items.some((item) => item.matcher?.baseType === "Divine Orb"));
 });
@@ -34,14 +34,14 @@ test("default rules ship four price tiers", () => {
 });
 
 test("未切割宝石按等级拆成独立物品，宝石分组的叫法照物品列表", () => {
-  const items = JSON.parse(readFileSync("data/item-catalog.json", "utf8")).items;
+  const items = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8")).items;
   const gems = items.filter((item) => item.categoryPath[0] === "gems");
   const count = (path) => gems.filter((item) => item.categoryPath.join("/") === path).length;
   assert.deepEqual(
     Object.fromEntries(["lineage", "skill", "spirit", "support", "runic"].map((key) => [key, count("gems/" + key)])),
     // 未切割精魂宝石从 4 级起才有，和交易所「Uncut Gems」栏里的 20 + 17 + 5 件一致。
     // 符文技能里除了 23 颗符文技能宝石和 7 颗符文辅助宝石，还有按等级卖的 16 档泰瑟奇术通量。
-    { lineage: 77, skill: 20, spirit: 17, support: 5, runic: 46 },
+    { lineage: 92, skill: 20, spirit: 17, support: 5, runic: 46 },
   );
   // 客户端的 Support Gems 类别里是血脉宝石和符文辅助宝石，Skill Gems 类别里是符文技能宝石。
   assert.ok(gems.some((item) => item.categoryPath[1] === "lineage" && item.name === "Atalui's Bloodletting"));
@@ -79,14 +79,14 @@ test("未切割宝石按等级拆成独立物品，宝石分组的叫法照物�
 });
 
 test("catalog exposes category menus and keeps every group", () => {
-  const catalog = JSON.parse(readFileSync("data/item-catalog.json", "utf8"));
+  const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
   const items = catalog.items.filter((item) => !item.matcher.class);
   const roots = new Set(items.map((item) => item.categoryPath[0]));
   // 顶层分类和顺序照物品列表：通货、传奇、玩法、终局、符文、精髓、技能、装备、其他（传奇条目由基底派生，目录里没有这一层）。
   for (const key of ["currency", "gameplay", "endgame", "runes", "essences", "gems", "equipment", "other"]) assert.ok(roots.has(key), "缺少顶层分类 " + key);
   assert.equal(roots.size, 8);
   const under = (...prefix) => new Set(items.filter((item) => item.categoryPath.slice(0, prefix.length).join("/") === prefix.join("/")).map((item) => item.categoryPath[prefix.length]));
-  assert.deepEqual([...under("gameplay")].sort(), ["abyss", "breach", "delirium", "expedition", "ritual", "temple"]);
+  assert.deepEqual([...under("gameplay")].sort(), ["abyss", "breach", "conquerors", "delirium", "expedition", "ritual", "temple"]);
   assert.deepEqual([...under("equipment")].sort(), ["accessories", "body-armour", "boots", "gloves", "helmets", "off-hand", "one-hand", "two-hand"]);
   assert.deepEqual([...under("equipment", "helmets")].sort(), ["dex", "dex-int", "int", "str", "str-dex", "str-dex-int", "str-int"]);
   assert.deepEqual([...under("runes")].sort(), ["greater", "greater-idols", "greater-soul-cores", "idols", "normal", "perfect", "soul-cores", "special"]);

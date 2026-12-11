@@ -2210,7 +2210,7 @@ mod tests {
         let mut draft = profile(&store);
         draft.as_object_mut().unwrap().remove("baseFilter");
         let catalog: Value =
-            serde_json::from_str(include_str!("../../data/item-catalog.json")).unwrap();
+            serde_json::from_str(include_str!("../../data/versions/1.0.0/item-catalog.json")).unwrap();
         // 预兆分在四个玩法的叶子下，加上「其他 › 不存在」里的腐化预兆，合起来正好是 Omen 这一个类别。
         let omens = [
             json!(["gameplay", "ritual", "equipment-omens"]),

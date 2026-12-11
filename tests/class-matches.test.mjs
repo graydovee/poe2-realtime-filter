@@ -32,37 +32,46 @@ test("整类条目不是可选物品", () => {
   assert.equal(itemLabel(data.FILTER_ITEMS_BY_ID.get("class-expedition-logbook"), "cn"), "远征日志");
   assert.equal(itemLabel(data.FILTER_ITEMS_BY_ID.get("class-quest-items"), "cn"), "任务物品");
   for (const item of data.PICKER_ITEMS) assert.ok(!itemLabel(item, "cn").includes("整类"), item.id);
-  // 默认价格档的物品范围里没有整类条目：它们没有行情。
-  for (const rule of DEFAULT_PROFILE.rules) assert.ok(!rule.target.itemIds.some((id) => data.FILTER_ITEMS_BY_ID.get(id)?.matcher.class), rule.id);
+  // 默认价格档覆盖全部玩法分类（包含探险日志），不包含其他分类下的任务物品。
+  for (const rule of DEFAULT_PROFILE.rules) {
+    assert.ok(rule.target.itemIds.includes("class-expedition-logbook"), rule.id);
+    assert.ok(!rule.target.itemIds.includes("class-quest-items"), rule.id);
+  }
 });
 
 test("登记表里的每条整类匹配，成员是它那个类别的逐件物品", () => {
   const classOnly = ["class-expedition-logbook", "class-quest-items"];
-  assert.equal(data.CLASS_MATCHES.length, 56);
+  assert.equal(data.CLASS_MATCHES.length, 69);
   for (const entry of data.CLASS_MATCHES) {
     assert.ok(entry.members.length > 0 || classOnly.includes(entry.item.id), entry.item.id);
     for (const item of entry.members) assert.equal(data.CLASS_OF_ITEM.get(item.id), entry, item.id + " 应该登记在自己的类别下");
   }
   const nonEquipment = data.CLASS_MATCHES.filter((entry) => !/^(base|unique):class-/.test(entry.item.id));
-  assert.deepEqual(nonEquipment.map((entry) => entry.item.id), [
-    "class-charms", "class-expedition-logbook", "class-incubators", "class-life-flasks", "class-mana-flasks",
-    "class-omen", "class-pinnacle-keys", "class-quest-items", "class-skill-gems", "class-support-gems", "class-vault-keys", "class-waystones",
+  assert.deepEqual(nonEquipment.map((entry) => entry.item.id).sort(), [
+    "class-charms", "class-coin", "class-expedition-logbook", "class-incubators", "class-life-flasks", "class-mana-flasks",
+    "class-omen", "class-pinnacle-keys", "class-quest-items", "class-skill-gems", "class-support-gems", "class-vault-keys", "class-waystones", "class-wombgifts",
   ]);
   // 预兆的类别里也有探险的五个传说（Vorana's Saga 这些），它们在客户端里的类别同样是 Omen。
   assert.equal(memberIds("class-omen").length, 42);
   assert.equal(memberIds("class-skill-gems").length, 23);
-  assert.equal(memberIds("class-support-gems").length, 84);
+  assert.equal(memberIds("class-support-gems").length, 99);
   // 换界石每一阶是一件物品，16 阶合起来是 Waystones 这一个类别。
   assert.deepEqual(memberIds("class-waystones").map(leafOf), Array(16).fill("endgame/waystones"));
-  // 一个类别的物品可以分布在几个分类里：预兆分在四个玩法下，头盔的普通基底按属性分成七个。
+  // 一个类别的物品可以分布在几个分类里：预兆分在四个玩法下，头盔的普通基底按属性分成七个；1.0.0 盾牌拆成三类。
   const leaves = (ids) => [...new Set(ids.map(leafOf))].sort();
   assert.deepEqual(leaves(memberIds("class-omen")), ["gameplay/abyss/omens", "gameplay/expedition/omens", "gameplay/ritual/equipment-omens", "gameplay/ritual/map-omens", "other/unavailable"]);
   assert.deepEqual(leaves(memberIds("base:class-helmets")), ["equipment/helmets/str", "equipment/helmets/dex", "equipment/helmets/int", "equipment/helmets/str-dex", "equipment/helmets/str-int", "equipment/helmets/dex-int", "equipment/helmets/str-dex-int"].sort());
-  assert.deepEqual(leaves(memberIds("base:class-shields")), ["equipment/off-hand/shields-str", "equipment/off-hand/shields-str-dex", "equipment/off-hand/shields-str-int"]);
+  assert.deepEqual(leaves(memberIds("base:class-tower-shields")), ["equipment/off-hand/shields-str"]);
+  assert.deepEqual(leaves(memberIds("base:class-targes")), ["equipment/off-hand/shields-str-dex"]);
+  assert.deepEqual(leaves(memberIds("base:class-crest-shields")), ["equipment/off-hand/shields-str-int"]);
   assert.deepEqual(leaves(memberIds("unique:class-helmets")), ["uniques/equipment/helmets"]);
-  // 装备的每个类型各有普通基底、传奇两个变体，带各自的稀有度条件。
+  // 装备的每个类型各有普通基底、传奇两个变体（1.0.0 暂无传奇陷阱，只有普通基底）。
   const equipment = data.CLASS_MATCHES.filter((entry) => /^(base|unique):class-/.test(entry.item.id));
-  assert.equal(equipment.length, 44);
+  assert.equal(equipment.length, 55);
+  // 0.5.5 独立目录仍保留旧 Shields 整类匹配（56 条）。
+  const v055 = data.getCatalog("0.5.5");
+  assert.equal(v055.classMatches.length, 56);
+  assert.ok(v055.classMatchById.has("base:class-shields"));
   for (const entry of equipment) {
     const [group] = entry.item.id.split(":");
     assert.deepEqual(entry.item.matcher, group === "base" ? { class: entry.item.matcher.class, nonUnique: true } : { class: entry.item.matcher.class, rarity: "Unique" });
@@ -76,7 +85,7 @@ test("登记表里的每条整类匹配，成员是它那个类别的逐件物�
 
 // 内置的 NeverSink 过滤器：拆成规则块，取出每个块里的 Class 条件和 BaseType 名单。
 // Class == "A" "B" 和 Class "A" "B" 两种写法都算，注释行不算。
-const reference = readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8")
+const reference = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8")
   .split(/(?=^(?:Show|Hide|Minimal)\b)/m)
   .filter((block) => /^(?:Show|Hide|Minimal)\b/.test(block))
   .map((block) => {
@@ -109,7 +118,7 @@ test("登记的类别确实对应它所代表分类里的物品", () => {
   // 这几类在 NeverSink 里没法用物品名单核对，依据写在本测试后半部分：
   // 药剂只写了档位名；符文宝石只按名字匹配、Skill Gems 和 Support Gems 写在同一个条件里；
   // 巅峰钥匙和宝库钥匙用的是不带物品名单的整类块；换界石只写 Class 和 WaystoneTier。
-  const unverifiableInReference = new Set(["class-life-flasks", "class-mana-flasks", "class-skill-gems", "class-pinnacle-keys", "class-vault-keys", "class-waystones"]);
+  const unverifiableInReference = new Set(["class-coin", "class-life-flasks", "class-mana-flasks", "class-skill-gems", "class-pinnacle-keys", "class-vault-keys", "class-waystones"]);
   for (const entry of data.CLASS_MATCHES) {
     if (/^(base|unique):class-/.test(entry.item.id) || !entry.members.length || unverifiableInReference.has(entry.item.id)) continue;
     const paired = pairedWith(entry.item.matcher.class);
@@ -117,12 +126,14 @@ test("登记的类别确实对应它所代表分类里的物品", () => {
     assert.ok(overlap.length > 0, entry.item.matcher.class + "：NeverSink 在这个类别下点过 " + paired.length + " 件物品，没有一件属于「" + entry.item.id + "」");
   }
   // 换界石：NeverSink 的条件从 1 阶写到 16 阶，目录里的 16 阶正好是整个类别。
-  const waystoneTiers = [...readFileSync("vendor/neversink/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8").matchAll(/WaystoneTier (>=|<=) (\d+)/g)].map(([, operator, value]) => operator + value);
+  const waystoneTiers = [...readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8").matchAll(/WaystoneTier (>=|<=) (\d+)/g)].map(([, operator, value]) => operator + value);
   for (const bound of [">=16", ">=1", "<=14", "<=5"]) assert.ok(waystoneTiers.includes(bound), bound);
-  // NeverSink 点名的物品和分类成员完全重合的几类。药瓶和咒符上的传奇也是这些类别的成员，NeverSink 的名单只对得上普通物品。
-  for (const [className, id] of [["Omen", "class-omen"], ["Charms", "class-charms"], ["Incubators", "class-incubators"]]) {
+  // NeverSink 1.0.0 点名的物品和分类成员完全重合的几类（Charms、Incubators；Omen 中 4 个 Chaotic 地图预兆在 1.0.0 改为由整类兜底）。
+  for (const [className, id] of [["Charms", "class-charms"], ["Incubators", "class-incubators"]]) {
     assert.deepEqual(memberIds(id).map((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId)).filter((item) => item.category !== "unique").map((item) => item.name).filter((name) => !pairedWith(className).includes(name)), [], className);
   }
+  const omenOverlap = memberIds("class-omen").map((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId).name).filter((name) => pairedWith("Omen").includes(name));
+  assert.ok(omenOverlap.length >= 35, "Omen 与 NeverSink 点名重合数不足：" + omenOverlap.length);
   // 药瓶和咒符上的传奇跟着基底进了同一个类别的成员里，每件传奇一个成员。
   for (const [id, count] of [["class-charms", 12], ["class-life-flasks", 3], ["class-mana-flasks", 3]]) {
     assert.equal(memberIds(id).filter((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId).category === "unique").length, count, id);
@@ -137,9 +148,11 @@ test("登记的类别确实对应它所代表分类里的物品", () => {
   assert.ok(memberIds("class-support-gems").includes(catalogId("Atziri's Communion")));
   // wiki 上 Frostflame Nova 的物品类别是 Skill Gem，它在目录里是符文宝石。
   assert.ok(memberIds("class-skill-gems").includes(catalogId("Frostflame Nova")));
-  // wiki 上 Origin Spark 是 Pinnacle Key、Olroth's Reliquary Key 是 Vault Key；NeverSink 对这两类只用不带物品名单的整类块。
+  // wiki 上 Origin Spark 是 Pinnacle Key、Olroth's Reliquary Key 是 Vault Key；NeverSink 对这几类只用不带物品名单的整类块。
   assert.ok(memberIds("class-pinnacle-keys").includes(catalogId("Origin Spark")));
+  assert.ok(memberIds("class-pinnacle-keys").includes(catalogId("Sevira's First Signet")));
   assert.ok(memberIds("class-vault-keys").includes(catalogId("Olroth's Reliquary Key")));
+  assert.ok(memberIds("class-coin").includes(catalogId("Prospero's Coin")));
   assert.ok(memberIds("class-vault-keys").every((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId).name.includes("Reliquary Key")));
   // NeverSink 点名药剂时只写档位（"Gargantuan"），和全名对不上；类别和物品类型同名。
   for (const [id, suffix] of [["class-life-flasks", " Life Flask"], ["class-mana-flasks", " Mana Flask"]]) {

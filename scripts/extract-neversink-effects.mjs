@@ -11,7 +11,9 @@ import path from "node:path";
  *                             区间就是普通价格点：每档「≥ 1 枚本档通货，且 < 1 枚下一档通货」。
  */
 
-const ROOT = path.resolve("vendor/neversink");
+import { CURRENT_VERSION, versionNeversinkDir } from "./lib/item-data.mjs";
+
+const ROOT = versionNeversinkDir(CURRENT_VERSION);
 const DEFAULT_ANCHORS = [
   { itemId: "exalted-orb", name: "Exalted Orb", unit: "exalted", ruleId: "default-exalted", label: "崇高石价格档" },
   { itemId: "chaos-orb", name: "Chaos Orb", unit: "chaos", ruleId: "default-chaos", label: "混沌石价格档" },

@@ -428,11 +428,13 @@ fn packed_header_carries_the_catalog_version() {
     assert_eq!(frame.catalog, Some(positional::catalog_version().unwrap()));
     positional::check_catalog_version(frame.catalog).unwrap();
 
-    // A code from another catalog is rejected before its body is read.
-    let newer = [RAW_HEADER, &[0x20, 0x02][..]].concat();
+    // A code from an unknown future catalog is rejected before its body is read.
+    let latest = positional::catalog_version().unwrap();
+    let future = latest + 1;
+    let newer = [RAW_HEADER, &[0x20, future as u8][..]].concat();
     assert_eq!(
         decode(&raw_frame(&newer, VECTOR_BODY)).unwrap_err(),
-        "分享码来自第 2 版物品目录，当前客户端使用第 1 版，请升级客户端"
+        format!("分享码来自第 {future} 版物品目录，当前客户端使用第 {latest} 版，请升级客户端")
     );
 }
 
@@ -485,7 +487,15 @@ fn described_revision_vectors_keep_wire_and_decoded_shares() {
             encode_shortest(&bytes, DESCRIBED_VERSION, 1).unwrap(),
             fixture
         );
-        assert_eq!(encode(share).unwrap(), fixture);
+        let encoded = encode(share).unwrap();
+        let expected_code = encode_shortest(
+            &bytes,
+            DESCRIBED_VERSION,
+            positional::catalog_version_for(share).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(encoded, expected_code);
+        assert_eq!(decode(&encoded).unwrap().share, decode(fixture).unwrap().share);
     }
 }
 
@@ -511,8 +521,9 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
         .unwrap()
         .remove("id");
     expected.profile["editsEnabled"] = json!(true);
+    // Legacy catalog_version=1 vector still decodes cleanly.
+    assert_eq!(decode(EDITED_BROTLI_SHARE).unwrap().share, expected);
     let code = encode(&source).unwrap();
-    assert_eq!(code, EDITED_BROTLI_SHARE);
     let wire = decode_base64(code.split_once('.').unwrap().1, MAX_PAYLOAD).unwrap();
     assert_eq!(frame::Frame::read(&wire).unwrap().version, EDITED_VERSION);
     let decoded = decode(&code).unwrap();
@@ -524,7 +535,7 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
         encode_shortest(
             &bytes,
             EDITED_VERSION,
-            positional::catalog_version().unwrap()
+            positional::catalog_version_for(&source).unwrap()
         )
         .unwrap()
     );
@@ -537,8 +548,8 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
         source.profile["overlays"][0]["conditions"]
     );
     // Revision 2 and 1 layouts stop after the rules and refuse the edit count.
-    assert!((positional::DESCRIBED_CODEC.unpack)(&bytes).is_err());
-    assert!((positional::CODEC.unpack)(&bytes).is_err());
+    assert!((positional::DESCRIBED_CODEC.unpack)(&bytes, Some(positional::catalog_version_for(&source).unwrap())).is_err());
+    assert!((positional::CODEC.unpack)(&bytes, Some(positional::catalog_version_for(&source).unwrap())).is_err());
     // A scheme without edits is still written the way clients before the edits read it.
     let bare = described(&plain(), "带修改");
     assert_eq!(
@@ -626,8 +637,8 @@ fn extensible_codes_count_what_a_later_client_wrote_and_the_reader_left_out() {
     let decoded = decode(&raw_frame(&header, &later)).unwrap();
     assert_eq!((decoded.share, decoded.ignored), (expected, 1));
     // The earlier revisions cannot read the body, and the body cannot take their place.
-    assert!((positional::EDITED_CODEC.unpack)(&body).is_err());
-    assert!((positional::EXTENSIBLE_CODEC.unpack)(&(positional::EDITED_CODEC.pack)(&source).unwrap()).is_err());
+    assert!((positional::EDITED_CODEC.unpack)(&body, Some(1)).is_err());
+    assert!((positional::EXTENSIBLE_CODEC.unpack)(&(positional::EDITED_CODEC.pack)(&source).unwrap(), Some(positional::catalog_version_for(&source).unwrap())).is_err());
 }
 
 #[test]
