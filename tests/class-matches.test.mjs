@@ -134,8 +134,8 @@ test("登记的类别确实对应它所代表分类里的物品", () => {
   }
   const omenOverlap = memberIds("class-omen").map((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId).name).filter((name) => pairedWith("Omen").includes(name));
   assert.ok(omenOverlap.length >= 35, "Omen 与 NeverSink 点名重合数不足：" + omenOverlap.length);
-  // 药瓶和咒符上的传奇跟着基底进了同一个类别的成员里，每件传奇一个成员。
-  for (const [id, count] of [["class-charms", 12], ["class-life-flasks", 3], ["class-mana-flasks", 3]]) {
+  // 药瓶和咒符上的传奇跟着基底进了同一个类别的成员里，按基底合并。
+  for (const [id, count] of [["class-charms", 12], ["class-life-flasks", 2], ["class-mana-flasks", 3]]) {
     assert.equal(memberIds(id).filter((itemId) => data.FILTER_ITEMS_BY_ID.get(itemId).category === "unique").length, count, id);
   }
   // 下面几类在 NeverSink 里没法用物品名单核对，依据逐条写在这里。按名字查目录，不凭印象写 id。

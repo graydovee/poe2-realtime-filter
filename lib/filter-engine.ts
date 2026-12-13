@@ -1,7 +1,7 @@
 import { hiddenByOverlays, inspectBaseStyles } from "./baseline-effects";
 import { applyOverlays, overlayWarnings, resolveOverlays, type OverlayState } from "./base-overlays";
 import { FALLBACK_SNAPSHOT, getCatalog, marketItemId, type CatalogBundle, type ClassMatch } from "./data";
-import { CURRENT_GAME_VERSION, VERSION_META } from "./versions";
+import { CURRENT_GAME_VERSION, VERSION_META, profileGameVersion } from "./versions";
 import { DROP_KEYS, dropInterval, dropLines, rarityInterval, type Interval } from "./drop-conditions";
 import { parseFilterBlocks, soundLine } from "./filter-blocks";
 import { marketSource, toExalted } from "./pricing";
@@ -52,9 +52,7 @@ function quote(value: string): string {
 export function matcherLines(item: ItemDefinition, withRarity = true): string[] {
   const lines: string[] = [];
   if (item.matcher.class) lines.push("\tClass == " + quote(item.matcher.class));
-  // 传奇的名字和基底连写，按子串匹配，区分同一基底上的几件传奇。
-  if (item.matcher.uniqueName) lines.push("\tBaseType " + quote(item.matcher.uniqueName));
-  else if (item.matcher.baseType) lines.push("\tBaseType == " + quote(item.matcher.baseType));
+  if (item.matcher.baseType) lines.push("\tBaseType == " + quote(item.matcher.baseType));
   // 未切割宝石每个等级共用一个基底，靠 GemLevel 区分。
   if (item.matcher.gemLevel !== undefined) lines.push("\tGemLevel = " + item.matcher.gemLevel);
   // 换界石每个阶数是一件独立物品，靠 WaystoneTier 区分。
@@ -92,8 +90,8 @@ function encloses(outer: Interval, inner: Interval): boolean {
 
 type Candidate = { rule: FilterRule; item: ItemDefinition };
 
-/** 规则之间和跳过物品之间按它比较是不是同一件物品：逐件物品的基底，按名字匹配的传奇是名字加基底。 */
-const matchKey = (item: ItemDefinition) => item.matcher.uniqueName ?? item.matcher.baseType;
+/** 规则之间和跳过物品之间按它比较是不是同一件物品：逐件物品的基底。 */
+const matchKey = (item: ItemDefinition) => item.matcher.baseType;
 
 function candidateRarity({ item, rule }: Candidate): Interval {
   const drop = rule.target.dropConditions;
@@ -304,7 +302,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const standalone = baseline === null;
   const baselineFile = standalone ? "" : options.baselineName ?? baselineFileFor(profile);
   const league = profile.league ?? "Standard";
-  const catalog = getCatalog(league);
+  const catalog = getCatalog(profileGameVersion(profile));
   const snapshot = inputSnapshot && inputSnapshot.league === league && snapshotUsable(inputSnapshot)
     ? inputSnapshot
     : { ...FALLBACK_SNAPSHOT, league };

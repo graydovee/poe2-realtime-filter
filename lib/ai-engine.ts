@@ -276,17 +276,19 @@ export function regexBuild(input: {
 }
 
 /** 生成一份新的默认过滤器方案配置。 */
-export function defaultProfile(input: { server?: GameServer; league?: string; useDefaultRules?: boolean } = {}): FilterProfile {
+export function defaultProfile(input: { server?: GameServer; league?: string; gameVersion?: string; useDefaultRules?: boolean } = {}): FilterProfile {
   const server = resolveServer(input.server);
   const league = input.league?.trim() || "Standard";
   const base = JSON.parse(JSON.stringify(DEFAULT_PROFILE)) as FilterProfile;
+  const gameVersion = input.gameVersion?.trim() || getCatalog(league).version;
   return {
     ...base,
     server,
+    gameVersion,
     league,
     originalLeague: league,
     locale: server === "tencent" ? "cn" : "tw",
-    rules: input.useDefaultRules === false ? [] : defaultRulesFor(league),
+    rules: input.useDefaultRules === false ? [] : defaultRulesFor(gameVersion),
   };
 }
 

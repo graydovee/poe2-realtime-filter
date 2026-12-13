@@ -1,5 +1,5 @@
 import rulesData from "../data/default-rules.json";
-import { getCatalog, legacyEffectItemId } from "./data";
+import { getCatalog, isSupportedGameVersion, legacyEffectItemId, profileGameVersion } from "./data";
 import { DEFAULT_PROFILE } from "./default-profile";
 import type { BaseOverlay, FilterProfile, FilterRule, PriceCurrency, PricePoint, PriceRange } from "./types";
 
@@ -63,22 +63,46 @@ export function normalizeProfile(input: unknown): FilterProfile {
   const season = (value: unknown) => normalizeLeague(value, server === "tencent");
   const league = server === "tencent" && raw.league === "" ? "" : season(raw.league ?? DEFAULT_PROFILE.league);
   if (raw.schemaVersion !== 2 && raw.schemaVersion !== 3) throw new Error("不支持的方案格式版本");
-  const catalog = getCatalog(league);
+  if (raw.gameVersion !== undefined && !isSupportedGameVersion(raw.gameVersion)) throw new Error("不支持的游戏版本");
+  const gameVersion = profileGameVersion({ gameVersion: raw.gameVersion, league });
+  const catalog = getCatalog(gameVersion);
   const pickerItemIds = new Set(catalog.pickerItems.map((item) => item.id));
   // 物品目录里曾经有过、后来移除的物品不会掉落，读取时去掉。不认识的 ID 原样留着，由校验报错。
   const current = (id: unknown) => typeof id === "string" && (catalog.filterItemsById.has(id) || !catalog.retiredItemIds.has(id));
-  // 选择器里不显示的条目换成它们代表的逐件物品，方案里记的就是界面上能看到的条目：整类条目（它代表的类别有逐件物品，例如换界石），以及按基底合并的旧传奇条目。
+  // 选择器里不显示的整类条目（它代表的类别有逐件物品，例如换界石）展开成逐件物品；历史按件拆分的传奇 ID 归并到对应基底条目并去重。
   const expand = (id: unknown): unknown[] => {
     if (typeof id !== "string") return [id];
     if (pickerItemIds.has(id)) return [id];
-    const members = catalog.classMatchById.get(id)?.members ?? catalog.legacyUniqueGroups.get(id);
+    const members = catalog.classMatchById.get(id)?.members;
     return members?.length ? members.map((item) => item.id) : [id];
   };
-  const items = (ids: unknown[] | undefined) => Array.isArray(ids) ? ids.flatMap(expand).filter(current) as string[] : [];
+  const items = (ids: unknown[] | undefined) => {
+    if (!Array.isArray(ids)) return [];
+    const seenUnique = new Set<string>();
+    const out: string[] = [];
+    for (const rawId of ids) {
+      const aliased = typeof rawId === "string" ? catalog.legacyUniqueAliases.get(rawId) : undefined;
+      const expanded = aliased ? [aliased] : expand(rawId);
+      for (const entry of expanded) {
+        if (!current(entry)) continue;
+        const id = entry as string;
+        if (aliased || catalog.filterItemsById.get(id)?.category === "unique") {
+          if (seenUnique.has(id)) continue;
+          seenUnique.add(id);
+        }
+        out.push(id);
+      }
+    }
+    return out;
+  };
   const rules = raw.rules.map((entry) => {
     const candidate = (entry ?? {}) as FilterRule & { autoRange?: boolean };
+    const baselineEffectItemId = typeof candidate.baselineEffectItemId === "string"
+      ? catalog.legacyUniqueAliases.get(candidate.baselineEffectItemId) ?? candidate.baselineEffectItemId
+      : candidate.baselineEffectItemId;
     const rule = {
       ...candidate,
+      ...(baselineEffectItemId !== undefined ? { baselineEffectItemId } : {}),
       target: {
         itemIds: items(candidate.target?.itemIds),
         ...(candidate.target?.dropConditions !== undefined ? { dropConditions: candidate.target.dropConditions } : {}),
@@ -108,6 +132,7 @@ export function normalizeProfile(input: unknown): FilterProfile {
     style: raw.style ?? DEFAULT_PROFILE.style,
     locale: raw.locale ?? DEFAULT_PROFILE.locale,
     schemaVersion: version3 ? 3 : 2,
+    gameVersion,
     league,
     originalLeague: typeof raw.originalLeague === "string" && raw.originalLeague.trim() ? season(raw.originalLeague) : league,
     rules,

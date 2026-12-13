@@ -6,7 +6,7 @@ import { DEFAULT_PROFILE, cleanup, engine, generateOnBase, makeRule, snapshot, v
 
 test.after(cleanup);
 
-const build = (rules, league = "Standard") => ({ ...DEFAULT_PROFILE, league, rules });
+const build = (rules, league = "Standard", gameVersion = "1.0.0") => ({ ...DEFAULT_PROFILE, gameVersion, league, rules });
 const rule = (id, itemIds) => makeRule({ id, name: id, target: { itemIds }, effects: { beam: "Blue" } });
 const current = readFileSync("vendor/neversink/1.0.0/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
 const legacy055 = readFileSync("vendor/neversink/0.5.5/NeverSink's filter 2 - 2-SEMI-STRICT.filter", "utf8");
@@ -33,10 +33,15 @@ test("1.0.0 和 0.5.5 内置的 NeverSink 里各自没有已改名或拆分的�
   assert.equal(out100.safetyReport.passed, true);
   assert.ok(!out100.safetyReport.warnings.some((line) => line.includes("NeverSink")), out100.safetyReport.warnings.join(" / "));
 
-  const out055 = generateOnBase(build([rule("orb", ["divine-orb"])], "0.5.5"), legacy055, { ...snapshot, league: "0.5.5" });
+  const out055 = generateOnBase(build([rule("orb", ["divine-orb"])], "0.5.5", "0.5.5"), legacy055, { ...snapshot, league: "0.5.5" });
   assert.deepEqual(out055.safetyReport.baselineIssues, []);
   assert.equal(out055.safetyReport.passed, true);
   assert.ok(!out055.safetyReport.warnings.some((line) => line.includes("NeverSink")), out055.safetyReport.warnings.join(" / "));
+
+  // 同名市场赛季 Standard 在 0.5.5 与 1.0.0 下按 gameVersion 独立隔离。
+  const std055 = generateOnBase(build([rule("orb", ["rune-of-acrobatics"])], "Standard", "0.5.5"), legacy055, { ...snapshot, league: "Standard" });
+  assert.deepEqual(std055.safetyReport.baselineIssues, []);
+  assert.equal(std055.safetyReport.passed, true);
 });
 
 test("1.0.0 方案使用 0.5.5 旧基础过滤器（含 Shields）时：报出行号且不通过安全检查", () => {

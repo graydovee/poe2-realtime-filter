@@ -51,9 +51,13 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   for (const [id, group] of projection.groups.entries()) {
     assert.deepEqual(Object.keys(group).sort(), ["activeSlots", "id", "path", "slots"]);
     assert.equal(group.id, id);
-    // 有效的槽位是地址表里仍然存在的物品，不只是当前地址：改类物品的旧地址也留着，旧分享码整选它原来的分类时用得上。
-    // 按基底合并的旧传奇条目的槽位只留给槽位列表，不在整选范围里。
-    assert.deepEqual(group.activeSlots, group.slots.flatMap((itemId, slot) => itemId === null || data.UNIQUE_GROUPS.has(itemId) ? [] : [slot]));
+    // 有效的槽位是地址表里仍然存在的当前物品，不只是当前地址：改类物品的旧地址也留着，旧分享码整选它原来的分类时用得上。
+    // 历史按件拆分的传奇槽位映射到对应基底条目供解码，不在整选范围里。
+    const rawSlots = Object.entries(catalog.shareGroups[id].slots).reduce((acc, [itemId, slot]) => {
+      acc[slot] = itemId;
+      return acc;
+    }, []);
+    assert.deepEqual(group.activeSlots, rawSlots.flatMap((itemId, slot) => data.FILTER_ITEMS_BY_ID.has(itemId) ? [slot] : []));
     const { path } = catalog.shareGroups[id];
     assert.deepEqual(group.path, path === null ? null : ordinalPath(catalog.shareTree, path));
     if (path !== null) assert.equal(shareNode(projection.tree, group.path).group, id);
@@ -61,9 +65,8 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   const groupPath = (itemId) => catalog.shareGroups[projection.current[itemId][0]].path;
   assert.deepEqual(groupPath("class-quest-items"), ["other", "quest-items"]);
   assert.deepEqual(groupPath("base:omen-crest-shield"), ["equipment", "off-hand", "shields-str-int"]);
-  assert.deepEqual(groupPath("unique:omen-crest-shield:mahuxotl-s-machination"), ["uniques", "off-hand", "shields"]);
-  // 按基底合并的旧传奇条目只用于读取，当前地址在选择器未展示的组里。
-  assert.equal(groupPath("unique:omen-crest-shield"), null);
+  assert.deepEqual(groupPath("unique:omen-crest-shield"), ["uniques", "off-hand", "shields"]);
+  assert.equal(projection.current["unique:omen-crest-shield:mahuxotl-s-machination"], undefined);
   assert.equal(groupPath("omen-crest-shield"), null);
   assert.equal(groupPath("base:class-tower-shields"), null);
   // 固定几处已分配地址，目录后续更新继续保留这些号码。
@@ -188,10 +191,9 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   writeFixture("item-drop-metadata.json", changedMetadata);
 
   const addedId = "unique:avian-targe";
-  const removedUniques = ["unique:omen-crest-shield:mahuxotl-s-machination", "unique:omen-crest-shield:rise-of-the-phoenix"];
+  const removedUnique = "unique:omen-crest-shield";
   assert.throws(() => projectShareCatalog(catalog.shareGroups, deriveCatalogView(items, changedMetadata), catalog.shareTree), /缺少当前分享码槽位/);
-  // 这个基底上没有传奇了：逐件传奇的条目和按基底合并的旧条目一起从目录里去掉。
-  assert.ok(!deriveCatalogView(items, changedMetadata).filterItems.some((item) => [...removedUniques, "unique:omen-crest-shield"].includes(item.id)));
+  assert.ok(!deriveCatalogView(items, changedMetadata).filterItems.some((item) => item.id === removedUnique));
   const updater = path.join(root, "scripts/sync-share-addresses.mjs");
   execFileSync(process.execPath, [updater], { cwd: workspace });
   const updated = readJson(catalogFile);
@@ -212,7 +214,7 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   assert.equal(resolve(next, oldWaystones), "waystone-tier-1");
 
   const movedId = "divine-orb";
-  const retiredId = removedUniques[0];
+  const retiredId = removedUnique;
   const movedFrom = previous.current[movedId];
   const movedTo = next.current[movedId];
   assert.notEqual(movedFrom[0], movedTo[0]);
@@ -235,11 +237,10 @@ test("分类和掉落数据更新时追加新路径，保留已有别名和退�
   assert.equal(resolve(next, [next.groups.length, 0]), undefined);
   assert.deepEqual(next.current[addedId], [retiredGroup, previous.groups[retiredGroup].slots.length]);
   assert.equal(resolve(next, next.current[addedId]), addedId);
-  // 按基底合并的旧传奇条目跟着退役：它在选择器未展示的组里的当前地址，和盾牌分类里的旧地址，都还原不出物品。
-  const legacy = previous.current["unique:omen-crest-shield"];
-  assert.equal(next.current["unique:omen-crest-shield"], undefined);
-  assert.equal(resolve(next, legacy), null);
-  assert.equal(resolve(next, [retiredGroup, catalog.shareGroups[retiredGroup].slots["unique:omen-crest-shield"]]), null);
+  // 历史按件拆分的槽位也跟着退役，还原不出物品。
+  for (const splitId of ["unique:omen-crest-shield:mahuxotl-s-machination", "unique:omen-crest-shield:rise-of-the-phoenix"]) {
+    assert.equal(resolve(next, [retiredGroup, catalog.shareGroups[retiredGroup].slots[splitId]]), null);
+  }
 
   const updatedBytes = readFileSync(catalogFile, "utf8");
   execFileSync(process.execPath, [updater], { cwd: workspace });

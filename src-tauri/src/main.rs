@@ -765,14 +765,54 @@ async fn scheme_share(app: tauri::AppHandle, id: String) -> Result<String> {
 }
 
 #[tauri::command]
-async fn inspect_share(app: tauri::AppHandle, code: String, server: Server) -> Result<Value> {
+async fn inspect_share(
+    app: tauri::AppHandle,
+    code: String,
+    server: Server,
+    name: Option<String>,
+) -> Result<Value> {
     on_worker(move || {
         let state = app.state::<Desktop>();
         let share = share_code::decode(&code)?.share;
-        let target = share.profile.get("server").map(|value| serde_json::from_value::<Server>(value.clone()))
-            .transpose().map_err(|_| "分享码的游戏服务器无效")?.unwrap_or(server);
-        Ok(json!({"server":target, "name":share.name, "description":share.description, "league": share.profile["league"], "hasServer": share.profile.get("server").is_some(), "catalog":state.market(target).catalog(false)?}))
-    }).await
+        let has_server = share.profile.get("server").is_some();
+        let target = share
+            .profile
+            .get("server")
+            .map(|value| serde_json::from_value::<Server>(value.clone()))
+            .transpose()
+            .map_err(|_| "分享码的游戏服务器无效")?
+            .unwrap_or(server);
+        let validated: Value = engine::call("validate", share.profile.clone())?;
+        let catalog = state.market(target).catalog(false)?;
+        let live_leagues = store::catalog_leagues(&catalog);
+        let league = validated["league"].as_str().unwrap_or_default();
+        let needs_league = store::needs_league_choice(&validated, &live_leagues)?
+            || (!has_server
+                && !live_leagues.is_empty()
+                && !live_leagues.iter().any(|known| known == league));
+        let desired = name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&share.name);
+        let library = state.store.load()?;
+        let (suggested, has_conflict) =
+            state
+                .store
+                .suggest_scheme_name(&library, target, desired, &BTreeSet::new());
+        Ok(json!({
+            "server": target,
+            "name": share.name,
+            "description": share.description,
+            "league": league,
+            "gameVersion": validated["gameVersion"],
+            "hasServer": has_server,
+            "needsLeague": needs_league,
+            "conflict": has_conflict.then_some(suggested),
+            "catalog": catalog,
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -786,7 +826,11 @@ async fn scheme_import(
     on_worker(move || {
         let state = app.state::<Desktop>();
         let mut decoded = share_code::decode(&code)?;
-        let fields = decoded.share.profile.as_object_mut().ok_or("无效的方案内容")?;
+        let fields = decoded
+            .share
+            .profile
+            .as_object_mut()
+            .ok_or("无效的方案内容")?;
         if let Some(target) = fields.get("server") {
             if target != &json!(server) {
                 return Err("分享码与目标服务器不一致".into());
@@ -794,12 +838,8 @@ async fn scheme_import(
         }
         if let Some(league) = league {
             let catalog = state.market(server).catalog(false)?;
-            if !catalog["leagues"]
-                .as_array()
-                .is_some_and(|entries| entries.iter().any(|entry| entry["id"] == league))
-            {
-                return Err("请选择目标服务器上的赛季".into());
-            }
+            let live_leagues = store::catalog_leagues(&catalog);
+            store::validate_replacement_league(&league, &live_leagues)?;
             fields.insert("league".into(), json!(league));
         }
         fields.insert("server".into(), json!(server));
@@ -807,10 +847,8 @@ async fn scheme_import(
         let mut library = state.store.load()?;
         let ignored = decoded.ignored;
         let id = state.store.import_decoded(&mut library, decoded, name)?;
-        if library.server != server {
-            library.server = server;
-            state.store.persist(&library)?;
-        }
+        state.store.commit_imported_server(&mut library, server)?;
+        let _ = state.schedule[&server].send(());
         let missing = state.store.missing(Store::get(&library, &id)?);
         Ok(json!({ "id": id, "missing": missing, "ignored": ignored }))
     })
@@ -943,18 +981,6 @@ async fn scheme_export_package(
     .await
 }
 
-fn leagues(catalog: &Value) -> Vec<String> {
-    catalog["leagues"]
-        .as_array()
-        .map(|leagues| {
-            leagues
-                .iter()
-                .filter_map(|league| league["id"].as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 #[tauri::command]
 async fn pick_scheme_package(app: tauri::AppHandle) -> Result<Option<Value>> {
     on_worker(move || {
@@ -976,9 +1002,12 @@ async fn pick_scheme_package(app: tauri::AppHandle) -> Result<Option<Value>> {
         let library = state.store.load()?;
         let registry = state.store.registry()?;
         let catalog = state.market(server).catalog(false)?;
-        let plan = state
-            .store
-            .plan_import(&package, &library, &registry, &leagues(&catalog))?;
+        let plan = state.store.plan_import(
+            &package,
+            &library,
+            &registry,
+            &store::catalog_leagues(&catalog),
+        )?;
         Ok(Some(json!({
             "path": display_directory(&path),
             "title": package.manifest.title,
@@ -1009,14 +1038,11 @@ async fn scheme_import_package(
             &mut registry,
             &mut package,
             &decisions,
-            &leagues(&catalog),
+            &store::catalog_leagues(&catalog),
         )?;
         // The table first: an updated scheme may point at a copy only it records.
         state.store.save_registry(&registry)?;
-        if library.server != server {
-            library.server = server;
-        }
-        state.store.persist(&library)?;
+        state.store.commit_imported_server(&mut library, server)?;
         let _ = state.schedule[&server].send(());
         Ok(json!({ "ids": ids }))
     })

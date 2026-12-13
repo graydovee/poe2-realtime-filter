@@ -17,7 +17,14 @@ import {
 } from "./versions";
 
 export type { ClassMatch } from "./catalog-view";
-export { CURRENT_GAME_VERSION, SUPPORTED_GAME_VERSIONS, resolveGameVersion, type GameVersion } from "./versions";
+export {
+  CURRENT_GAME_VERSION,
+  SUPPORTED_GAME_VERSIONS,
+  isSupportedGameVersion,
+  profileGameVersion,
+  resolveGameVersion,
+  type GameVersion,
+} from "./versions";
 
 export const STRICTNESS_LABELS: Record<Strictness, string> = {
   0: "宽松",
@@ -92,7 +99,7 @@ export type CatalogBundle = {
   classOnlyItems: ItemDefinition[];
   pickerItems: ItemDefinition[];
   uniques: ItemDefinition[];
-  legacyUniqueGroups: ReadonlyMap<string, readonly ItemDefinition[]>;
+  legacyUniqueAliases: ReadonlyMap<string, string>;
   retiredItemIds: ReadonlySet<string>;
   defaultRules: FilterRule[];
   shareCatalog: () => ReturnType<typeof projectShareCatalog> & { version: number; gameVersion: GameVersion };
@@ -139,7 +146,7 @@ function buildBundle(version: GameVersion): CatalogBundle {
     classOnlyItems: view.classOnlyItems,
     pickerItems: view.pickerItems,
     uniques: view.uniques,
-    legacyUniqueGroups: view.legacyUniqueGroups,
+    legacyUniqueAliases: view.legacyUniqueAliases,
     retiredItemIds,
     defaultRules,
     shareCatalog: () => ({
@@ -186,7 +193,7 @@ export const marketItemId = (item: ItemDefinition) => item.marketItemId ?? item.
 export const CLASS_MATCH_BY_ID = CURRENT.classMatchById;
 export const CLASS_OF_ITEM = CURRENT.classOfItem;
 export const UNIQUE_ITEMS: ItemDefinition[] = CURRENT.uniques;
-export const UNIQUE_GROUPS: ReadonlyMap<string, readonly ItemDefinition[]> = CURRENT.legacyUniqueGroups;
+export const LEGACY_UNIQUE_ALIASES: ReadonlyMap<string, string> = CURRENT.legacyUniqueAliases;
 export const CATALOG_VERSION: number = CURRENT.catalogVersion;
 export const shareCatalog = (versionOrLeague?: string | null) => getCatalog(versionOrLeague).shareCatalog();
 export const RETIRED_ITEM_IDS: ReadonlySet<string> = CURRENT.retiredItemIds;

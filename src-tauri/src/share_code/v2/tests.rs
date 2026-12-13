@@ -378,6 +378,12 @@ const RAW_SHARE: &str = "POE2F2.CAgCEAEYASABkPBTBBMG5omT5a6dDAIIU3RhbmRhcmQAFIYC
 const BROTLI_SHARE: &str = "POE2F2.CAgCEAEYAiABFIqnc6IbAJyRWqw1tsYsuHl3X1sTXMhj0thAgaYYUgGik9OD8ueH8znHsHkUQ-AhCyZEWXm1ycd8XvC8G-_9WNt0U_2wYDekgHmnAPUtKxHQSIMbhuz5pT0WppeF77AeymnLprVC8iimG5jpAg";
 const DEFLATE_SHARE: &str = "POE2F2.CAgCEAEYAyABFIqnc5XMzQmDQBAG0Pl2WNjFqwVsAfnpIQ3kYBqYZDe6YDSMCqnAFlKWFQl2IHh8l7fgUjWiKYZ3_o2TplMYdr0Su2qULopGd9dc505aQ2TqgxHIgQEm6_2tnVJ4pM-X2PxxPTz5VyP9cO71SeVsCthy5gKwGw";
 
+fn with_game_version(share: &Share, version: &str) -> Share {
+    let mut out = share.clone();
+    out.profile["gameVersion"] = json!(version);
+    out
+}
+
 #[test]
 fn full_share_vectors_keep_wire_and_decoded_profiles() {
     let plain = plain();
@@ -386,9 +392,9 @@ fn full_share_vectors_keep_wire_and_decoded_profiles() {
     for rule in expected.profile["rules"].as_array_mut().unwrap() {
         rule.as_object_mut().unwrap().remove("id");
     }
-    assert_eq!(decode(RAW_SHARE).unwrap().share, plain);
-    assert_eq!(decode(BROTLI_SHARE).unwrap().share, expected);
-    assert_eq!(decode(DEFLATE_SHARE).unwrap().share, expected);
+    assert_eq!(decode(RAW_SHARE).unwrap().share, with_game_version(&plain, "0.5.5"));
+    assert_eq!(decode(BROTLI_SHARE).unwrap().share, with_game_version(&expected, "0.5.5"));
+    assert_eq!(decode(DEFLATE_SHARE).unwrap().share, with_game_version(&expected, "0.5.5"));
     for (share, fixture) in [(&plain, RAW_SHARE), (&source, BROTLI_SHARE)] {
         let bytes = (positional::CODEC.pack)(share).unwrap();
         assert_eq!(encode_shortest(&bytes, BODY_VERSION, 1).unwrap(), fixture);
@@ -398,7 +404,11 @@ fn full_share_vectors_keep_wire_and_decoded_profiles() {
 #[test]
 fn export_layout_is_registered_for_import() {
     let code = encode(&plain()).unwrap();
-    assert_eq!(decode(&code).unwrap().share, plain());
+    assert_eq!(decode(&code).unwrap().share, with_game_version(&plain(), "1.0.0"));
+    // Explicit 0.5.5 gameVersion round-trips as catalog_version=1 even when league is Standard.
+    let legacy = with_game_version(&plain(), "0.5.5");
+    let legacy_code = encode(&legacy).unwrap();
+    assert_eq!(decode(&legacy_code).unwrap().share, legacy);
 }
 
 #[test]
@@ -471,12 +481,12 @@ fn described_revision_vectors_keep_wire_and_decoded_shares() {
     for rule in expected.profile["rules"].as_array_mut().unwrap() {
         rule.as_object_mut().unwrap().remove("id");
     }
-    assert_eq!(decode(DESCRIBED_RAW_SHARE).unwrap().share, plain);
-    assert_eq!(decode(DESCRIBED_BROTLI_SHARE).unwrap().share, plain);
-    assert_eq!(decode(DESCRIBED_DEFLATE_SHARE).unwrap().share, plain);
+    assert_eq!(decode(DESCRIBED_RAW_SHARE).unwrap().share, with_game_version(&plain, "0.5.5"));
+    assert_eq!(decode(DESCRIBED_BROTLI_SHARE).unwrap().share, with_game_version(&plain, "0.5.5"));
+    assert_eq!(decode(DESCRIBED_DEFLATE_SHARE).unwrap().share, with_game_version(&plain, "0.5.5"));
     assert_eq!(
         decode(DESCRIBED_FIXTURE_BROTLI_SHARE).unwrap().share,
-        expected
+        with_game_version(&expected, "0.5.5")
     );
     for (share, fixture) in [
         (&plain, DESCRIBED_RAW_SHARE),
@@ -495,7 +505,10 @@ fn described_revision_vectors_keep_wire_and_decoded_shares() {
         )
         .unwrap();
         assert_eq!(encoded, expected_code);
-        assert_eq!(decode(&encoded).unwrap().share, decode(fixture).unwrap().share);
+        assert_eq!(
+            decode(&encoded).unwrap().share,
+            with_game_version(&decode(fixture).unwrap().share, "1.0.0")
+        );
     }
 }
 
@@ -521,13 +534,16 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
         .unwrap()
         .remove("id");
     expected.profile["editsEnabled"] = json!(true);
-    // Legacy catalog_version=1 vector still decodes cleanly.
-    assert_eq!(decode(EDITED_BROTLI_SHARE).unwrap().share, expected);
+    // Legacy catalog_version=1 vector still decodes cleanly as 0.5.5.
+    assert_eq!(
+        decode(EDITED_BROTLI_SHARE).unwrap().share,
+        with_game_version(&expected, "0.5.5")
+    );
     let code = encode(&source).unwrap();
     let wire = decode_base64(code.split_once('.').unwrap().1, MAX_PAYLOAD).unwrap();
     assert_eq!(frame::Frame::read(&wire).unwrap().version, EDITED_VERSION);
     let decoded = decode(&code).unwrap();
-    assert_eq!(decoded.share, expected);
+    assert_eq!(decoded.share, with_game_version(&expected, "1.0.0"));
     let bytes = (positional::EDITED_CODEC.pack)(&source).unwrap();
     assert_eq!(packed_body(&code).unwrap(), (EDITED_VERSION, bytes.clone()));
     assert_eq!(
@@ -572,7 +588,7 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
     );
     assert_eq!(
         decode(&encode(&switched_off).unwrap()).unwrap().share,
-        switched_off
+        with_game_version(&switched_off, "1.0.0")
     );
 }
 
@@ -631,7 +647,8 @@ fn extensible_codes_count_what_a_later_client_wrote_and_the_reader_left_out() {
     let mut later = vec![0xcd, 0x01];
     later.extend_from_slice(&body[1..]);
     later.extend_from_slice(&[0xde, 0xad]);
-    let header = [8, 3, 16, 1, 24, 1, 32, 1];
+    let catalog_ver = positional::catalog_version_for(&source).unwrap() as u8;
+    let header = [8, 3, 16, 1, 24, 1, 32, catalog_ver];
     let decoded = decode(&raw_frame(&header, &body)).unwrap();
     assert_eq!((decoded.share, decoded.ignored), (expected.clone(), 0));
     let decoded = decode(&raw_frame(&header, &later)).unwrap();

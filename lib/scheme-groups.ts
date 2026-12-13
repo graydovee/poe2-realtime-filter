@@ -4,7 +4,9 @@ import {
   VERSION_META,
   leagueAliasKey,
   marketLeaguesFor,
+  profileGameVersion,
   resolveGameVersion,
+  type GameVersion,
 } from "./versions";
 
 const PERMANENT_KEYS = new Set(["standard", "hardcore", "earlyaccess", "hcearlyaccess"]);
@@ -48,6 +50,7 @@ function leagueRank(
   originalIndex: number,
   server: GameServer,
   latestKey: string,
+  versionHint?: GameVersion,
   catalog?: LeagueCatalog | null,
 ): LeagueRank {
   const trimmed = league.trim();
@@ -64,7 +67,7 @@ function leagueRank(
     }
   }
 
-  const version = resolveGameVersion(trimmed);
+  const version = versionHint ?? resolveGameVersion(trimmed);
   const meta = VERSION_META[version];
   const serverLeagues = meta.marketLeagues[server];
   const serverIndex = serverLeagues.findIndex((entry) => leagueAliasKey(entry) === key);
@@ -96,7 +99,7 @@ function compareRank(a: LeagueRank, b: LeagueRank): number {
 }
 
 /** 按赛季分组方案并排序：最新赛季始终排在最前，其余赛季依次按当前活跃赛季、永久服、历史赛季、待选赛季排列。 */
-export function groupSchemesByLeague<T extends { name: string; profile: { league: string } }>(
+export function groupSchemesByLeague<T extends { name: string; profile: { league: string; gameVersion?: string } }>(
   schemes: readonly T[] | undefined,
   options: {
     server: GameServer;
@@ -117,12 +120,17 @@ export function groupSchemesByLeague<T extends { name: string; profile: { league
   const latestKey = latestLeague ? leagueAliasKey(latestLeague) : "";
 
   return [...byLeague.entries()]
-    .map(([league, list], index) => ({
-      league,
-      schemes: list,
-      isLatest: Boolean(latestKey) && leagueAliasKey(league) === latestKey,
-      rank: leagueRank(league, index, options.server, latestKey, options.catalog),
-    }))
+    .map(([league, list], index) => {
+      const versionHint = list
+        .map((scheme) => profileGameVersion(scheme.profile))
+        .sort((a, b) => VERSION_META[b].catalogVersion - VERSION_META[a].catalogVersion)[0];
+      return {
+        league,
+        schemes: list,
+        isLatest: Boolean(latestKey) && leagueAliasKey(league) === latestKey,
+        rank: leagueRank(league, index, options.server, latestKey, versionHint, options.catalog),
+      };
+    })
     .sort((a, b) => compareRank(a.rank, b.rank))
     .map(({ league, schemes: list, isLatest }) => ({ league, schemes: list, isLatest }));
 }

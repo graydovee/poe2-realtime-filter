@@ -106,23 +106,27 @@ pub enum BaseAction {
         index: usize,
         name: String,
     },
-    /// The stored copy has other content.
-    UpdateCopy {
-        index: usize,
-        name: String,
-    },
-    /// A local filter has the same content. Use it instead of storing a copy.
+    /// A local filter is reused directly (identical content, or local downloaded version for a download-origin filter).
     Same {
         index: usize,
         name: String,
         source: String,
         base: BaseFilter,
     },
-    /// A local filter shares the name but not the content.
-    Choose {
+    /// A downloaded-origin base filter is not cached locally yet and will be seeded into the download directory.
+    SeedDownload {
         index: usize,
         name: String,
         source: String,
+        version: String,
+    },
+    /// A non-download base filter collides by name (or registered copy) with different local content.
+    Conflict {
+        index: usize,
+        name: String,
+        source: String,
+        can_overwrite: bool,
+        suggested_name: String,
         base: BaseFilter,
     },
     Copy {
@@ -135,14 +139,15 @@ fn base_index(action: &BaseAction) -> usize {
     match action {
         BaseAction::Bound { index, .. }
         | BaseAction::Current { index, .. }
-        | BaseAction::UpdateCopy { index, .. }
         | BaseAction::Same { index, .. }
-        | BaseAction::Choose { index, .. }
+        | BaseAction::SeedDownload { index, .. }
+        | BaseAction::Conflict { index, .. }
         | BaseAction::Copy { index, .. } => *index,
     }
 }
 
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportPlan {
     pub server: Server,
     pub schemes: Vec<SchemeAction>,
@@ -153,6 +158,22 @@ pub struct ImportPlan {
     pub review: bool,
     /// A scheme's league is missing from the server.
     pub needs_league: bool,
+}
+
+/// How to handle one conflicting non-download base filter during package import.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "mode",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum BaseDecision {
+    #[default]
+    Local,
+    Overwrite,
+    Rename {
+        name: String,
+    },
 }
 
 /// The user's answers in the import dialog. Indices point into the manifest.
@@ -168,12 +189,9 @@ pub struct PackageDecisions {
     pub scheme_skips: BTreeSet<usize>,
     #[serde(default)]
     pub scheme_copies: BTreeSet<usize>,
-    /// Base filters whose local copy stays as it is.
+    /// Decisions for conflicting non-download base filters, keyed by package base index.
     #[serde(default)]
-    pub base_keeps: BTreeSet<usize>,
-    /// Base filters to store from the package although a local one shares the name.
-    #[serde(default)]
-    pub base_copies: BTreeSet<usize>,
+    pub base_decisions: BTreeMap<usize, BaseDecision>,
 }
 
 impl Store {
@@ -502,29 +520,77 @@ impl Store {
         let mut local = base_filter::scan(&game).unwrap_or_default();
         local.extend(base_filter::all_cached(&self.root));
         local.extend(registry.imported(&self.root));
+        let mut taken_base_names: BTreeSet<String> = local
+            .iter()
+            .map(|candidate| candidate.name().to_lowercase())
+            .collect();
         // Entry file hashes of local filters, and base digests of local schemes.
         let mut known: Vec<(BaseFilter, Option<String>)> = Vec::new();
         let mut bases = Vec::with_capacity(manifest.bases.len());
         for (index, base) in manifest.bases.iter().enumerate() {
-            let digest = base.digest();
-            let stored = self.root.join("base-filters").join(IMPORTED).join(&base.id);
-            // A record whose source or copy is gone counts as no record.
-            let action = match registry.get(&base.id).map(|record| &record.base) {
-                Some(BaseFilter::Imported { .. }) if stored.is_dir() => {
-                    let name = registry.get(&base.id).unwrap().name.clone();
-                    if registry.get(&base.id).unwrap().content.as_deref() == Some(digest.as_str()) {
-                        BaseAction::Current { index, name }
-                    } else {
-                        BaseAction::UpdateCopy { index, name }
+            let action = match &base.origin {
+                BaseOrigin::Downloaded { source, version }
+                    if base_filter::is_known_source(source) =>
+                {
+                    let cached = base_filter::cached_source(&self.root, source).unwrap_or_default();
+                    match base_filter::matching_download(&cached, &base.name, Some(&base.entry)) {
+                        Some(candidate) => BaseAction::Same {
+                            index,
+                            name: base.name.clone(),
+                            source: base_filter::source_label(&candidate),
+                            base: candidate,
+                        },
+                        None => BaseAction::SeedDownload {
+                            index,
+                            name: base.name.clone(),
+                            source: source.clone(),
+                            version: version.clone(),
+                        },
                     }
                 }
-                Some(source) if source.load(&self.root).is_ok() => BaseAction::Bound {
-                    index,
-                    name: registry.get(&base.id).unwrap().name.clone(),
-                    source: base_filter::source_label(source),
-                    base: source.clone(),
-                },
-                _ => self.match_base(index, base, &local, &mut known)?,
+                _ => {
+                    let digest = base.digest();
+                    let stored = self.root.join("base-filters").join(IMPORTED).join(&base.id);
+                    // A record whose source or copy is gone counts as no record.
+                    match registry.get(&base.id) {
+                        Some(record)
+                            if matches!(record.base, BaseFilter::Imported { .. })
+                                && stored.is_dir() =>
+                        {
+                            if record.content.as_deref() == Some(digest.as_str()) {
+                                BaseAction::Current {
+                                    index,
+                                    name: record.name.clone(),
+                                }
+                            } else {
+                                BaseAction::Conflict {
+                                    index,
+                                    name: record.name.clone(),
+                                    source: base_filter::source_label(&record.base),
+                                    can_overwrite: true,
+                                    suggested_name: free_base_name(
+                                        &record.name,
+                                        &mut taken_base_names,
+                                    ),
+                                    base: record.base.clone(),
+                                }
+                            }
+                        }
+                        Some(record) if record.base.load(&self.root).is_ok() => BaseAction::Bound {
+                            index,
+                            name: record.name.clone(),
+                            source: base_filter::source_label(&record.base),
+                            base: record.base.clone(),
+                        },
+                        _ => self.match_base(
+                            index,
+                            base,
+                            &local,
+                            &mut known,
+                            &mut taken_base_names,
+                        )?,
+                    }
+                }
             };
             bases.push(action);
         }
@@ -533,8 +599,6 @@ impl Store {
             .iter()
             .map(|base| (base.id.as_str(), base.digest()))
             .collect();
-        let missing =
-            |league: &str| !league.is_empty() && !leagues.iter().any(|known| known == league);
         let mut schemes = Vec::with_capacity(manifest.schemes.len());
         let mut taken: BTreeSet<String> = library
             .schemes
@@ -545,20 +609,17 @@ impl Store {
         let mut needs_league = false;
         for (index, entry) in manifest.schemes.iter().enumerate() {
             let profile: Value = engine::call("validate", entry.profile.clone())?;
-            let league = profile["league"].as_str().unwrap_or_default();
+            let missing_league = import::needs_league_choice(&profile, leagues)?;
             let action = match library.schemes.iter().find(|scheme| scheme.id == entry.id) {
                 None => {
-                    let conflict = !taken.insert(entry.name.to_lowercase());
-                    let suggestion = conflict.then(|| {
-                        let name = self.free_name(library, server, &entry.name, &taken);
-                        taken.insert(name.to_lowercase());
-                        name
-                    });
+                    let (suggested, conflict) =
+                        self.suggest_scheme_name(library, server, &entry.name, &taken);
+                    taken.insert(suggested.to_lowercase());
                     SchemeAction::New {
                         index,
                         name: entry.name.clone(),
                         rules: profile["rules"].as_array().map(Vec::len).unwrap_or(0),
-                        conflict: suggestion,
+                        conflict: conflict.then_some(suggested),
                     }
                 }
                 Some(current) if current.server() != server => SchemeAction::Foreign {
@@ -588,7 +649,7 @@ impl Store {
                         let blocked = self
                             .check_unique(library, server, &entry.name, Some(&entry.id))
                             .is_err();
-                        needs_league |= missing(league);
+                        needs_league |= missing_league;
                         SchemeAction::Update {
                             index,
                             name: entry.name.clone(),
@@ -602,7 +663,7 @@ impl Store {
                 action,
                 SchemeAction::New { .. } | SchemeAction::Foreign { .. }
             ) {
-                needs_league |= missing(league);
+                needs_league |= missing_league;
             }
             schemes.push(action);
         }
@@ -612,12 +673,9 @@ impl Store {
                 SchemeAction::Latest { .. } => false,
                 SchemeAction::Update { .. } | SchemeAction::Foreign { .. } => true,
             })
-            || bases.iter().any(|action| {
-                matches!(
-                    action,
-                    BaseAction::UpdateCopy { .. } | BaseAction::Choose { .. }
-                )
-            });
+            || bases
+                .iter()
+                .any(|action| matches!(action, BaseAction::Conflict { .. }));
         Ok(ImportPlan {
             server,
             schemes,
@@ -633,14 +691,14 @@ impl Store {
         })
     }
 
-    /// How to provide a base filter the registry does not know: a local filter with the same
-    /// content, one with the same name, or a new copy.
+    /// Matches a non-download package base against local filters by content first, then by name.
     fn match_base(
         &self,
         index: usize,
         base: &PackageBase,
         local: &[BaseFilter],
         known: &mut Vec<(BaseFilter, Option<String>)>,
+        taken_base_names: &mut BTreeSet<String>,
     ) -> Result<BaseAction> {
         let rank = |base: &BaseFilter| match base {
             BaseFilter::Subscribed { .. } => 0,
@@ -663,35 +721,22 @@ impl Store {
                 base: candidate.clone(),
             });
         }
-        // Download caches list the newest version first; any other source has to be unambiguous.
         let name = base.name.to_lowercase();
         let mut named: Vec<&BaseFilter> = local
             .iter()
-            .filter(|candidate| {
-                !matches!(candidate, BaseFilter::Local { .. })
-                    && candidate.name().to_lowercase() == name
-            })
+            .filter(|candidate| candidate.name().to_lowercase() == name)
             .collect();
         named.sort_by_key(|candidate| rank(candidate));
-        let chosen = match named.first() {
-            None => None,
-            Some(first) if rank(first) == 1 => Some(*first),
-            Some(first)
-                if named
-                    .iter()
-                    .filter(|other| rank(other) == rank(first))
-                    .count()
-                    == 1 =>
-            {
-                Some(*first)
-            }
-            Some(_) => None,
-        };
-        Ok(match chosen {
-            Some(candidate) => BaseAction::Choose {
+        Ok(match named.first().copied() {
+            Some(candidate) => BaseAction::Conflict {
                 index,
                 name: base.name.clone(),
                 source: base_filter::source_label(candidate),
+                can_overwrite: matches!(
+                    candidate,
+                    BaseFilter::Local { .. } | BaseFilter::Imported { .. }
+                ),
+                suggested_name: free_base_name(&base.name, taken_base_names),
                 base: candidate.clone(),
             },
             None => BaseAction::Copy {
@@ -747,49 +792,6 @@ impl Store {
         }))
     }
 
-    /// `name` itself when nothing on the server uses it yet.
-    fn import_name(
-        &self,
-        library: &Library,
-        server: Server,
-        name: &str,
-        taken: &BTreeSet<String>,
-    ) -> String {
-        let free = !taken.contains(&name.to_lowercase())
-            && self.check_unique(library, server, name, None).is_ok();
-        if free {
-            name.to_owned()
-        } else {
-            self.free_name(library, server, name, taken)
-        }
-    }
-
-    /// The first free name around `name`, in the form the duplicate action uses. `taken`
-    /// holds names earlier schemes of the same package will occupy.
-    fn free_name(
-        &self,
-        library: &Library,
-        server: Server,
-        name: &str,
-        taken: &BTreeSet<String>,
-    ) -> String {
-        let base: String = name.chars().take(30).collect();
-        let free = |candidate: &str| {
-            !taken.contains(&candidate.to_lowercase())
-                && self.check_unique(library, server, candidate, None).is_ok()
-        };
-        (1..)
-            .map(|number| {
-                if number == 1 {
-                    format!("{base} 副本")
-                } else {
-                    format!("{base} 副本 {number}")
-                }
-            })
-            .find(|candidate| free(candidate))
-            .unwrap_or_else(|| format!("{base} 副本"))
-    }
-
     /// Applies the decisions to an opened package, working the plan out again so that
     /// nothing rests on what the dialog was told. The caller writes `library` and `registry`.
     pub fn import_package(
@@ -800,12 +802,8 @@ impl Store {
         decisions: &PackageDecisions,
         leagues: &[String],
     ) -> Result<Vec<String>> {
-        if decisions
-            .league
-            .as_ref()
-            .is_some_and(|league| !leagues.contains(league))
-        {
-            return Err("请选择目标服务器上的赛季".into());
+        if let Some(league) = decisions.league.as_deref() {
+            import::validate_replacement_league(league, leagues)?;
         }
         package.new_pass();
         let plan = self.plan(&package.manifest, library, registry, leagues)?;
@@ -822,7 +820,16 @@ impl Store {
         leagues: &[String],
     ) -> Result<Vec<String>> {
         // Bases first: schemes need to know how theirs are provided.
+        let game = self.base_directory(library);
+        let mut taken_base_names: BTreeSet<String> = base_filter::scan(&game)
+            .unwrap_or_default()
+            .into_iter()
+            .chain(base_filter::all_cached(&self.root))
+            .chain(registry.imported(&self.root))
+            .map(|candidate| candidate.name().to_lowercase())
+            .collect();
         let mut provided = Vec::with_capacity(plan.bases.len());
+        let mut renames: Vec<Option<(String, String)>> = Vec::with_capacity(plan.bases.len());
         for action in &plan.bases {
             let index = base_index(action);
             let base = &package.manifest.bases[index];
@@ -846,13 +853,10 @@ impl Store {
                 content,
                 registered_at: base_filter::unix_now(),
             };
+            let mut rename = None;
             let base = match action {
                 BaseAction::Bound { base, .. } => base.clone(),
                 BaseAction::Current { .. } => registry
-                    .get(&id)
-                    .map(|record| record.base.clone())
-                    .unwrap_or_else(&stored),
-                BaseAction::UpdateCopy { .. } if decisions.base_keeps.contains(&index) => registry
                     .get(&id)
                     .map(|record| record.base.clone())
                     .unwrap_or_else(&stored),
@@ -860,19 +864,113 @@ impl Store {
                     registry.insert(record(base.clone(), None));
                     base.clone()
                 }
-                BaseAction::Choose { base, .. } if !decisions.base_copies.contains(&index) => {
-                    registry.insert(record(base.clone(), None));
-                    base.clone()
+                BaseAction::SeedDownload {
+                    source, version, ..
+                } => {
+                    let seeded = base_filter::seed_downloaded(
+                        &self.root,
+                        source,
+                        version,
+                        &entry,
+                        |directory| package.extract(index, directory),
+                    )?;
+                    registry.insert(record(seeded.clone(), None));
+                    seeded
                 }
-                BaseAction::UpdateCopy { .. }
-                | BaseAction::Choose { .. }
-                | BaseAction::Copy { .. } => {
+                BaseAction::Copy { .. } => {
                     self.store_copy(&id, |directory| package.extract(index, directory))?;
                     registry.insert(record(stored(), Some(digest)));
                     stored()
                 }
+                BaseAction::Conflict {
+                    base: local_base,
+                    can_overwrite,
+                    ..
+                } => {
+                    let decision = decisions
+                        .base_decisions
+                        .get(&index)
+                        .cloned()
+                        .unwrap_or(BaseDecision::Local);
+                    match decision {
+                        BaseDecision::Local => {
+                            if !matches!(local_base, BaseFilter::Imported { .. }) {
+                                registry.insert(record(local_base.clone(), None));
+                            }
+                            local_base.clone()
+                        }
+                        BaseDecision::Overwrite => {
+                            if !*can_overwrite {
+                                return Err(format!(
+                                    "「{name}」由游戏托管，不能覆盖，请改选使用本机过滤器或重命名"
+                                ));
+                            }
+                            match local_base {
+                                BaseFilter::Imported {
+                                    id: target_id,
+                                    name: target_name,
+                                    ..
+                                } => {
+                                    self.store_copy(target_id, |directory| {
+                                        package.extract(index, directory)
+                                    })?;
+                                    let updated = BaseFilter::Imported {
+                                        id: target_id.clone(),
+                                        entry: entry.clone(),
+                                        name: target_name.clone(),
+                                    };
+                                    registry.insert(BaseRecord {
+                                        id: target_id.clone(),
+                                        name: target_name.clone(),
+                                        base: updated.clone(),
+                                        origin: Some(origin.clone()),
+                                        content: Some(digest),
+                                        registered_at: base_filter::unix_now(),
+                                    });
+                                    updated
+                                }
+                                BaseFilter::Local { path, .. } => {
+                                    self.overwrite_local_base(path, &entry, |directory| {
+                                        package.extract(index, directory)
+                                    })?;
+                                    registry.insert(record(local_base.clone(), None));
+                                    local_base.clone()
+                                }
+                                _ => {
+                                    return Err(format!(
+                                        "「{name}」不支持覆盖，请改选使用本机过滤器或重命名"
+                                    ));
+                                }
+                            }
+                        }
+                        BaseDecision::Rename { name: raw_name } => {
+                            let new_name = validate_base_name(&raw_name, &taken_base_names)?;
+                            taken_base_names.insert(new_name.to_lowercase());
+                            let new_id = base_filter::new_base_id();
+                            self.store_copy(&new_id, |directory| {
+                                package.extract(index, directory)
+                            })?;
+                            let renamed = BaseFilter::Imported {
+                                id: new_id.clone(),
+                                entry: entry.clone(),
+                                name: new_name.clone(),
+                            };
+                            registry.insert(BaseRecord {
+                                id: new_id,
+                                name: new_name.clone(),
+                                base: renamed.clone(),
+                                origin: Some(origin.clone()),
+                                content: Some(digest),
+                                registered_at: base_filter::unix_now(),
+                            });
+                            rename = Some((name, new_name));
+                            renamed
+                        }
+                    }
+                }
             };
             provided.push(base);
+            renames.push(rename);
         }
         let league = decisions.league.as_deref();
         let mut ids = Vec::new();
@@ -893,7 +991,15 @@ impl Store {
                     if matches!(action, SchemeAction::Update { blocked: false, .. })
                         && !decisions.scheme_skips.contains(&index)
                     {
-                        self.apply_update(library, package, index, &provided, league, leagues)?;
+                        self.apply_update(
+                            library,
+                            package,
+                            index,
+                            &provided,
+                            &renames,
+                            league,
+                            leagues,
+                        )?;
                         ids.push(package.manifest.schemes[index].id.clone());
                     }
                     continue;
@@ -902,19 +1008,21 @@ impl Store {
             }
             let (id, default, with_content) = {
                 let entry = &package.manifest.schemes[index];
-                let default = self.import_name(library, plan.server, &entry.name, &taken);
+                let (default, _) =
+                    self.suggest_scheme_name(library, plan.server, &entry.name, &taken);
                 match action {
                     SchemeAction::New { .. } => (entry.id.clone(), default, entry.base.is_some()),
                     _ => (
                         Uuid::new_v4().to_string(),
-                        self.free_name(library, plan.server, &entry.name, &taken),
+                        self.free_scheme_name(library, plan.server, &entry.name, &taken),
                         entry.base.is_some(),
                     ),
                 }
             };
             let name = decisions.names.get(&index).unwrap_or(&default);
             let description = package.manifest.schemes[index].description.clone();
-            let mut profile = package_profile(package, index, &provided, league, leagues)?;
+            let mut profile =
+                package_profile(package, index, &provided, &renames, league, leagues)?;
             if !with_content {
                 self.bind_hint(library, &mut profile);
             }
@@ -936,6 +1044,7 @@ impl Store {
         package: &mut Package,
         index: usize,
         provided: &[BaseFilter],
+        renames: &[Option<(String, String)>],
         league: Option<&str>,
         leagues: &[String],
     ) -> Result<()> {
@@ -948,7 +1057,7 @@ impl Store {
                 entry.base.is_some(),
             )
         };
-        let mut profile = package_profile(package, index, provided, league, leagues)?;
+        let mut profile = package_profile(package, index, provided, renames, league, leagues)?;
         if !with_content {
             self.bind_hint(library, &mut profile);
         }
@@ -966,20 +1075,6 @@ impl Store {
             scheme.status = "方案已更新，请重新生成".into();
         }
         Ok(())
-    }
-
-    /// Gives a scheme that carries only a base filter's name the one filter on this machine
-    /// that has it, when there is exactly one.
-    fn bind_hint(&self, library: &Library, profile: &mut Value) {
-        let Some(hint) = profile["baseFilterHint"].as_str().map(str::to_owned) else {
-            return;
-        };
-        if let Some(base) = self.resolve_hint(library, &hint) {
-            profile["baseFilter"] = json!(base);
-            if let Some(fields) = profile.as_object_mut() {
-                fields.remove("baseFilterHint");
-            }
-        }
     }
 
     /// Replaces the stored copy `id` with what `extract` writes, in one step.
@@ -1009,6 +1104,97 @@ impl Store {
         }
         Ok(())
     }
+
+    /// Overwrites an existing local base filter file (and any relative assets alongside it).
+    fn overwrite_local_base(
+        &self,
+        local_path: &Path,
+        entry: &str,
+        extract: impl FnOnce(&Path) -> Result<()>,
+    ) -> Result<()> {
+        let parent = self.root.join("base-filters");
+        fs::create_dir_all(&parent).map_err(|error| error.to_string())?;
+        let staging = tempfile::tempdir_in(&parent).map_err(|error| error.to_string())?;
+        extract(staging.path())?;
+        let entry_file = staging.path().join(entry);
+        base_filter::read_filter(&entry_file)?;
+        let target_dir = local_path
+            .parent()
+            .ok_or("本地基础过滤器路径无效，无法覆盖")?;
+        let entry_bytes = fs::read(&entry_file)
+            .map_err(|error| format!("无法读取方案包里的基础过滤器：{error}"))?;
+        write_file(local_path, &entry_bytes, true)?;
+
+        let entry_root = entry_file.parent().unwrap_or(staging.path());
+        copy_companion_files(entry_root, &entry_file, target_dir)?;
+        Ok(())
+    }
+}
+
+fn copy_companion_files(source_root: &Path, entry_file: &Path, target_root: &Path) -> Result<()> {
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        entry_file: &Path,
+        target_root: &Path,
+    ) -> Result<()> {
+        for item in fs::read_dir(dir).map_err(|error| error.to_string())? {
+            let item = item.map_err(|error| error.to_string())?;
+            let path = item.path();
+            let file_type = item.file_type().map_err(|error| error.to_string())?;
+            if file_type.is_dir() {
+                walk(root, &path, entry_file, target_root)?;
+            } else if file_type.is_file() && path != entry_file {
+                let Ok(rel) = path.strip_prefix(root) else {
+                    continue;
+                };
+                if !base_filter::safe_relative(rel) {
+                    continue;
+                }
+                let bytes = fs::read(&path).map_err(|error| error.to_string())?;
+                write_file(&target_root.join(rel), &bytes, true)?;
+            }
+        }
+        Ok(())
+    }
+    walk(source_root, source_root, entry_file, target_root)
+}
+
+/// Generates a free display name around `name` (preserving a `.filter` suffix if present).
+fn free_base_name(name: &str, taken: &mut BTreeSet<String>) -> String {
+    let trimmed = name.trim();
+    let (stem, ext) = if trimmed.len() > 7 && trimmed[trimmed.len() - 7..].eq_ignore_ascii_case(".filter") {
+        (&trimmed[..trimmed.len() - 7], &trimmed[trimmed.len() - 7..])
+    } else {
+        (trimmed, "")
+    };
+    let stem: String = stem.chars().take(60).collect();
+    let candidate = (1..)
+        .map(|number| {
+            if number == 1 {
+                format!("{stem} 副本{ext}")
+            } else {
+                format!("{stem} 副本 {number}{ext}")
+            }
+        })
+        .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+        .unwrap_or_else(|| format!("{stem} 副本{ext}"));
+    taken.insert(candidate.to_lowercase());
+    candidate
+}
+
+fn validate_base_name(raw: &str, taken: &BTreeSet<String>) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 80 {
+        return Err("基础过滤器名称需要 1–80 个字符".into());
+    }
+    if !valid_windows_name(trimmed) {
+        return Err("基础过滤器名称包含不支持的字符".into());
+    }
+    if taken.contains(&trimmed.to_lowercase()) {
+        return Err(format!("已有同名基础过滤器「{trimmed}」，请换一个名称"));
+    }
+    Ok(trimmed.to_owned())
 }
 
 /// The scheme settings without the base filter reference.
@@ -1026,13 +1212,13 @@ fn package_profile(
     package: &Package,
     index: usize,
     provided: &[BaseFilter],
+    renames: &[Option<(String, String)>],
     league: Option<&str>,
     leagues: &[String],
 ) -> Result<Value> {
     let entry = &package.manifest.schemes[index];
     let mut profile: Value = engine::call("validate", entry.profile.clone())?;
-    let current = profile["league"].as_str().unwrap_or_default();
-    let moved = !current.is_empty() && !leagues.iter().any(|known| known == current);
+    let moved = import::needs_league_choice(&profile, leagues)?;
     let Some(fields) = profile.as_object_mut() else {
         return Err("方案包里的方案格式无效".into());
     };
@@ -1047,6 +1233,15 @@ fn package_profile(
             .ok_or("方案包里的方案引用了不存在的基础过滤器")?;
         fields.insert("baseFilter".into(), json!(provided[position]));
         fields.remove("baseFilterHint");
+        if let Some((old_name, new_name)) = &renames[position] {
+            if let Some(overlays) = fields.get_mut("overlays").and_then(Value::as_array_mut) {
+                for overlay in overlays {
+                    if overlay.get("baseName").and_then(Value::as_str) == Some(old_name.as_str()) {
+                        overlay["baseName"] = json!(new_name);
+                    }
+                }
+            }
+        }
     }
     if moved {
         fields.insert(
@@ -1396,10 +1591,12 @@ mod tests {
         );
         assert!(matches!(
             plan.bases.as_slice(),
-            [BaseAction::UpdateCopy { .. }]
+            [BaseAction::Conflict { can_overwrite: true, .. }]
         ));
 
-        let ids = receiver.apply(&second, PackageDecisions::default());
+        let mut decisions = PackageDecisions::default();
+        decisions.base_decisions.insert(0, BaseDecision::Overwrite);
+        let ids = receiver.apply(&second, decisions);
         assert_eq!(ids, [imported.clone()]);
         let scheme = receiver.scheme(&imported);
         assert_eq!(scheme.name, "终局打法");
@@ -1539,11 +1736,9 @@ mod tests {
         assert_eq!(receiver.scheme(&imported).name, "终局");
         assert_eq!(receiver.library.schemes.len(), 2);
 
-        // Keeping the local copy leaves its files alone.
+        // Keeping the local copy (default `Local` decision) leaves its files alone.
         let (mut receiver, _, _) = subscriber(&first);
-        let mut decisions = PackageDecisions::default();
-        decisions.base_keeps.insert(0);
-        receiver.apply(&second, decisions);
+        receiver.apply(&second, PackageDecisions::default());
         assert_ne!(
             receiver.registry.filters[0].content.as_deref(),
             Some(content.as_str())
@@ -1626,8 +1821,8 @@ mod tests {
         assert!(plan.review);
         assert!(matches!(
             &plan.bases[0],
-            BaseAction::Choose { source, base, .. }
-                if source == "国际服订阅" && *base == subscribed
+            BaseAction::Conflict { source, base, can_overwrite: false, suggested_name, .. }
+                if source == "国际服订阅" && *base == subscribed && suggested_name == "Subscribed Example 副本"
         ));
         let imported = receiver.apply(&first, PackageDecisions::default())[0].clone();
         assert_eq!(
@@ -1664,20 +1859,111 @@ mod tests {
             BaseFilter::Imported { .. }
         ));
 
-        // Asking for the package's copy stores one beside the subscription.
+        // Renaming stores a separate imported copy beside the subscription; overwriting a subscription is refused.
         let mut receiver = World::new();
         receiver.subscription("Show\n\tSetFontSize 30\n");
+        let mut bad = PackageDecisions::default();
+        bad.base_decisions.insert(0, BaseDecision::Overwrite);
+        let mut package = receiver.store.open_package(&first).unwrap();
+        let err = receiver
+            .store
+            .import_package(
+                &mut receiver.library,
+                &mut receiver.registry,
+                &mut package,
+                &bad,
+                &leagues(),
+            )
+            .unwrap_err();
+        assert!(err.contains("不能覆盖"), "{err}");
+
         let mut decisions = PackageDecisions::default();
-        decisions.base_copies.insert(0);
+        decisions.base_decisions.insert(
+            0,
+            BaseDecision::Rename {
+                name: "朋友的订阅底板".into(),
+            },
+        );
         let imported = receiver.apply(&first, decisions)[0].clone();
         assert_eq!(
             receiver.scheme(&imported).profile["baseFilter"]["kind"],
             "imported"
         );
+        assert_eq!(
+            receiver.scheme(&imported).profile["baseFilter"]["name"],
+            "朋友的订阅底板"
+        );
+    }
+
+    #[test]
+    fn local_base_conflict_supports_local_overwrite_and_rename_with_overlay_update() {
+        let mut sender = World::new();
+        fs::create_dir_all(&sender.game).unwrap();
+        let sender_file = sender.game.join("MyBase.filter");
+        fs::write(&sender_file, "Show\n\tBaseType == \"Gold\"\n\tSetFontSize 44\n").unwrap();
+        let sender_base = BaseFilter::from_file(&sender_file).unwrap();
+        let mut sender_profile = profile(Some(&sender_base), json!([]));
+        sender_profile["overlays"] = json!([{
+            "id": "edit-gold",
+            "baseName": "MyBase.filter",
+            "conditions": ["BaseType == \"Gold\""],
+            "hidden": true,
+            "enabled": true,
+            "effects": {}
+        }]);
+        sender.add("自定义方案", sender_profile, BTreeMap::new());
+        let path = sender.export(&["自定义方案"], None);
+
+        // 1. Default `Local` uses receiver's own local file untouched.
+        let mut receiver = World::new();
+        fs::create_dir_all(&receiver.game).unwrap();
+        let local_file = receiver.game.join("MyBase.filter");
+        fs::write(&local_file, "Show\n\tBaseType == \"Gold\"\n\tSetFontSize 30\n").unwrap();
+        let plan = receiver.plan(&path);
+        assert!(plan.review);
         assert!(matches!(
-            receiver.registry.filters[0].base,
-            BaseFilter::Imported { .. }
+            &plan.bases[0],
+            BaseAction::Conflict { source, can_overwrite: true, suggested_name, .. }
+                if source == "本地文件" && suggested_name == "MyBase 副本.filter"
         ));
+        let imported = receiver.apply(&path, PackageDecisions::default())[0].clone();
+        assert_eq!(receiver.scheme(&imported).profile["baseFilter"]["kind"], "local");
+        assert!(fs::read_to_string(&local_file).unwrap().contains("SetFontSize 30"));
+
+        // 2. `Overwrite` replaces the receiver's local file content in place.
+        let mut receiver = World::new();
+        fs::create_dir_all(&receiver.game).unwrap();
+        let local_file = receiver.game.join("MyBase.filter");
+        fs::write(&local_file, "Show\n\tBaseType == \"Gold\"\n\tSetFontSize 30\n").unwrap();
+        let mut decisions = PackageDecisions::default();
+        decisions.base_decisions.insert(0, BaseDecision::Overwrite);
+        let imported = receiver.apply(&path, decisions)[0].clone();
+        assert_eq!(receiver.scheme(&imported).profile["baseFilter"]["kind"], "local");
+        assert!(fs::read_to_string(&local_file).unwrap().contains("SetFontSize 44"));
+
+        // 3. `Rename` keeps the receiver's local file untouched and rewrites matching overlay baseName.
+        let mut receiver = World::new();
+        fs::create_dir_all(&receiver.game).unwrap();
+        let local_file = receiver.game.join("MyBase.filter");
+        fs::write(&local_file, "Show\n\tBaseType == \"Gold\"\n\tSetFontSize 30\n").unwrap();
+        let mut decisions = PackageDecisions::default();
+        decisions.base_decisions.insert(
+            0,
+            BaseDecision::Rename {
+                name: "MyBase 副本.filter".into(),
+            },
+        );
+        let imported = receiver.apply(&path, decisions)[0].clone();
+        assert!(fs::read_to_string(&local_file).unwrap().contains("SetFontSize 30"));
+        assert_eq!(receiver.scheme(&imported).profile["baseFilter"]["kind"], "imported");
+        assert_eq!(
+            receiver.scheme(&imported).profile["baseFilter"]["name"],
+            "MyBase 副本.filter"
+        );
+        assert_eq!(
+            receiver.scheme(&imported).profile["overlays"][0]["baseName"],
+            "MyBase 副本.filter"
+        );
     }
 
     #[test]
@@ -1824,28 +2110,59 @@ mod tests {
         assert_eq!(manifest(&path).bases[0].id, identity);
         assert_eq!(sender.registry.filters.len(), 1);
 
-        // A receiver who already downloaded that version uses the download.
+        // 1. A receiver who already downloaded another version uses their local downloaded filter with no prompt.
         let mut receiver = World::new();
         let cached_root = receiver
             .store
             .root
             .join("base-filters")
             .join("neversink")
-            .join("0.2.0");
+            .join("0.3.0");
         fs::create_dir_all(&cached_root).unwrap();
-        fs::write(cached_root.join("Strict.filter"), "Show\n# 0.2.0\n").unwrap();
+        fs::write(cached_root.join("Strict.filter"), "Show\n# 0.3.0\n").unwrap();
         fs::write(cached_root.join("entries.json"), "[\"Strict.filter\"]").unwrap();
         let plan = receiver.plan(&path);
         assert!(!plan.review);
         assert!(matches!(
             &plan.bases[0],
-            BaseAction::Same { source, .. } if source == "NeverSink · 0.2.0"
+            BaseAction::Same { source, .. } if source == "NeverSink · 0.3.0"
         ));
         receiver.apply(&path, PackageDecisions::default());
         assert_eq!(
             receiver.library.schemes[0].profile["baseFilter"]["kind"],
             "downloaded"
         );
+        assert_eq!(
+            receiver.library.schemes[0].profile["baseFilter"]["version"],
+            "0.3.0"
+        );
+
+        // 2. A receiver with no local download seeds the package filter directly into the download directory
+        //    and binds it as `BaseFilter::Downloaded` for immediate use and subsequent automatic updates.
+        let mut fresh = World::new();
+        let plan = fresh.plan(&path);
+        assert!(!plan.review);
+        assert!(matches!(
+            &plan.bases[0],
+            BaseAction::SeedDownload { source, version, .. } if source == "neversink" && version == "0.2.0"
+        ));
+        fresh.apply(&path, PackageDecisions::default());
+        let scheme = &fresh.library.schemes[0];
+        assert!(matches!(
+            Store::downloaded_base(scheme),
+            Some(BaseFilter::Downloaded { source, version, entry, .. })
+                if source == "neversink" && version == "0.2.0" && entry == "Strict.filter"
+        ));
+        let (text, _) = fresh.store.prepare_filter(scheme, None).unwrap();
+        assert!(text.contains("# 0.2.0"));
+        assert!(fresh
+            .store
+            .root
+            .join("base-filters")
+            .join("neversink")
+            .join("0.2.0")
+            .join(".partial")
+            .is_file());
     }
 
     #[test]
@@ -1925,7 +2242,11 @@ mod tests {
         assert_eq!(wire["schemes"][0]["state"], "update");
         assert_eq!(wire["schemes"][0]["localName"], "终局");
         assert_eq!(wire["schemes"][0]["blocked"], false);
-        assert_eq!(wire["bases"][0]["state"], "updateCopy");
+        assert_eq!(wire["bases"][0]["state"], "conflict");
+        assert_eq!(wire["bases"][0]["canOverwrite"], true);
+        assert_eq!(wire["bases"][0]["suggestedName"], "Subscribed Example 副本");
+        assert_eq!(wire["needsLeague"], false);
+        assert_eq!(wire["needs_league"], Value::Null);
         assert_eq!(wire["server"], "international");
 
         let decisions: PackageDecisions = serde_json::from_value(json!({
@@ -1933,17 +2254,166 @@ mod tests {
             "names": {"1": "另起的名称"},
             "schemeSkips": [3],
             "schemeCopies": [5],
-            "baseKeeps": [0],
-            "baseCopies": [1]
+            "baseDecisions": {
+                "0": { "mode": "overwrite" },
+                "1": { "mode": "rename", "name": "底板 副本" }
+            }
         }))
         .unwrap();
         assert_eq!(decisions.league.as_deref(), Some("Standard"));
         assert_eq!(decisions.names[&1], "另起的名称");
         assert_eq!(decisions.scheme_skips.into_iter().collect::<Vec<_>>(), [3]);
         assert_eq!(decisions.scheme_copies.into_iter().collect::<Vec<_>>(), [5]);
-        assert_eq!(decisions.base_keeps.into_iter().collect::<Vec<_>>(), [0]);
-        assert_eq!(decisions.base_copies.into_iter().collect::<Vec<_>>(), [1]);
+        assert_eq!(decisions.base_decisions[&0], BaseDecision::Overwrite);
+        assert_eq!(
+            decisions.base_decisions[&1],
+            BaseDecision::Rename {
+                name: "底板 副本".into()
+            }
+        );
         // A key the dialogs never send is a programming error, not something to ignore.
         assert!(serde_json::from_value::<PackageDecisions>(json!({"schemeSkip": [0]})).is_err());
+    }
+
+    #[test]
+    fn historical_game_version_stays_isolated_in_mixed_package_and_share_code_resolves_downloads() {
+        let mut sender = World::new();
+        let legacy_profile = json!({
+            "schemaVersion": 2,
+            "gameVersion": "0.5.5",
+            "server": "international",
+            "league": "Forbidden Rites",
+            "strictness": 2,
+            "style": "default",
+            "locale": "cn",
+            "rules": [{
+                "id": "legacy-rune",
+                "name": "0.5.5 符文",
+                "enabled": true,
+                "hidden": false,
+                "target": { "itemIds": ["rune-of-acrobatics"] },
+                "effects": { "font": { "fontSize": 40 } }
+            }],
+            "skippedItemIds": []
+        });
+        let current_profile = json!({
+            "schemaVersion": 3,
+            "gameVersion": "1.0.0",
+            "server": "international",
+            "league": "Conquerors of Wraeclast",
+            "strictness": 2,
+            "style": "default",
+            "locale": "cn",
+            "rules": [rule("current-rule", 42)],
+            "skippedItemIds": []
+        });
+        sender.add("历史方案", legacy_profile, BTreeMap::new());
+        sender.add("新赛季方案", current_profile, BTreeMap::new());
+        let path = sender.export(&["历史方案", "新赛季方案"], None);
+
+        // Current server only lists 1.0.0 leagues; 0.5.5 scheme stays on 0.5.5 without migration.
+        let mut receiver = World::new();
+        let active_leagues = vec!["Conquerors of Wraeclast".into(), "Standard".into()];
+        let opened = receiver.store.open_package(&path).unwrap();
+        let plan = receiver
+            .store
+            .plan_import(&opened, &receiver.library, &receiver.registry, &active_leagues)
+            .unwrap();
+        assert!(!plan.needs_league);
+        assert!(!plan.review);
+        let mut opened = receiver.store.open_package(&path).unwrap();
+        let ids = receiver
+            .store
+            .import_package(
+                &mut receiver.library,
+                &mut receiver.registry,
+                &mut opened,
+                &PackageDecisions::default(),
+                &active_leagues,
+            )
+            .unwrap();
+        assert_eq!(ids.len(), 2);
+        let legacy = receiver.scheme(&ids[0]);
+        assert_eq!(legacy.profile["gameVersion"], "0.5.5");
+        assert_eq!(legacy.profile["league"], "Forbidden Rites");
+        let (legacy_text, _) = receiver.store.prepare_filter(legacy, None).unwrap();
+        assert!(legacy_text.contains("SetFontSize 40"));
+        let current = receiver.scheme(&ids[1]);
+        assert_eq!(current.profile["gameVersion"], "1.0.0");
+        assert_eq!(current.profile["league"], "Conquerors of Wraeclast");
+
+        // Share code hint resolution finds locally downloaded NeverSink filters automatically.
+        let dl_dir = receiver
+            .store
+            .root
+            .join("base-filters")
+            .join("neversink")
+            .join("1.0.0a");
+        fs::create_dir_all(&dl_dir).unwrap();
+        fs::write(dl_dir.join("Strict.filter"), "Show\n\tSetFontSize 35\n").unwrap();
+        fs::write(dl_dir.join("entries.json"), "[\"Strict.filter\"]").unwrap();
+        let resolved = receiver
+            .store
+            .resolve_hint(&receiver.library, "Strict.filter")
+            .unwrap();
+        assert!(matches!(
+            resolved,
+            BaseFilter::Downloaded { ref source, ref version, .. }
+                if source == "neversink" && version == "1.0.0a"
+        ));
+    }
+
+    #[test]
+    #[ignore = "imports a real package zip; set POE2_PACKAGE_TEST_ZIP to its path"]
+    fn imports_external_package_fixture() {
+        let Ok(zip_path) = std::env::var("POE2_PACKAGE_TEST_ZIP") else {
+            return;
+        };
+        let mut receiver = World::new();
+        let active_leagues = vec!["Conquerors of Wraeclast".into(), "Standard".into()];
+        let opened = receiver.store.open_package(Path::new(&zip_path)).unwrap();
+        let plan = receiver
+            .store
+            .plan_import(&opened, &receiver.library, &receiver.registry, &active_leagues)
+            .unwrap();
+        assert!(!plan.needs_league, "historical 0.5.5 league must not request migration");
+        assert!(!plan.review, "clean fresh import should not require review");
+        let mut opened = receiver.store.open_package(Path::new(&zip_path)).unwrap();
+        let ids = receiver
+            .store
+            .import_package(
+                &mut receiver.library,
+                &mut receiver.registry,
+                &mut opened,
+                &PackageDecisions::default(),
+                &active_leagues,
+            )
+            .unwrap();
+        assert_eq!(ids.len(), opened.manifest.schemes.len());
+        for id in &ids {
+            let scheme = receiver.scheme(id);
+            let gv = scheme.profile["gameVersion"].as_str().unwrap();
+            assert!(gv == "0.5.5" || gv == "1.0.0", "unexpected gameVersion {gv}");
+            assert!(Store::downloaded_base(scheme).is_some(), "expected Downloaded base for {}", scheme.name);
+            let snapshot = json!({
+                "server": "international",
+                "league": scheme.league(),
+                "capturedAt": "2026-12-13T00:00:00.000Z",
+                "expiresAt": "2099-01-01T00:00:00.000Z",
+                "source": "fixture",
+                "rates": { "divineToChaos": 10.0, "divineToExalted": 100.0, "capturedAt": "2026-12-13T00:00:00.000Z", "source": "fixture" },
+                "prices": {
+                    "exalted-orb": { "itemId": "exalted-orb", "amount": 1.0, "currency": "exalted", "confidence": 1.0, "capturedAt": "2026-12-13T00:00:00.000Z", "source": "fixture" },
+                    "chaos-orb": { "itemId": "chaos-orb", "amount": 10.0, "currency": "exalted", "confidence": 1.0, "capturedAt": "2026-12-13T00:00:00.000Z", "source": "fixture" },
+                    "orb-of-annulment": { "itemId": "orb-of-annulment", "amount": 30.0, "currency": "exalted", "confidence": 1.0, "capturedAt": "2026-12-13T00:00:00.000Z", "source": "fixture" },
+                    "divine-orb": { "itemId": "divine-orb", "amount": 100.0, "currency": "exalted", "confidence": 1.0, "capturedAt": "2026-12-13T00:00:00.000Z", "source": "fixture" }
+                }
+            });
+            let preview = receiver.store.preview(scheme.profile.clone(), Some(snapshot)).unwrap();
+            let text = preview["filterFile"].as_str().unwrap();
+            assert!(!text.is_empty(), "generated empty filter for {}", scheme.name);
+            println!("  OK: {} | gameVersion={gv} | league={} | {} bytes", scheme.name, scheme.league(), text.len());
+        }
+        println!("Successfully imported {} schemes from {zip_path}", ids.len());
     }
 }

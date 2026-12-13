@@ -40,6 +40,8 @@ pub const DOWNLOAD_CANCELLED: &str = "已取消下载";
 const REGISTRY: &str = "base-filters.json";
 /// Copies stored from scheme packages, below `base-filters/`.
 pub(crate) const IMPORTED: &str = "imported";
+/// Marker inside a download version directory seeded from a scheme package rather than a full release archive.
+const PARTIAL_MARKER: &str = ".partial";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -863,7 +865,7 @@ impl ReleaseCache {
             .latest(client, source, &DownloadControl::default())?
             .tag_name
             .clone();
-        let cached = cached_entries(data_root, source.id, &version)?;
+        let cached = full_cached_entries(data_root, source.id, &version)?;
         if !cached.is_empty() {
             return Ok(cached
                 .into_iter()
@@ -1047,7 +1049,7 @@ fn download_release(
     release: &Release,
     control: &DownloadControl,
 ) -> Result<Vec<BaseFilter>> {
-    let cached = cached_entries(data_root, source.id, &release.tag_name)?;
+    let cached = full_cached_entries(data_root, source.id, &release.tag_name)?;
     if !cached.is_empty() {
         return Ok(cached);
     }
@@ -1148,6 +1150,106 @@ fn read_chunks(
     Ok(bytes)
 }
 
+fn full_cached_entries(data_root: &Path, source: &str, version: &str) -> Result<Vec<BaseFilter>> {
+    if data_root
+        .join("base-filters")
+        .join(source)
+        .join(version)
+        .join(PARTIAL_MARKER)
+        .exists()
+    {
+        return Ok(vec![]);
+    }
+    cached_entries(data_root, source, version)
+}
+
+pub fn is_known_source(id: &str) -> bool {
+    DownloadSource::find(id).is_ok()
+}
+
+/// Copies a downloaded-origin base filter from a scheme package into the download cache so it works
+/// immediately as `BaseFilter::Downloaded` and participates in automatic updates.
+pub fn seed_downloaded(
+    data_root: &Path,
+    source: &str,
+    version: &str,
+    entry: &str,
+    extract: impl FnOnce(&Path) -> Result<()>,
+) -> Result<BaseFilter> {
+    DownloadSource::find(source)?;
+    if !version_valid(version) {
+        return Err("方案包里的基础过滤器版本无效".into());
+    }
+    let normalized_entry = entry.replace('\\', "/");
+    let entry_path = Path::new(&normalized_entry);
+    if !safe_relative(entry_path) {
+        return Err("方案包里的基础过滤器路径无效".into());
+    }
+    let name = entry_path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("方案包里的基础过滤器名称无效")?
+        .to_owned();
+
+    let root = data_root.join("base-filters").join(source);
+    fs::create_dir_all(&root)
+        .map_err(|error| format!("无法创建下载目录「{}」：{error}", root.display()))?;
+    let staging = tempfile::tempdir_in(&root).map_err(|error| error.to_string())?;
+    extract(staging.path())?;
+    read_filter(&staging.path().join(entry_path))?;
+
+    let installed = root.join(version);
+    let manifest = installed.join("entries.json");
+    let was_full = manifest.is_file() && !installed.join(PARTIAL_MARKER).exists();
+    fs::create_dir_all(&installed)
+        .map_err(|error| format!("无法创建下载目录「{}」：{error}", installed.display()))?;
+
+    copy_dir_contents(staging.path(), &installed)?;
+
+    let mut entries: Vec<String> = match fs::read(&manifest) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(format!("无法读取下载缓存：{error}")),
+    };
+    if !entries
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(&normalized_entry))
+    {
+        entries.push(normalized_entry.clone());
+    }
+    entries.sort_by_cached_key(|item| (item.contains('/'), item.to_lowercase()));
+    fs::write(
+        &manifest,
+        serde_json::to_vec(&entries).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    if !was_full {
+        fs::write(installed.join(PARTIAL_MARKER), b"").map_err(|error| error.to_string())?;
+    }
+
+    Ok(BaseFilter::Downloaded {
+        source: source.to_owned(),
+        version: version.to_owned(),
+        entry: normalized_entry,
+        name,
+    })
+}
+
+fn copy_dir_contents(from: &Path, to: &Path) -> Result<()> {
+    for entry in fs::read_dir(from).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        let target = to.join(entry.file_name());
+        if file_type.is_dir() {
+            fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+            copy_dir_contents(&entry.path(), &target)?;
+        } else if file_type.is_file() {
+            fs::copy(entry.path(), &target).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn cached_entries(data_root: &Path, source: &str, version: &str) -> Result<Vec<BaseFilter>> {
     let root = data_root.join("base-filters").join(source).join(version);
     let manifest = root.join("entries.json");
@@ -1236,16 +1338,27 @@ fn cache_archive(
     .map_err(|error| error.to_string())?;
     let installed = root.join(version);
     if installed.exists() {
-        let existing = cached_entries(data_root, source, version)?;
-        if !existing.is_empty() {
-            return Ok(existing);
+        let partial = installed.join(PARTIAL_MARKER).exists();
+        if !partial {
+            let existing = cached_entries(data_root, source, version)?;
+            if !existing.is_empty() {
+                return Ok(existing);
+            }
         }
-        // Keep any incomplete directory available for diagnosis and make room for a fresh copy.
-        fs::rename(
-            &installed,
-            root.join(format!(".incomplete-{}", uuid::Uuid::new_v4())),
-        )
-        .map_err(|error| error.to_string())?;
+        let replaced = root.join(format!(
+            ".{}-{}",
+            if partial { "partial" } else { "incomplete" },
+            uuid::Uuid::new_v4()
+        ));
+        fs::rename(&installed, &replaced).map_err(|error| error.to_string())?;
+        if let Err(error) = fs::rename(staging.path(), &installed) {
+            let _ = fs::rename(&replaced, &installed);
+            return Err(error.to_string());
+        }
+        if partial {
+            let _ = fs::remove_dir_all(replaced);
+        }
+        return cached_entries(data_root, source, version);
     }
     fs::rename(staging.path(), &installed).map_err(|error| error.to_string())?;
     cached_entries(data_root, source, version)
@@ -1435,6 +1548,67 @@ mod tests {
         let error =
             read_chunks(Stalled, None, 1024, Duration::from_millis(100), &control).unwrap_err();
         assert!(error.contains("没有收到数据"), "{error}");
+    }
+
+    #[test]
+    fn seeded_downloaded_filter_loads_merges_and_is_replaced_by_full_archive() {
+        let directory = tempfile::tempdir().unwrap();
+        let seeded = seed_downloaded(
+            directory.path(),
+            SOURCE,
+            "1.0.0a",
+            "Strict.filter",
+            |dir| {
+                fs::write(dir.join("Strict.filter"), "Show\n\tSetFontSize 40\n")
+                    .map_err(|error| error.to_string())
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            seeded,
+            BaseFilter::Downloaded { ref source, ref version, ref entry, ref name }
+                if source == SOURCE && version == "1.0.0a" && entry == "Strict.filter" && name == "Strict.filter"
+        ));
+        assert!(seeded.load(directory.path()).unwrap().text.contains("SetFontSize 40"));
+        assert_eq!(cached_source(directory.path(), SOURCE).unwrap().len(), 1);
+        assert!(full_cached_entries(directory.path(), SOURCE, "1.0.0a")
+            .unwrap()
+            .is_empty());
+
+        // Seeding a second filter of the same version merges into entries.json.
+        seed_downloaded(
+            directory.path(),
+            SOURCE,
+            "1.0.0a",
+            "Regular.filter",
+            |dir| {
+                fs::write(dir.join("Regular.filter"), "Show\n\tSetFontSize 36\n")
+                    .map_err(|error| error.to_string())
+            },
+        )
+        .unwrap();
+        assert_eq!(cached_source(directory.path(), SOURCE).unwrap().len(), 2);
+
+        // Downloading the full archive replaces the partial directory and clears `.partial`.
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut cursor);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("Soft.filter", options).unwrap();
+            zip.write_all(b"Show\n\tSetFontSize 32\n").unwrap();
+            zip.start_file("Strict.filter", options).unwrap();
+            zip.write_all(b"Show\n\tSetFontSize 42\n").unwrap();
+            zip.finish().unwrap();
+        }
+        let full = cache_archive(directory.path(), SOURCE, "1.0.0a", cursor.get_ref(), false).unwrap();
+        assert_eq!(full.len(), 2);
+        assert_eq!(
+            full_cached_entries(directory.path(), SOURCE, "1.0.0a")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(seeded.load(directory.path()).unwrap().text.contains("SetFontSize 42"));
     }
 
     #[test]

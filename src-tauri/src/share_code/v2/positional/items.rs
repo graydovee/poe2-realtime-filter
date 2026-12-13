@@ -151,9 +151,13 @@ pub(super) fn catalog_by_version(written: Option<u32>) -> Result<&'static Catalo
 }
 
 pub(super) fn catalog_for_share(share: &Share) -> Result<&'static Catalog> {
+    let game_version_field = share.profile.get("gameVersion").and_then(|v| v.as_str());
     let league = share.profile.get("league").and_then(|v| v.as_str());
-    let game_version: String = engine::call("resolveGameVersion", json!({ "league": league }))
-        .map_err(|error| format!("无法解析方案所属的游戏版本：{error}"))?;
+    let game_version: String = engine::call(
+        "resolveGameVersion",
+        json!({ "gameVersion": game_version_field, "league": league }),
+    )
+    .map_err(|error| format!("无法解析方案所属的游戏版本：{error}"))?;
     let list = CATALOGS.as_ref().map_err(Clone::clone)?;
     list.iter()
         .find(|c| c.game_version == game_version)
@@ -700,7 +704,7 @@ mod tests {
         let share = Share {
             name: "N".into(),
             description: String::new(),
-            profile: json!({"rules":[],"skippedItemIds":["test-0","test-1","test-2"]}),
+            profile: json!({"gameVersion":"1.0.0","rules":[],"skippedItemIds":["test-0","test-1","test-2"]}),
         };
         assert_eq!(pack_body(&share, &catalog), BYTES);
         assert_eq!(unpack_with(BYTES, &catalog, Layout::Plain).unwrap(), share);
@@ -805,7 +809,7 @@ mod tests {
         let mut share = Share {
             name: "自定义方案".into(),
             description: String::new(),
-            profile: json!({"schemaVersion":3,"baseFilterHint":"custom.filter",
+            profile: json!({"schemaVersion":3,"gameVersion":"1.0.0","baseFilterHint":"custom.filter",
                 "rules":[make_rule("stack-id", json!(["test-3","test-0","test-0"])),
                          make_rule("rule-0f3a1c2d-3e4f-4a5b-8c6d-0e1f2a3b4c5d", json!(["test-0","test-3"]))],
                 "skippedItemIds":[]}),

@@ -146,10 +146,10 @@ const PRICES: Array<[itemId: string, exalted: number]> = [
   ["uncut-spirit-gem-20", 4962],
   ["uncut-support-gem-1", 3.063],
   ["uncut-support-gem-5", 23.97],
-  ["unique:silk-robe:temporalis", 1569937],
-  ["unique:utility-belt:mageblood", 90040],
-  ["unique:heavy-belt:headhunter", 37772],
-  ["unique:gold-ring:ventor-s-gamble", 8],
+  ["unique:silk-robe", 1569937],
+  ["unique:utility-belt", 90040],
+  ["unique:heavy-belt", 37772],
+  ["unique:gold-ring", 8],
 ];
 
 function market(league: string, server: GameServer = "international"): MarketSnapshot {
@@ -586,14 +586,18 @@ const handlers: Record<string, Handler> = {
   base_download_offers: () => ({ "NeverSink's filter 2 - 3-STRICT": [{ source: "neversink", label: "NeverSink" }] }),
   inspect_share: ({ code }) => {
     sharedDescription = "分享者写的说明：开荒到中期都适用，崇高石以上高亮。";
+    const tencent = /tencent/i.test(String(code));
     return {
       // 分享码里带 tencent 的当作腾讯服的方案，用来演示跨服务器的确认框。
-      server: /tencent/i.test(String(code)) ? "tencent" : "international",
+      server: tencent ? "tencent" : "international",
       name: `分享方案 ${String(code).slice(-4)}`,
       description: sharedDescription,
       league: "Standard",
+      gameVersion: "1.0.0",
       hasServer: true,
-      catalog: LEAGUE,
+      needsLeague: false,
+      conflict: null,
+      catalog: tencent ? TENCENT_LEAGUE : LEAGUE,
     };
   },
   scheme_import: ({ name }) => {
@@ -634,8 +638,8 @@ const handlers: Record<string, Handler> = {
         { state: "foreign", index: 5, name: "Boss 农场", localName: "Boss 农场" },
       ],
       bases: [
-        { state: "updateCopy", index: 0, name: "NeverSink-6uberplu-poe2" },
-        { state: "choose", index: 1, name: "订阅的过滤器", source: "国际服订阅" },
+        { state: "conflict", index: 0, name: "MyCustomBase.filter", source: "本地文件", canOverwrite: true, suggestedName: "MyCustomBase 副本.filter" },
+        { state: "conflict", index: 1, name: "订阅的过滤器", source: "国际服订阅", canOverwrite: false, suggestedName: "订阅的过滤器 副本" },
       ],
     },
   }),

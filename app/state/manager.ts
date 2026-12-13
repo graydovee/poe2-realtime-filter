@@ -6,7 +6,7 @@ import type { GameServer } from "../../lib/types";
 import { counters } from "./counters";
 import type { AppState } from "./store";
 import type {
-  DownloadOffer, ManagerDialog, ManagerDialogKind, PackageDecisions, PackageImport, PickedPackage, ShareDetails,
+  BaseDecision, DownloadOffer, ManagerDialog, ManagerDialogKind, PackageDecisions, PackageImport, PickedPackage, ShareDetails,
 } from "./types";
 
 export type ManagerState = {
@@ -75,11 +75,15 @@ export type ManagerActions = {
 
 export type ManagerSlice = ManagerState & ManagerActions;
 
-/** 导入前的默认选择：重名的新方案用后端给的空闲名称，其余按默认动作。 */
+/** 导入前的默认选择：重名的新方案用后端给的空闲名称，同名基础过滤器默认使用本机。 */
 function packageImportFrom(picked: PickedPackage): PackageImport {
   const names: Record<number, string> = {};
   for (const scheme of picked.plan.schemes) {
     if (scheme.state === "new" && scheme.conflict) names[scheme.index] = scheme.conflict;
+  }
+  const baseDecisions: Record<number, BaseDecision> = {};
+  for (const base of picked.plan.bases) {
+    if (base.state === "conflict") baseDecisions[base.index] = { mode: "local" };
   }
   return {
     path: picked.path,
@@ -91,8 +95,7 @@ function packageImportFrom(picked: PickedPackage): PackageImport {
     names,
     skips: [],
     copies: [],
-    keeps: [],
-    baseCopies: [],
+    baseDecisions,
   };
 }
 
@@ -102,8 +105,7 @@ function decisionsFrom(state: PackageImport): PackageDecisions {
     names: state.names,
     schemeSkips: state.skips,
     schemeCopies: state.copies,
-    baseKeeps: state.keeps,
-    baseCopies: state.baseCopies,
+    baseDecisions: state.baseDecisions,
   };
 }
 
@@ -116,11 +118,12 @@ function toastOutcome(state: PackageImport) {
     else if (scheme.state === "update" && !scheme.blocked && !state.skips.includes(scheme.index)) updated += 1;
   }
   for (const base of state.plan.bases) {
-    const copy =
+    const decision = state.baseDecisions[base.index];
+    const wrote =
       base.state === "copy" ||
-      (base.state === "choose" && state.baseCopies.includes(base.index)) ||
-      (base.state === "updateCopy" && !state.keeps.includes(base.index));
-    if (copy) stored += 1;
+      base.state === "seedDownload" ||
+      (base.state === "conflict" && (decision?.mode === "overwrite" || decision?.mode === "rename"));
+    if (wrote) stored += 1;
   }
   const parts = [
     added ? `导入 ${added} 个方案` : "",
@@ -316,13 +319,20 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
   },
 
   inspectShare: async () => {
-    const { library, shareCode } = get();
+    const { library, shareCode, importName } = get();
     if (!library) return;
     await get().runManager(async () => {
-      const target = await local<ShareDetails>("inspect_share", { code: shareCode, server: library.server });
-      const matching = target.catalog.leagues.some((season) => season.id === target.league);
-      if (target.server !== library.server || (!target.hasServer && !matching)) {
-        set({ importLeague: !target.hasServer ? target.catalog.defaultLeague : "", importTarget: target });
+      const target = await local<ShareDetails>("inspect_share", {
+        code: shareCode,
+        server: library.server,
+        name: importName.trim() || null,
+      });
+      if (target.server !== library.server || target.needsLeague || target.conflict) {
+        set({
+          importLeague: target.needsLeague ? target.catalog.defaultLeague : "",
+          importName: target.conflict ?? importName,
+          importTarget: target,
+        });
       } else {
         await importConfirmed(target.server);
       }

@@ -49,6 +49,16 @@ export function resolveGameVersion(leagueOrVersion?: string | null): GameVersion
   return CURRENT_GAME_VERSION;
 }
 
+export function isSupportedGameVersion(value: unknown): value is GameVersion {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(VERSION_META, value);
+}
+
+/** 方案所属的游戏大版本：优先读取显式保存的 `gameVersion`，仅旧数据缺省时由 `league` 补齐。 */
+export function profileGameVersion(profile?: { gameVersion?: string | null; league?: string | null } | null): GameVersion {
+  if (profile?.gameVersion && isSupportedGameVersion(profile.gameVersion)) return profile.gameVersion;
+  return resolveGameVersion(profile?.league);
+}
+
 export function gameVersionByCatalogNumber(catalogVersion: number): GameVersion | undefined {
   return VERSION_BY_CATALOG_NUMBER.get(catalogVersion);
 }

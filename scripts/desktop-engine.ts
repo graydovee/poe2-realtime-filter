@@ -6,7 +6,7 @@ import { referenceLeague, tencentCatalog, tencentSnapshot } from "../worker/tenc
 import { generateFilter } from "../lib/filter-engine";
 import { inspectBaseFilter } from "../lib/baseline-effects";
 import { inspectBaseRules } from "../lib/base-overlays";
-import { FALLBACK_SNAPSHOT, allShareCatalogs, getCatalog, resolveGameVersion, shareCatalog } from "../lib/data";
+import { CURRENT_GAME_VERSION, FALLBACK_SNAPSHOT, allShareCatalogs, getCatalog, profileGameVersion, resolveGameVersion, shareCatalog } from "../lib/data";
 import { normalizeLeague } from "../lib/profile";
 import { validateProfile } from "../lib/profile-validation";
 import type { BaseOverlay, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
@@ -38,15 +38,18 @@ const api = {
   types: () => NINJA_TYPES,
   stashTypes: () => NINJA_STASH_TYPES,
   catalog,
-  shareCatalog: (input?: { league?: string; version?: string }) => shareCatalog(input?.version ?? input?.league),
+  shareCatalog: (input?: { league?: string; version?: string; gameVersion?: string }) =>
+    shareCatalog(input?.gameVersion ?? input?.version ?? input?.league),
   shareCatalogs: () => allShareCatalogs(),
-  resolveGameVersion: (input?: { league?: string }) => resolveGameVersion(input?.league),
+  currentGameVersion: () => CURRENT_GAME_VERSION,
+  resolveGameVersion: (input?: { gameVersion?: string; league?: string }) => profileGameVersion(input),
   snapshot: (input: Parameters<typeof internationalSnapshot>[0]) => internationalSnapshot(input, pricedCatalog(input.league)),
   referenceLeague: ({ league, catalog }: { league: string; catalog: LeagueCatalog }) => referenceLeague(league, catalog),
   tencentCatalog,
   tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, pricedCatalog(input.league)),
   validate: validateProfile,
-  baseStyles: ({ text, audio, league }: { text: string; audio: Record<string, string>; league?: string }) => inspectBaseFilter(text, audio, league),
+  baseStyles: ({ text, audio, gameVersion, league }: { text: string; audio: Record<string, string>; gameVersion?: string; league?: string }) =>
+    inspectBaseFilter(text, audio, gameVersion ?? league),
   // 草稿里的修改可以还没填完，这里只读它的结构，不跑方案校验。
   baseRules: ({ text, audio, baseName, overlays }: { text: string; audio: Record<string, string>; baseName: string; overlays: unknown }) =>
     inspectBaseRules(text, audio, baseName, Array.isArray(overlays) ? overlays as BaseOverlay[] : []),

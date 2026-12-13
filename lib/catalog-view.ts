@@ -106,47 +106,36 @@ export function deriveCatalogView(
     marketItemId: item.id,
     matcher: { ...item.matcher, nonUnique: true },
   }));
-  // 传奇条目每件传奇一个，归到「传奇」下对应的叶子：装备、药瓶、咒符、石板和圣物都会出传奇。
-  // 基底上只有一件传奇时按基底匹配，沿用这个基底的条目 ID；有几件时按传奇的名字和基底匹配，各有一个新条目。
+  // 传奇条目按基底合并：每件出了传奇的基底一个条目，归到「传奇」下对应的叶子（装备、药瓶、咒符、石板和圣物都会出传奇）。
   const uniqueVariants: ItemDefinition[] = [];
-  // 按基底合并的旧传奇条目只留给旧方案和旧分享码：读取时展开成这个基底上的全部传奇。
-  const legacyUniqueEntries: ItemDefinition[] = [];
-  const legacyUniqueGroups = new Map<string, ItemDefinition[]>();
+  // 历史按件拆分的传奇条目 ID（unique:<基底ID>:<传奇名>）→ 当前按基底合并后的条目 ID，供旧方案与旧分享码兼容读取。
+  const legacyUniqueAliases = new Map<string, string>();
   for (const item of itemCatalog) {
     const names = metadata.uniques[item.name];
     const path = uniquePaths.get(item.categoryPath.join("/"));
     if (!names || !path || item.ambiguous || !item.matcher.baseType) continue;
     const variants = Object.keys(names).sort();
-    const several = variants.length > 1;
+    const label = variants.join(" / ");
     const localized = (locale: "cn" | "tw") => variants.map((name) => metadata.localizedUniqueNames[name]?.[locale] ?? name).join(" / ");
-    const entries = variants.map((name): ItemDefinition => ({
+    const id = `unique:${item.id}`;
+    uniqueVariants.push({
       ...item,
-      id: several ? `unique:${item.id}:${slug(name)}` : `unique:${item.id}`,
-      name,
-      localeNames: { cn: metadata.localizedUniqueNames[name]?.cn ?? name, tw: metadata.localizedUniqueNames[name]?.tw ?? name, us: name },
+      id,
+      name: label,
+      localeNames: { cn: localized("cn"), tw: localized("tw"), us: label },
       baseLocaleNames: item.localeNames,
       searchNames: Object.values(item.localeNames),
       category: "unique",
       categoryPath: path,
-      // 按名字匹配的条目仍带着基底名：跟随基础特效时按基底在基础过滤器里找样式。
-      matcher: several ? { ...item.matcher, rarity: "Unique", uniqueName: `${name} ${item.name}` } : { ...item.matcher, rarity: "Unique" },
+      matcher: { ...item.matcher, rarity: "Unique" },
       priceable: true,
-      marketKey: `${name} ${item.name}`,
+      marketKey: `${variants[0]} ${item.name}`,
+      uniqueNames: variants,
       dropLevel: undefined,
-      iconUrl: iconUrl(names[name]) ?? item.iconUrl,
-    }));
-    uniqueVariants.push(...entries);
-    if (several) {
-      legacyUniqueGroups.set(`unique:${item.id}`, entries);
-      legacyUniqueEntries.push({
-        ...entries[0],
-        id: `unique:${item.id}`,
-        name: variants.join(" / "),
-        localeNames: { cn: localized("cn"), tw: localized("tw"), us: variants.join(" / ") },
-        matcher: { ...item.matcher, rarity: "Unique" },
-        priceable: false,
-        iconUrl: item.iconUrl,
-      });
+      iconUrl: (variants.length === 1 ? iconUrl(names[variants[0]]) : undefined) ?? item.iconUrl,
+    });
+    if (variants.length > 1) {
+      for (const name of variants) legacyUniqueAliases.set(`unique:${item.id}:${slug(name)}`, id);
     }
   }
   const concreteItems = [...itemCatalog.filter((item) => !equipmentIds.has(item.id) && !item.matcher.class), ...baseVariants, ...uniqueVariants];
@@ -174,13 +163,13 @@ export function deriveCatalogView(
   ];
 
   const activeEquipmentClassVariants = classMatches.map((match) => match.item).filter((item) => equipmentClassVariants.includes(item));
-  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...legacyUniqueEntries, ...activeEquipmentClassVariants];
+  const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...activeEquipmentClassVariants];
   // 只能整类选择的分类（远征日志、任务物品）没有逐件物品，登记的整类条目就是选择器里的条目，放在它所代表的分类下。
   const classOnlyItems = classMatches
     .filter((match) => !match.members.length && !activeEquipmentClassVariants.includes(match.item))
     .map((match) => ({ ...match.item, categoryPath: match.item.categoryPath.slice(0, -1) }));
 
-  return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems], uniques: uniqueVariants, legacyUniqueGroups };
+  return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems], uniques: uniqueVariants, legacyUniqueAliases };
 }
 
 export type CatalogNode = { key: string; path: string[]; items: ItemDefinition[]; children: CatalogNode[] };
@@ -220,7 +209,7 @@ type ShareCatalog = {
   tree: ShareTree;
 };
 type ShareItems = Pick<ReturnType<typeof deriveCatalogView>, "filterItems" | "pickerItems"> & {
-  legacyUniqueGroups?: Map<string, ItemDefinition[]>;
+  legacyUniqueAliases?: Map<string, string>;
 };
 
 const pathKey = (path: ShareGroup["path"]) => JSON.stringify(path);
@@ -353,23 +342,27 @@ export function allocateShareTree(previous: ShareTreeData, previousGroups: Share
 
 /**
  * 导出用当前槽位和分类树。导入可访问已有路径和别名，退役槽位投影为 null。
- * activeSlots 是地址表里仍然存在的物品的槽位：物品改类后，旧分享码里整选它原来的分类，展开的仍是原来那些物品。
- * 按基底合并的旧传奇条目的槽位只留给槽位列表，不在整选范围里。
+ * activeSlots 是地址表里仍然存在的当前物品槽位：物品改类后，旧分享码里整选它原来的分类，展开的仍是原来那些物品。
+ * 历史按件拆分的传奇槽位映射到对应基底条目供解码兼容，不在整选范围里。
  */
 export function projectShareCatalog(groups: ShareGroups, view: ShareItems, ordinals: unknown): ShareCatalog {
   const indexed = indexShareGroups(groups);
   const { tree, groupPaths } = indexShareTree(ordinals, indexed);
   const paths = currentPaths(view);
   const current = currentAddresses(indexed, paths);
-  const legacy = view.legacyUniqueGroups;
+  const aliases = view.legacyUniqueAliases;
   return {
     groups: [...indexed.values()].map(({ id, path, bySlot }) => {
-      const slots = bySlot.map((itemId) => paths.has(itemId) ? itemId : null);
+      const slots = bySlot.map((itemId) => {
+        if (paths.has(itemId)) return itemId;
+        const canonical = aliases?.get(itemId);
+        return canonical && paths.has(canonical) ? canonical : null;
+      });
       return {
         id,
         slots,
         path: path === null ? null : groupPaths.get(id)!,
-        activeSlots: slots.flatMap((itemId, slot) => itemId === null || legacy?.has(itemId) ? [] : [slot]),
+        activeSlots: bySlot.flatMap((itemId, slot) => paths.has(itemId) ? [slot] : []),
       };
     }),
     current,

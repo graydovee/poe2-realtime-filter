@@ -741,6 +741,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       schemeName: scheme?.name ?? "",
       schemeDescription: scheme?.description ?? "",
       leagueCatalog: catalog,
+      leagueCatalogServer: catalog ? target : null,
       profile: draft
         ? { ...draft, server: target }
         : { ...structuredClone(DEFAULT_PROFILE), server: target, league, originalLeague: league },

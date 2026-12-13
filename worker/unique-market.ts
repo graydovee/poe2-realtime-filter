@@ -17,7 +17,7 @@ type Line = { name?: unknown; baseType?: unknown; primaryValue?: unknown; listin
 const listings = (line: Line) => Number(line.listingCount);
 
 /**
- * poe.ninja 交易站的传奇挂牌，每件传奇一条报价。返回报价和响应里出现过的传奇条目：
+ * poe.ninja 交易站的传奇挂牌，按基底汇总报价（同基底多件传奇取最高价）。返回报价和响应里出现过的传奇基底条目：
  * 停在最低挂单价、挂牌太少或者只剩腐化行的传奇没有报价，调用方据此清掉它原来的报价。
  */
 export function parseStash(payload: unknown, catalog: ItemDefinition[], capturedAt: string): StashQuotes {
@@ -26,36 +26,55 @@ export function parseStash(payload: unknown, catalog: ItemDefinition[], captured
   const { core, lines } = (payload ?? {}) as { core?: { primary?: unknown; rates?: { exalted?: unknown } }; lines?: unknown };
   if (!Array.isArray(lines) || typeof core?.primary !== "string" || !QUOTE_CURRENCIES.has(core.primary)) return { prices, covered: [] };
   const primary = core.primary as Currency;
-  const byKey = new Map(catalog.filter((item) => item.priceable && !item.ambiguous && item.category === "unique")
-    .map((item) => [item.marketKey.toLowerCase(), item] as const));
+  type VariantEntry = { item: ItemDefinition; variantName: string; variantKey: string };
+  const byKey = new Map<string, VariantEntry>();
+  const byName = new Map<string, VariantEntry[]>();
+  for (const item of catalog) {
+    if (!item.priceable || item.ambiguous || item.category !== "unique" || !item.matcher.baseType) continue;
+    const names = item.uniqueNames?.length ? item.uniqueNames : [item.name];
+    for (const variantName of names) {
+      const variantKey = `${variantName} ${item.matcher.baseType}`.toLowerCase();
+      const entry: VariantEntry = { item, variantName, variantKey };
+      byKey.set(variantKey, entry);
+      const lowerName = variantName.toLowerCase();
+      byName.set(lowerName, [...(byName.get(lowerName) ?? []), entry]);
+    }
+  }
   // 谁都能挂的最低价是 1 枚崇高石，停在那里说明不了传奇的价值。
   const exalted = primary === "divine" ? core.rates?.exalted : 1;
   const floor = positive(exalted) ? 1.01 / exalted : 0;
   const quote = (item: ItemDefinition, line: Line): MarketSnapshot["prices"][string] =>
     ({ itemId: item.id, amount: line.primaryValue as number, currency: primary, confidence: 0.9, capturedAt, source: UNIQUE_SOURCE });
-  const byName = new Map<string, ItemDefinition[]>();
-  for (const item of byKey.values()) byName.set(item.name.toLowerCase(), [...(byName.get(item.name.toLowerCase()) ?? []), item]);
+  const variantLines = new Map<string, Line>();
   const rowsByName = new Map<string, Line[]>();
   const onItsOwnBase = new Set<string>();
   for (const line of lines as Line[]) {
     const name = String(line.name).toLowerCase();
-    const item = byKey.get(`${line.name} ${line.baseType}`.toLowerCase());
-    // 响应里出现过的传奇都在覆盖范围内：没有报价的，它原来的报价也一并清掉。
-    for (const entry of item ? [item] : byName.get(name) ?? []) covered.add(entry.id);
-    if (item) onItsOwnBase.add(item.id);
+    const exact = byKey.get(`${line.name} ${line.baseType}`.toLowerCase());
+    // 响应里出现过的传奇基底都在覆盖范围内：没有有效报价时，它原来的报价也一并清掉。
+    for (const entry of exact ? [exact] : byName.get(name) ?? []) covered.add(entry.item.id);
+    if (exact) onItsOwnBase.add(exact.variantKey);
     if (line.corrupted || !(listings(line) >= MIN_UNIQUE_LISTINGS) || !(Number(line.primaryValue) > floor)) continue;
-    if (item) {
-      if (!prices[item.id]) prices[item.id] = quote(item, line);
+    if (exact) {
+      if (!variantLines.has(exact.variantKey)) variantLines.set(exact.variantKey, line);
     } else {
       rowsByName.set(name, [...(rowsByName.get(name) ?? []), line]);
     }
   }
   // poe.ninja 把一件传奇记在别的基底下、它自己的基底一行都没有时，取同名行里挂牌最多的一行。
-  for (const item of byKey.values()) {
-    if (onItsOwnBase.has(item.id)) continue;
-    const rows = rowsByName.get(item.name.toLowerCase());
+  for (const entry of byKey.values()) {
+    if (onItsOwnBase.has(entry.variantKey)) continue;
+    const rows = rowsByName.get(entry.variantName.toLowerCase());
     if (!rows?.length) continue;
-    prices[item.id] = quote(item, rows.reduce((best, row) => listings(row) > listings(best) ? row : best));
+    variantLines.set(entry.variantKey, rows.reduce((best, row) => listings(row) > listings(best) ? row : best));
+  }
+  // 同一基底上有几件传奇时，过滤器只能按基底匹配，取这几件里的最高报价。
+  for (const [variantKey, line] of variantLines) {
+    const item = byKey.get(variantKey)!.item;
+    const current = prices[item.id];
+    if (!current || (line.primaryValue as number) > current.amount) {
+      prices[item.id] = quote(item, line);
+    }
   }
   return { prices, covered: [...covered] };
 }

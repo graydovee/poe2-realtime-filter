@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronRight, Coins, Gem, Layers, Package, SearchX,
 import { canFollowBaselineItem } from "../../lib/baseline-effects";
 import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
-import { getCatalog, marketItemId } from "../../lib/data";
+import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
 import { CURRENCY_ITEMS, CURRENCY_SYMBOLS, itemPrice, type CurrencyPoint } from "../../lib/pricing";
 import type { Currency, FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
 import { useAppStore, useEditorMarket } from "../state/store";
@@ -165,8 +165,8 @@ type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boo
 );
 
 function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
-  const league = useAppStore((state) => state.profile.league);
-  const catalog = useMemo(() => getCatalog(league), [league]);
+  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
+  const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
   const items = customItems ?? catalog.pickerItems;
   const [query, setQuery] = useState("");
   const [path, setPath] = useState<string[]>([]);
@@ -189,7 +189,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   const scope = search ? matching : catalogItems(current);
   const stackables = scope.filter((item) => item.stackable);
   const canBatch = Boolean(search || path.length);
-  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE, league) : "全部物品";
+  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE, gameVersion) : "全部物品";
   const count = (items: ItemDefinition[]) => items.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
 
   // 每个分类的物品总数只和目录有关，算一次就够。
@@ -206,7 +206,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   }, [tree]);
 
   // 每个分类的图标：分类自己的图片，没有的用分类下第一件带图标的物品的图标。
-  const icons = useMemo(() => catalogIcons(tree, league), [tree, league]);
+  const icons = useMemo(() => catalogIcons(tree, gameVersion), [tree, gameVersion]);
 
   const rows = useMemo(() => {
     const list: TreeRow[] = [];
@@ -576,7 +576,7 @@ export function ItemPickerDialog() {
   if (typeof target !== "string") {
     const rule = profile.rules.find((entry) => entry.id === target.ruleId);
     if (!rule) return null;
-    const catalog = getCatalog(profile.league);
+    const catalog = getCatalog(profileGameVersion(profile));
     const candidates = target.itemIds
       ? target.itemIds.flatMap((id) => catalog.filterItemsById.get(id) ?? [])
       : catalog.pickerItems;

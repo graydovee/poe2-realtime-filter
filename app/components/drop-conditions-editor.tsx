@@ -1,6 +1,6 @@
 "use client";
 
-import { getCatalog } from "../../lib/data";
+import { getCatalog, profileGameVersion } from "../../lib/data";
 import {
   DROP_FIELDS,
   DROP_KEYS,
@@ -27,10 +27,10 @@ export function DropConditionsEditor({
   rule: FilterRule;
   onChange: (patch: Partial<FilterRule["target"]>) => void;
 }) {
-  const league = useAppStore((state) => state.profile.league);
-  const catalog = getCatalog(league);
+  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
+  const catalog = getCatalog(gameVersion);
   const drop = rule.target.dropConditions ?? {};
-  const issue = dropConditionsIssue(rule, league);
+  const issue = dropConditionsIssue(rule, gameVersion);
   const invalidStackIds = drop.stackSize?.enabled
     ? rule.target.itemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
     : [];

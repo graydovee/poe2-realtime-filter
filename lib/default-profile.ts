@@ -1,8 +1,9 @@
-import { DEFAULT_RULES } from "./data";
+import { CURRENT_GAME_VERSION, DEFAULT_RULES } from "./data";
 import type { FilterProfile } from "./types";
 
 export const DEFAULT_PROFILE: FilterProfile = {
   schemaVersion: 2,
+  gameVersion: CURRENT_GAME_VERSION,
   league: "Standard",
   originalLeague: "Standard",
   strictness: 2,

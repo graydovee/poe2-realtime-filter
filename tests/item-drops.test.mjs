@@ -11,8 +11,8 @@ const metadata = JSON.parse(readFileSync("data/versions/1.0.0/item-drop-metadata
 const pickerIds = new Set(data.PICKER_ITEMS.map((item) => item.id));
 const pathOf = (id) => data.FILTER_ITEMS_BY_ID.get(id)?.categoryPath.join("/");
 const idByName = (name) => catalog.items.find((item) => item.name === name)?.id;
-// 某个基底上的传奇在选择器里的条目名字，每件传奇一个条目。
-const uniqueNames = (base) => data.PICKER_ITEMS.filter((item) => item.category === "unique" && item.matcher.baseType === base).map((item) => item.name).sort();
+// 某个基底上的传奇在选择器里按基底合并为一个条目，其 uniqueNames 列出该基底上的全部传奇名。
+const uniqueNames = (base) => data.PICKER_ITEMS.find((item) => item.category === "unique" && item.matcher.baseType === base)?.uniqueNames ?? [];
 const build = (rules, skippedItemIds = []) => validateProfile({ ...DEFAULT_PROFILE, rules, skippedItemIds });
 const itemRule = (id, itemIds, overrides = {}) => makeRule({ id, name: id, target: { itemIds }, ...overrides });
 
@@ -104,11 +104,11 @@ test("传奇清单照物品列表", () => {
   assert.ok(uniques("Diamond").includes("Megalomaniac") && uniques("Diamond").includes("From Nothing"));
   assert.deepEqual(metadata.localizedUniqueNames["Megalomaniac"], { cn: "妄想症", tw: "妄想症" });
   assert.deepEqual(metadata.localizedUniqueNames["From Nothing"], { cn: "无根之源", tw: "從無到有" });
-  // 钻石上有 7 件传奇，每件一个条目，按传奇的名字和基底匹配。
+  // 钻石上有 7 件传奇，按基底合并为一个条目，按基底精确匹配。
   assert.deepEqual(uniqueNames("Diamond"), ["Controlled Metamorphosis", "Flesh Crucible", "From Nothing", "Heart of the Well", "Megalomaniac", "Prism of Belief", "The Adorned"]);
-  assert.equal(pathOf("unique:diamond:megalomaniac"), "uniques/accessories/jewels");
-  assert.deepEqual(data.FILTER_ITEMS_BY_ID.get("unique:diamond:megalomaniac").matcher, { baseType: "Diamond", rarity: "Unique", uniqueName: "Megalomaniac Diamond" });
-  assert.deepEqual(data.FILTER_ITEMS_BY_ID.get("unique:diamond:megalomaniac").baseLocaleNames, data.FILTER_ITEMS_BY_ID.get("diamond").localeNames);
+  assert.equal(pathOf("unique:diamond"), "uniques/accessories/jewels");
+  assert.deepEqual(data.FILTER_ITEMS_BY_ID.get("unique:diamond").matcher, { baseType: "Diamond", rarity: "Unique" });
+  assert.deepEqual(data.FILTER_ITEMS_BY_ID.get("unique:diamond").baseLocaleNames, data.FILTER_ITEMS_BY_ID.get("diamond").localeNames);
   // Blessed Bonds、Forgotten By Time、The Road Warrior 的基底和译名按物品列表，图标取物品详情。
   for (const [base, name, cn, tw, leaf] of [
     ["Linen Wraps", "Blessed Bonds", "蒙福的羁绊", "祝福之絆", "uniques/equipment/gloves"],
@@ -117,10 +117,10 @@ test("传奇清单照物品列表", () => {
   ]) {
     assert.ok(uniques(base).includes(name), name);
     assert.deepEqual(metadata.localizedUniqueNames[name], { cn, tw });
-    const entry = data.PICKER_ITEMS.find((item) => item.category === "unique" && item.name === name);
-    assert.ok(entry, name);
+    const entry = data.PICKER_ITEMS.find((item) => item.category === "unique" && item.matcher.baseType === base);
+    assert.ok(entry && entry.uniqueNames.includes(name), name);
     assert.equal(pathOf(entry.id), leaf, name);
-    assert.equal(itemLabel(entry, "cn"), cn, name);
+    assert.ok(itemLabel(entry, "cn").includes(cn), name);
     assert.match(metadata.uniques[base][name], /^https:\/\/cdn\.poe2db\.tw\/image\//, name);
   }
   // 物品列表里没有的传奇不在目录里。
@@ -132,29 +132,26 @@ test("传奇清单照物品列表", () => {
   for (const name of ["Siegebreaker", "Kaom's Roots", "The Fallen Formation", "Thunderstep", "Oro's Sacrifice", "Belmund's Bane"]) {
     assert.equal(Object.values(metadata.uniques).some((variants) => name in variants), true, name);
   }
-  // 药瓶、咒符、石板和圣物上的传奇也各归「传奇」下对应的叶子，每件传奇一个条目。
-  const uniqueLeaf = (base, name) => pathOf(data.PICKER_ITEMS.find((item) => item.category === "unique" && item.name === name && item.matcher.baseType === base).id);
+  // 药瓶、咒符、石板和圣物上的传奇也各归「传奇」下对应的叶子，按基底合并。
+  const uniqueLeaf = (base, name) => pathOf(data.PICKER_ITEMS.find((item) => item.category === "unique" && item.uniqueNames.includes(name) && item.matcher.baseType === base).id);
   assert.equal(uniqueLeaf("Golden Charm", "Rite of Passage"), "uniques/accessories/charms");
   assert.equal(uniqueLeaf("Ultimate Life Flask", "Olroth's Resolve"), "uniques/accessories/flasks");
   assert.equal(uniqueLeaf("Irradiated Tablet", "The Grand Project"), "uniques/misc/tablets");
   assert.equal(uniqueLeaf("Incense Relic", "The Last Flame"), "uniques/misc/relics");
   const count = (leaf) => data.PICKER_ITEMS.filter((item) => item.category === "unique" && pathOf(item.id) === leaf).length;
-  assert.deepEqual(Object.fromEntries(["charms", "flasks"].map((key) => [key, count("uniques/accessories/" + key)])), { charms: 12, flasks: 6 });
-  assert.deepEqual(Object.fromEntries(["tablets", "relics"].map((key) => [key, count("uniques/misc/" + key)])), { tablets: 10, relics: 6 });
+  assert.deepEqual(Object.fromEntries(["charms", "flasks"].map((key) => [key, count("uniques/accessories/" + key)])), { charms: 12, flasks: 5 });
+  assert.deepEqual(Object.fromEntries(["tablets", "relics"].map((key) => [key, count("uniques/misc/" + key)])), { tablets: 7, relics: 6 });
   // 传奇是独立的顶层分类，不在装备下；装备下面只有普通基底。
   assert.ok(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "equipment").every((item) => item.category !== "unique"));
-  assert.equal(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "uniques").length, 476);
-  // 每件传奇的条目都能定价：价格键是传奇名加基底名，和 poe.ninja 的物品 ID 一致。
+  assert.equal(data.PICKER_ITEMS.filter((item) => item.categoryPath[0] === "uniques").length, Object.keys(metadata.uniques).length);
+  // 每条传奇基底条目都能定价，且统一按基底匹配（绝不把传奇名拼进 BaseType）。
   const priced = data.PICKER_ITEMS.filter((item) => item.category === "unique");
-  assert.ok(priced.every((item) => item.priceable && item.marketKey === `${item.name} ${item.matcher.baseType}`));
-  assert.equal(new Set(priced.map((item) => item.marketKey.toLowerCase())).size, priced.length);
-  // 基底上只有一件传奇时条目 ID 沿用基底的，按基底匹配；有几件时按传奇的名字和基底匹配，按基底合并的旧条目只用于读取。
-  const legacy = data.FILTER_ITEMS_BY_ID.get(`unique:${idByName("Silk Robe")}`);
-  assert.ok(legacy && !legacy.priceable && !data.PICKER_ITEMS.some((item) => item.id === legacy.id), "按基底合并的旧条目不在选择器里，也不能定价");
-  assert.deepEqual(data.UNIQUE_GROUPS.get(legacy.id).map((item) => item.id), ["unique:silk-robe:cloak-of-flame", "unique:silk-robe:temporalis"]);
-  assert.deepEqual(["Temporalis", "Cloak of Flame"].map((name) => data.PICKER_ITEMS.find((item) => item.category === "unique" && item.name === name).id), ["unique:silk-robe:temporalis", "unique:silk-robe:cloak-of-flame"]);
-  assert.equal(data.FILTER_ITEMS_BY_ID.get("unique:silk-robe:temporalis").matcher.uniqueName, "Temporalis Silk Robe");
-  assert.equal(data.FILTER_ITEMS_BY_ID.get(`unique:${idByName("Runic Fork")}`).matcher.uniqueName, undefined);
+  assert.ok(priced.every((item) => item.priceable && item.matcher.baseType && item.matcher.rarity === "Unique" && item.uniqueNames?.length > 0));
+  const silkRobe = data.FILTER_ITEMS_BY_ID.get(`unique:${idByName("Silk Robe")}`);
+  assert.ok(silkRobe && silkRobe.priceable && data.PICKER_ITEMS.some((item) => item.id === silkRobe.id));
+  assert.deepEqual(silkRobe.uniqueNames, ["Cloak of Flame", "Temporalis"]);
+  assert.equal(data.LEGACY_UNIQUE_ALIASES.get("unique:silk-robe:temporalis"), silkRobe.id);
+  assert.equal(data.LEGACY_UNIQUE_ALIASES.get("unique:silk-robe:cloak-of-flame"), silkRobe.id);
 });
 
 test("通货、材料和钥匙各在自己的分类里", () => {

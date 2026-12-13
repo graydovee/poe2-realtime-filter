@@ -102,7 +102,7 @@ export function validateProfile(input:unknown):FilterProfile {
  if(p.baseFilterHint!==undefined&&!name(p.baseFilterHint))throw new Error('无效的基础过滤器名称');
  if (p.server !== 'tencent' && (!p.league || !p.originalLeague))throw new Error('无效赛季');
  if(!Array.isArray(p.rules)||p.rules.length>100)throw new Error('自定义规则过多');
- const catalog = getCatalog(p.league);
+ const catalog = getCatalog(p.gameVersion ?? p.league);
  const ids=new Set<string>();
  for(const rule of p.rules)validateRule(rule,ids,catalog);
  if(!Array.isArray(p.overlays)||p.overlays.length>MAX_OVERLAYS)throw new Error('对基础规则的修改过多');

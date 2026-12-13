@@ -8,9 +8,9 @@ import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/dialog";
 import { Field } from "../ui/field";
 import { Input, Textarea } from "../ui/input";
-import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { toast } from "../ui/toast";
+import { ImportLeagueField, ImportNameField, ImportServerNotice } from "./import-fields";
 import { SchemeInfoDialog } from "./scheme-info-dialog";
 
 /** 过滤器方案用到的全部对话框：名称和描述、卸载、删除、导入分享码、导入确认、手动复制分享码。 */
@@ -188,18 +188,33 @@ export function SchemeDialogs() {
           </>
         }
       >
-        {importTarget && !importTarget.hasServer && importTarget.catalog.leagues.length > 0 ? (
-          <Select
-            ariaLabel="导入赛季"
-            value={importLeague}
-            onValueChange={(value) => patch({ importLeague: value })}
-            options={importTarget.catalog.leagues.map(({ id, label }) => ({ value: id, label }))}
-          />
-        ) : (
-          <p className="text-sm text-ink-muted">{importTarget?.league ? `赛季：${importTarget.league}` : "待选赛季"}</p>
-        )}
-        {importTarget?.description && (
-          <p className="text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{importTarget.description}</p>
+        {importTarget && library && (
+          <div className="space-y-3">
+            <ImportServerNotice server={importTarget.server} current={library.server} />
+            {importTarget.conflict && (
+              <ImportNameField
+                value={importName}
+                disabled={busy}
+                onChange={(name) => patch({ importName: name })}
+              />
+            )}
+            {importTarget.needsLeague ? (
+              <ImportLeagueField
+                catalog={importTarget.catalog}
+                value={importLeague}
+                hint="分享码里的赛季在目标服务器不存在，将改用所选赛季。"
+                onChange={(value) => patch({ importLeague: value })}
+              />
+            ) : (
+              <p className="text-sm text-ink-muted">
+                {importTarget.league ? `赛季：${importTarget.league}` : "待选赛季"}
+                {importTarget.gameVersion ? `（${importTarget.gameVersion}）` : ""}
+              </p>
+            )}
+            {importTarget.description && (
+              <p className="text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{importTarget.description}</p>
+            )}
+          </div>
         )}
         {error && (
           <p role="alert" className="text-sm text-ember">

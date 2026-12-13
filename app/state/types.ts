@@ -19,7 +19,10 @@ export type ShareDetails = {
   name: string;
   description: string;
   league: string | null;
+  gameVersion?: string;
   hasServer: boolean;
+  needsLeague: boolean;
+  conflict: string | null;
   catalog: LeagueCatalog;
 };
 
@@ -38,10 +41,10 @@ export type SchemePlan =
 export type BasePlan =
   | { state: "bound"; index: number; name: string; source: string }
   | { state: "current"; index: number; name: string }
-  | { state: "updateCopy"; index: number; name: string }
   | { state: "same"; index: number; name: string; source: string }
-  /** 本机有同名但内容不同的过滤器。 */
-  | { state: "choose"; index: number; name: string; source: string }
+  | { state: "seedDownload"; index: number; name: string; source: string; version: string }
+  /** 非下载来源的基础过滤器与本机同名且内容不同。 */
+  | { state: "conflict"; index: number; name: string; source: string; canOverwrite: boolean; suggestedName: string }
   | { state: "copy"; index: number; name: string };
 
 export type PackagePlan = {
@@ -66,14 +69,19 @@ export type PickedPackage = {
   catalog: LeagueCatalog;
 };
 
+/** 非下载来源的基础过滤器同名冲突时的处理方式。 */
+export type BaseDecision =
+  | { mode: "local" }
+  | { mode: "overwrite" }
+  | { mode: "rename"; name: string };
+
 /** 传给后端的导入选择，下标都是包内下标。 */
 export type PackageDecisions = {
   league?: string;
   names: Record<number, string>;
   schemeSkips: number[];
   schemeCopies: number[];
-  baseKeeps: number[];
-  baseCopies: number[];
+  baseDecisions: Record<number, BaseDecision>;
 };
 
 /** 导入方案包的确认框：包的内容和用户做出的选择。 */
@@ -84,14 +92,13 @@ export type PackageImport = {
   plan: PackagePlan;
   catalog: LeagueCatalog;
   league: string;
-  /** 另起的名称，按包内下标。 */
+  /** 另起的方案名称，按包内下标。 */
   names: Record<number, string>;
   /** 选择跳过、另存为副本的方案。 */
   skips: number[];
   copies: number[];
-  /** 选择保留本机副本、改用包内副本的基础过滤器。 */
-  keeps: number[];
-  baseCopies: number[];
+  /** 同名基础过滤器的处理方式，按包内下标。 */
+  baseDecisions: Record<number, BaseDecision>;
 };
 
 export type ItemPickerToggle = { ids: string[]; checked: boolean; label: string; key: string };

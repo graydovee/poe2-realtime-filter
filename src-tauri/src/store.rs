@@ -1,3 +1,4 @@
+mod import;
 mod package;
 
 use crate::{
@@ -20,6 +21,7 @@ use std::{
 };
 use uuid::Uuid;
 
+pub use import::{catalog_leagues, needs_league_choice, validate_replacement_league};
 pub use package::PackageDecisions;
 pub(crate) const AUDIO_MAX: usize = 8 * 1024 * 1024;
 const AUDIO_TOTAL_MAX: usize = 32 * 1024 * 1024;
@@ -821,13 +823,8 @@ impl Store {
         // A share code may describe a baseline but never authorize reading a local path.
         if let Some(fields) = share.profile.as_object_mut() {
             fields.remove("baseFilter");
-            if let Some(name) = fields.get("baseFilterHint").and_then(Value::as_str) {
-                if let Some(base) = self.resolve_hint(library, name) {
-                    fields.insert("baseFilter".into(), json!(base));
-                    fields.remove("baseFilterHint");
-                }
-            }
         }
+        self.bind_hint(library, &mut share.profile);
         self.add(
             library,
             name_override.as_deref().unwrap_or(&share.name),
@@ -835,29 +832,6 @@ impl Store {
             share.profile,
             BTreeMap::new(),
         )
-    }
-
-    /// The one filter on this machine that answers to a shared name: in the game directory
-    /// first, then among the copies stored from scheme packages. `None` when none or several do.
-    fn resolve_hint(&self, library: &Library, hint: &str) -> Option<BaseFilter> {
-        let name = hint.to_lowercase();
-        // An unavailable directory leaves the reference available for manual selection.
-        let mut matching = base_filter::scan(&self.base_directory(library))
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|base| base.name().to_lowercase() == name);
-        match (matching.next(), matching.next()) {
-            (Some(base), None) => Some(base),
-            _ => {
-                let mut stored: Vec<_> = base_filter::Registry::load(&self.root)
-                    .unwrap_or_default()
-                    .imported(&self.root)
-                    .into_iter()
-                    .filter(|base| base.name().to_lowercase() == name)
-                    .collect();
-                (stored.len() == 1).then(|| stored.remove(0))
-            }
-        }
     }
 
     pub fn missing(&self, scheme: &Scheme) -> Vec<String> {
@@ -3055,7 +3029,7 @@ mod tests {
                 "chaos-orb",
                 "orb-of-annulment",
                 "divine-orb",
-                "unique:silk-robe:temporalis",
+                "unique:silk-robe",
                 "unique:runic-fork"
             ]);
             rule["followBaseline"] = json!(true);
@@ -3073,7 +3047,7 @@ mod tests {
             ("chaos-orb", 10, "exalted"),
             ("orb-of-annulment", 100, "exalted"),
             ("divine-orb", 1000, "exalted"),
-            ("unique:silk-robe:temporalis", 3485, "divine"),
+            ("unique:silk-robe", 3485, "divine"),
             ("unique:runic-fork", 2, "divine"),
         ] {
             prices.insert(
@@ -3089,7 +3063,7 @@ mod tests {
         let reference = "传奇报价来自 poe.ninja Forbidden Rites";
         let preview = store.preview(scheme.profile.clone(), Some(market.clone())).unwrap();
         let text = preview["filterFile"].as_str().unwrap();
-        assert!(text.contains("Show # poe2-filter rule: default-divine / Temporalis\n\tBaseType \"Temporalis Silk Robe\"\n\tRarity Unique\n"));
+        assert!(text.contains("Show # poe2-filter rule: default-divine / Cloak of Flame / Temporalis\n\tBaseType == \"Silk Robe\"\n\tRarity Unique\n"));
         assert!(text.contains("rule: default-divine / Runeseeker's Call\n\tBaseType == \"Runic Fork\"\n\tRarity Unique\n"));
         assert!(text.contains("/ Divine Orb"));
         assert!(text.contains(reference));
@@ -3097,12 +3071,12 @@ mod tests {
 
         // 国服的行情只用 24 小时内的报价：过期的传奇参考价不再参与价格条件，其余的照常。
         let mut stale = market;
-        stale["prices"]["unique:silk-robe:temporalis"]["capturedAt"] = json!("2020-01-01T00:00:00Z");
+        stale["prices"]["unique:silk-robe"]["capturedAt"] = json!("2020-01-01T00:00:00Z");
         let text = store.preview(scheme.profile.clone(), Some(stale)).unwrap()["filterFile"]
             .as_str()
             .unwrap()
             .to_owned();
-        assert!(!text.contains("/ Temporalis"));
+        assert!(!text.contains("BaseType == \"Silk Robe\""));
         assert!(text.contains("/ Runeseeker's Call") && text.contains("/ Divine Orb"));
     }
 

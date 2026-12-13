@@ -28,8 +28,6 @@ export type ItemMatcher = {
   gemLevel?: number;
   /** 换界石的阶数：每个阶数是一件独立物品，写出 `Class == "Waystones"` 加 `WaystoneTier = N`。 */
   waystoneTier?: number;
-  /** 传奇的名字和基底连写（如 "Megalomaniac Diamond"），按子串匹配。同一基底上有几件传奇时靠它区分。 */
-  uniqueName?: string;
 };
 
 export type ItemDefinition = {
@@ -51,6 +49,8 @@ export type ItemDefinition = {
   marketItemId?: string;
   /** 传奇条目上基底的三语名称。条目自己的名字是传奇的名字。 */
   baseLocaleNames?: Record<Locale, string>;
+  /** 传奇条目对应到该基底上的全部英文传奇名，行情按每件传奇查价后取同基底最高价。 */
+  uniqueNames?: string[];
   /** 客户端表里的物品类别编号（BaseItemTypes 的 ItemClass）。整类匹配按它认出同一个类别的物品。 */
   itemClass?: number;
 };
@@ -178,6 +178,8 @@ export type BaseFilter =
 
 export type FilterProfile = {
   server?: GameServer;
+  /** 方案所属的游戏大版本（如 "0.5.5"、"1.0.0"），作为目录与生成规则的唯一版本键。 */
+  gameVersion?: string;
   baseFilter?: BaseFilter;
   baseFilterHint?: string;
   schemaVersion: 2 | 3;

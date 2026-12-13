@@ -161,6 +161,12 @@ fn drop_empty_effects(fields: &mut Map<String, Value>) {
 /// lists, together with the bytes of those lists.
 fn prepare(share: &Share, catalog: &Catalog, edits: bool) -> Result<(Share, Vec<u8>)> {
     let mut metadata = share.clone();
+    // `gameVersion` travels in the POE2F2 frame header via `catalog` (`1` -> 0.5.5, `2` -> 1.0.0).
+    metadata
+        .profile
+        .as_object_mut()
+        .ok_or_else(invalid)?
+        .remove("gameVersion");
     for rule in rules_mut(&mut metadata.profile)? {
         let fields = rule.as_object_mut().ok_or_else(invalid)?;
         fields.remove("id");
@@ -230,6 +236,13 @@ fn unpack_with(bytes: &[u8], catalog: &Catalog, layout: Layout) -> Result<Share>
     let mut share = metadata::unpack(reader.segment()?, MAX_RULES, layout)?;
     check_unbound_effects(&share)?;
     read_lists(&mut share, reader.0, catalog)?;
+    if !catalog.game_version.is_empty() {
+        share
+            .profile
+            .as_object_mut()
+            .ok_or_else(invalid)?
+            .insert("gameVersion".into(), Value::String(catalog.game_version.clone()));
+    }
     Ok(share)
 }
 
@@ -251,6 +264,13 @@ fn unpack_extensible_with(bytes: &[u8], catalog: &Catalog) -> Result<(Share, usi
     let (mut share, lists) = metadata::unpack_extensible(bytes, MAX_RULES, &mut ignored)?;
     check_unbound_effects(&share)?;
     read_lists(&mut share, lists, catalog)?;
+    if !catalog.game_version.is_empty() {
+        share
+            .profile
+            .as_object_mut()
+            .ok_or_else(invalid)?
+            .insert("gameVersion".into(), Value::String(catalog.game_version.clone()));
+    }
     Ok((share, ignored))
 }
 
