@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM harbor.graydove.cn/library/golang:1.23-alpine AS builder
+FROM --platform=$BUILDPLATFORM harbor.graydove.cn/library/golang:1.27-alpine AS builder
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
@@ -9,7 +9,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/download-server .
 
-FROM harbor.graydove.cn/library/alpine:3.20
+FROM harbor.graydove.cn/library/alpine:3.22
 RUN --mount=type=cache,target=/var/cache/apk \
     apk add --no-cache ca-certificates tzdata
 USER 65532:65532
