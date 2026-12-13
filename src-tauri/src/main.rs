@@ -43,6 +43,9 @@ struct Desktop {
     update: Mutex<UpdateStatus>,
 }
 
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const UPDATE_RECHECK_ON_OPEN_COOLDOWN: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Default)]
 struct UpdateStatus {
     offer: Option<Update>,
@@ -51,6 +54,7 @@ struct UpdateStatus {
     phase: &'static str,
     received_bytes: u64,
     total_bytes: Option<u64>,
+    last_checked: Option<std::time::Instant>,
 }
 
 impl UpdateStatus {
@@ -63,8 +67,29 @@ impl UpdateStatus {
         true
     }
 
+    fn should_recheck_on_open(&self, now: std::time::Instant, cooldown: Duration) -> bool {
+        if !matches!(self.phase, "idle" | "current" | "available" | "error") {
+            return false;
+        }
+        self.last_checked
+            .is_none_or(|last| now.saturating_duration_since(last) >= cooldown)
+    }
+
     fn view(&self) -> Value {
-        json!({"phase": self.phase, "error": self.error, "receivedBytes": self.received_bytes, "totalBytes": self.total_bytes, "version": self.offer.as_ref().map(|u| &u.version)})
+        json!({
+            "phase": self.phase,
+            "currentVersion": self
+                .offer
+                .as_ref()
+                .map(|u| u.current_version.as_str())
+                .unwrap_or(env!("CARGO_PKG_VERSION")),
+            "version": self.offer.as_ref().map(|u| &u.version),
+            "notes": self.offer.as_ref().and_then(|u| u.body.as_deref()),
+            "publishedAt": self.offer.as_ref().and_then(|u| u.date.map(|d| d.to_string())),
+            "error": self.error,
+            "receivedBytes": self.received_bytes,
+            "totalBytes": self.total_bytes,
+        })
     }
 }
 
@@ -211,11 +236,17 @@ impl Desktop {
                     continue;
                 }
                 let previous_status = scheme.status.clone();
+                let has_priced_install = scheme
+                    .installed
+                    .as_ref()
+                    .and_then(|installed| installed.market_captured_at.as_ref())
+                    .is_some();
                 let install = match &outcome {
                     Ok(snapshot) => self.store.install(scheme, Some(snapshot.clone()), None),
                     Err(reason)
-                        if engine::call::<bool>("requiresMarket", &scheme.profile)
-                            .unwrap_or(true) =>
+                        if has_priced_install
+                            && engine::call::<bool>("requiresMarket", &scheme.profile)
+                                .unwrap_or(true) =>
                     {
                         Err(reason.clone())
                     }
@@ -1168,6 +1199,7 @@ async fn check_update(app: tauri::AppHandle) -> Result<Value> {
         Err(error) => Err(error),
     };
     let mut update = state.update.lock().map_err(|e| e.to_string())?;
+    update.last_checked = Some(std::time::Instant::now());
     match result {
         Ok(offer) => {
             update.phase = if offer.is_some() {
@@ -1232,6 +1264,7 @@ async fn update_download(app: tauri::AppHandle) -> Result<Value> {
         )
         .await;
     let mut update = state.update.lock().map_err(|e| e.to_string())?;
+    update.last_checked = Some(std::time::Instant::now());
     match result {
         Ok(bytes) => {
             update.bytes = Some(bytes);
@@ -1274,6 +1307,16 @@ fn open_main(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+    let should_recheck = app
+        .try_state::<Desktop>()
+        .and_then(|state| state.update.lock().ok().map(|u| u.should_recheck_on_open(std::time::Instant::now(), UPDATE_RECHECK_ON_OPEN_COOLDOWN)))
+        .unwrap_or(false);
+    if should_recheck {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = check_update(handle).await;
+        });
     }
 }
 
@@ -1414,7 +1457,10 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     }
     let update_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        let _ = check_update(update_app).await;
+        loop {
+            let _ = check_update(update_app.clone()).await;
+            tokio::time::sleep(UPDATE_CHECK_INTERVAL).await;
+        }
     });
     // 默认随客户端启动 PoE2 Filter 本地 MCP 服务（127.0.0.1），同时供内置 AI 助手调用。
     let mcp_app = app.handle().clone();
@@ -1509,6 +1555,25 @@ mod updater_tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn update_recheck_on_open_respects_cooldown_and_active_phases() {
+        let now = std::time::Instant::now();
+        let cooldown = Duration::from_secs(900);
+        let mut status = UpdateStatus {
+            phase: "idle",
+            ..Default::default()
+        };
+        assert!(status.should_recheck_on_open(now, cooldown));
+        assert_eq!(status.view()["currentVersion"], json!(env!("CARGO_PKG_VERSION")));
+        status.last_checked = Some(now);
+        assert!(!status.should_recheck_on_open(now + Duration::from_secs(899), cooldown));
+        assert!(status.should_recheck_on_open(now + cooldown, cooldown));
+        for phase in ["checking", "downloading", "verifying", "ready", "installing"] {
+            status.phase = phase;
+            assert!(!status.should_recheck_on_open(now + cooldown, cooldown));
+        }
+    }
 
     #[test]
     fn update_check_can_retry_and_preserves_updates_in_progress() {

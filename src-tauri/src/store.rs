@@ -1320,6 +1320,15 @@ impl Store {
         scheme: &Scheme,
         market: Option<Value>,
     ) -> Result<(String, BTreeMap<String, Vec<u8>>)> {
+        let (filter, assets, _) = self.prepare_filter_with_notice(scheme, market)?;
+        Ok((filter, assets))
+    }
+
+    fn prepare_filter_with_notice(
+        &self,
+        scheme: &Scheme,
+        market: Option<Value>,
+    ) -> Result<(String, BTreeMap<String, Vec<u8>>, Option<String>)> {
         let baseline = self.baseline(&scheme.profile)?;
         let result = self.generate(&scheme.profile, baseline.as_ref(), market)?;
         // 基础过滤器用了游戏已经改名的类别时，游戏会拒绝加载整份过滤器。把原因直接告诉用户。
@@ -1330,15 +1339,14 @@ impl Store {
         if let Some(reason) = baseline_issues.first() {
             return Err((*reason).into());
         }
-        if let Some(reason) = result["marketIssue"].as_str() {
-            return Err(reason.into());
-        }
         if result["safetyReport"]["passed"] != true {
             return Err("规则未通过安全检查，请先查看预览报告".into());
         }
+        let market_issue = result["marketIssue"].as_str().map(str::to_owned);
         let text = result["filterFile"].as_str().ok_or("过滤器正文缺失")?;
         let base_text = result["baseText"].as_str().ok_or("过滤器正文缺失")?;
-        self.prepare_sounds(text, base_text, baseline.as_ref(), Some(scheme))
+        let (filter, assets) = self.prepare_sounds(text, base_text, baseline.as_ref(), Some(scheme))?;
+        Ok((filter, assets, market_issue))
     }
 
     fn filter_path(directory: &Path, name: &str) -> Result<PathBuf> {
@@ -1411,7 +1419,7 @@ impl Store {
             .as_ref()
             .and_then(|market| market["capturedAt"].as_str())
             .map(str::to_owned);
-        let (filter, assets) = self.prepare_filter(scheme, market)?;
+        let (filter, assets, market_issue) = self.prepare_filter_with_notice(scheme, market)?;
         let directory = if let Some(installed) = &scheme.installed {
             installed.directory.clone()
         } else {
@@ -1446,21 +1454,26 @@ impl Store {
         if !unchanged {
             write_file(&output, filter.as_bytes(), previous.is_some())?;
         }
-        // A refresh that could not fetch prices reinstalls without a snapshot; the filter then
-        // still carries the prices of the previous generation.
-        let market_captured_at = captured_at.or_else(|| {
-            scheme
-                .installed
-                .as_ref()
-                .and_then(|installed| installed.market_captured_at.clone())
-        });
+        let market_captured_at = if market_issue.is_some() {
+            None
+        } else {
+            captured_at.or_else(|| {
+                scheme
+                    .installed
+                    .as_ref()
+                    .and_then(|installed| installed.market_captured_at.clone())
+            })
+        };
         scheme.installed = Some(Installed {
             directory,
             name,
             sha256: digest(filter.as_bytes()),
             market_captured_at,
         });
-        scheme.status.clear();
+        scheme.status = match market_issue {
+            Some(reason) => format!("已按普通规则安装（价格规则暂未生效）· {reason}"),
+            None => String::new(),
+        };
         Ok(())
     }
 }
@@ -2098,11 +2111,14 @@ mod tests {
         );
         // A generation that leaves the file unchanged still records its prices.
         assert_eq!(captured(scheme).as_deref(), Some("2026-03-01T02:00:00Z"));
-        assert!(store.install(scheme, None, None).is_err());
-        assert_eq!(fs::read_to_string(&installed).unwrap(), text);
+        // 缺少行情时允许降级安装（跳过价格规则，保留其余普通规则与基础过滤器），并在状态中提示。
+        store.install(scheme, None, None).unwrap();
+        assert!(scheme.status.contains("等待当前服务器和赛季的有效行情"));
+        assert_eq!(captured(scheme), None);
+        let fallback_text = fs::read_to_string(&installed).unwrap();
         scheme.profile["rules"][0]["target"]["itemIds"] = json!(["base:omen-crest-shield"]);
         assert!(store.install(scheme, Some(market), None).is_err());
-        assert_eq!(fs::read_to_string(&installed).unwrap(), text);
+        assert_eq!(fs::read_to_string(&installed).unwrap(), fallback_text);
         let import_dir = tempfile::tempdir().unwrap();
         let receiving_store = fixture(import_dir.path());
         let mut receiving_library = receiving_store.load().unwrap();
@@ -2530,26 +2546,37 @@ mod tests {
             Some("2026-03-01T00:00:00Z")
         );
 
-        // Rules the game directory cannot take are saved all the same: the filter stays
-        // and the reason is on record, in memory and on disk.
+        // 缺少行情时带价格规则的方案仍可降级重新生成，并在状态中提示。
         let saved = store
-            .save(&mut library, edit(draft(json!([price]))), None)
+            .save(&mut library, edit(draft(json!([price, show(40)]))), None)
+            .unwrap();
+        assert!(saved.regenerated);
+        assert!(saved.error.is_none());
+        let degraded = fs::read_to_string(&installed).unwrap();
+        assert!(degraded.contains("SetFontSize 40") && !degraded.contains("rule: price /"));
+        assert!(Store::get(&library, &id).unwrap().status.contains("等待"));
+
+        // Rules the game directory cannot take (e.g. missing custom sound) are saved all the same:
+        // the filter stays and the reason is on record, in memory and on disk.
+        let missing_sound = json!({
+            "id": "missing-sound", "name": "缺音效", "enabled": true, "hidden": false,
+            "target": {"itemIds": ["divine-orb"]},
+            "effects": {"sound": {"type": "custom", "fileName": "missing.ogg"}}
+        });
+        let saved = store
+            .save(&mut library, edit(draft(json!([missing_sound]))), None)
             .unwrap();
         assert!(!saved.regenerated);
         let reason = saved.error.unwrap();
-        assert!(reason.contains("等待"), "{reason}");
+        assert!(reason.contains("缺少自定义音效"), "{reason}");
         let scheme = Store::get(&library, &id).unwrap();
         assert_eq!(scheme.status, reason);
-        assert_eq!(scheme.profile["rules"][0]["id"], "price");
-        assert_eq!(fs::read(&installed).unwrap(), text.as_bytes());
-        assert_eq!(
-            captured_at(&library).as_deref(),
-            Some("2026-03-01T00:00:00Z")
-        );
+        assert_eq!(scheme.profile["rules"][0]["id"], "missing-sound");
+        assert_eq!(fs::read(&installed).unwrap(), degraded.as_bytes());
         let reloaded = fixture(temp.path()).load().unwrap();
         let scheme = Store::get(&reloaded, &id).unwrap();
         assert_eq!(scheme.status, reason);
-        assert_eq!(scheme.profile["rules"][0]["id"], "price");
+        assert_eq!(scheme.profile["rules"][0]["id"], "missing-sound");
 
         // The next rules that generate clear the record.
         let saved = store
@@ -2721,13 +2748,17 @@ mod tests {
         let scheme = Store::get_mut(&mut library, &id).unwrap();
         store.install(scheme, None, None).unwrap();
         let path = store.default_game.join("基本.filter");
+        // 缺少行情时跳过价格规则，其余普通规则与基础过滤器正常安装并在状态中提示。
+        scheme.profile["rules"] = json!([
+            {"id":"price","name":"价格","enabled":true,"hidden":false,"target":{"itemIds":[],"range":{"min":{"amount":1,"currency":"exalted"}}},"effects":{}},
+            {"id":"normal","name":"普通","enabled":true,"hidden":false,"target":{"itemIds":["divine-orb"]},"effects":{"beam":"Red"}}
+        ]);
+        store.install(scheme, None, None).unwrap();
+        let fallback_text = fs::read_to_string(&path).unwrap();
+        assert!(fallback_text.contains("rule: normal / Divine Orb"));
+        assert!(!fallback_text.contains("rule: price /"));
+        assert!(scheme.status.contains("等待当前服务器和赛季的有效行情"));
         let expected = fs::read(&path).unwrap();
-        scheme.profile["rules"] = json!([{"id":"price","name":"价格","enabled":true,"hidden":false,"target":{"itemIds":[],"range":{"min":{"amount":1,"currency":"exalted"}}},"effects":{}}]);
-        assert!(store
-            .install(scheme, None, None)
-            .unwrap_err()
-            .contains("等待"));
-        assert_eq!(fs::read(&path).unwrap(), expected);
         scheme.profile["rules"] = json!([{"id":"sound","name":"音效","enabled":true,"hidden":false,"target":{"itemIds":["divine-orb"]},"effects":{"sound":{"type":"custom","fileName":"trade.ogg"}}}]);
         let uploaded = BTreeMap::from([(
             "trade.ogg".into(),
@@ -3004,16 +3035,17 @@ mod tests {
         let after = fs::read_to_string(&file).unwrap();
         assert_eq!(after.matches("Show # poe2-filter rule:").count(), 3);
         assert!(!after.contains("Chaos Orb"));
-        // 剥离石没有汇率，区间里用到它却没有报价时无法换算，拒绝安装。
+        // 剥离石没有报价时，跳过依赖剥离石的价格规则，其余规则和基础过滤器照常安装并在状态中提示缺少锚点。
         market["prices"]
             .as_object_mut()
             .unwrap()
             .remove("orb-of-annulment");
-        assert!(store
-            .install(scheme, Some(market), None)
-            .unwrap_err()
-            .contains("锚点"));
-        assert_eq!(fs::read_to_string(file).unwrap(), after);
+        store.install(scheme, Some(market), None).unwrap();
+        let degraded = fs::read_to_string(&file).unwrap();
+        assert!(degraded.contains("rule: default-divine / Divine Orb"));
+        assert!(degraded.contains("rule: default-exalted / Exalted Orb"));
+        assert!(!degraded.contains("rule: default-annulment /"));
+        assert!(scheme.status.contains("锚点"));
     }
 
     #[test]

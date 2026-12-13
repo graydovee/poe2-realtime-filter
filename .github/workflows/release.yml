@@ -62,22 +62,57 @@ jobs:
           Copy-Item -LiteralPath $installers[0].FullName -Destination $filename
           $signature = (Get-Content -Raw -LiteralPath ($installers[0].FullName + '.sig')).Trim()
           if (!$signature) { throw 'Missing updater signature' }
-          @{
-            version = $tag.Substring(1)
-            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-            platforms = @{ 'windows-x86_64' = @{
-              url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$filename"
-              signature = $signature
-            } }
-          } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM latest.json
           # 发布说明是自上一个版本标签以来每个提交的标题，发布提交本身不算；标题固定是「PoE2 Realtime Filter vX.Y.Z」。
           # 提交信息让 git 直接写进文件、再按 UTF-8 读回，不经过控制台的编码转换。
           $previous = git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --merged HEAD | Where-Object { $_ -ne $tag } | Select-Object -First 1
           $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
           git log --reverse --no-merges --format='- %s' $range --output=changes.txt
           $changes = @(Get-Content -Encoding utf8 changes.txt | Where-Object { $_ -notmatch '^- 发布\s+v\d+\.\d+\.\d+' })
+          $notes = $changes -join "`n"
+          $manifest = [ordered]@{
+            version = $tag.Substring(1)
+            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = @{ 'windows-x86_64' = @{
+              url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$filename"
+              signature = $signature
+            } }
+          }
+          if ($notes) { $manifest.notes = $notes }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM latest.json
           $title = "PoE2 Realtime Filter $tag"
-          Set-Content -Encoding utf8NoBOM -Path release-notes.md -Value ($changes -join "`n")
+          Set-Content -Encoding utf8NoBOM -Path release-notes.md -Value $notes
           Get-Content -Encoding utf8 release-notes.md
           gh release create $tag $filename latest.json --verify-tag --latest --title $title --notes-file release-notes.md
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }
+      - name: Upload installer and update manifest to Aliyun OSS
+        shell: pwsh
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:OSS_ACCESS_KEY_ID) -or [string]::IsNullOrWhiteSpace($env:OSS_ACCESS_KEY_SECRET)) {
+            Write-Warning 'ALIYUN_OSS_ACCESS_KEY_ID or ALIYUN_OSS_ACCESS_KEY_SECRET is not set; skipping Aliyun OSS upload.'
+            return
+          }
+          $tag = $env:GITHUB_REF_NAME
+          $filename = "poe2-realtime-filter-windows-x64-$tag-setup.exe"
+          $prefix = 'app/poe2-realtime-filter'
+          $baseUrl = "https://graydove.oss-cn-beijing.aliyuncs.com/$prefix"
+          $manifest = Get-Content -Raw -Encoding utf8 latest.json | ConvertFrom-Json
+          $manifest.platforms.'windows-x86_64'.url = "$baseUrl/$filename"
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM latest-oss.json
+
+          # 使用阿里云官方 ossutil 上传安装包和更新清单到 oss://graydove/app/poe2-realtime-filter/。
+          $ossutilZip = Join-Path $env:RUNNER_TEMP 'ossutil.zip'
+          $ossutilDir = Join-Path $env:RUNNER_TEMP 'ossutil'
+          Invoke-WebRequest -Uri 'https://gosspublic.alicdn.com/ossutil/v2/2.1.2/ossutil-2.1.2-windows-amd64.zip' -OutFile $ossutilZip
+          Expand-Archive -Path $ossutilZip -DestinationPath $ossutilDir -Force
+          $ossutil = (Get-ChildItem -Path $ossutilDir -Recurse -Filter 'ossutil.exe' | Select-Object -First 1).FullName
+          if (-not $ossutil) { throw 'ossutil.exe not found in archive' }
+
+          $endpoint = 'oss-cn-beijing.aliyuncs.com'
+          & $ossutil cp $filename "oss://graydove/$prefix/$filename" --region cn-beijing --endpoint $endpoint -f
+          if ($LASTEXITCODE -ne 0) { throw "Failed to upload $filename to Aliyun OSS" }
+          & $ossutil cp latest-oss.json "oss://graydove/$prefix/latest.json" --region cn-beijing --endpoint $endpoint -f
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to upload latest.json to Aliyun OSS' }
+          Write-Output "Uploaded $tag to $baseUrl/"

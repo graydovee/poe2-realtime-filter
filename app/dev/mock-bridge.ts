@@ -28,6 +28,23 @@ type Args = Record<string, unknown>;
 type ScannedFilter = BaseFilter & { registeredAt?: number };
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+let mockUpdateReady = false;
+function mockUpdateState() {
+  const version =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("update")?.trim() : "";
+  if (!version) return { phase: "current", currentVersion: "0.7.1" };
+  return {
+    phase: mockUpdateReady ? "ready" : "available",
+    currentVersion: "0.7.1",
+    version,
+    notes: [
+      "- 新增运行时定期自动检查更新与托盘唤醒补检",
+      "- 检测到新版本时弹出推荐升级对话框，支持立即升级、下次再说与忽略当前版本",
+      "- 修复多传奇基底过滤语法与方案包导入问题",
+    ].join("\n"),
+  };
+}
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 const LEAGUE: LeagueCatalog = {
@@ -671,10 +688,31 @@ const handlers: Record<string, Handler> = {
     library.customDirectory = directory !== null;
     if (typeof directory === "string") library.filterDirectory = directory;
   },
-  update_status: () => ({ phase: "current" }),
+  update_status: () => mockUpdateState(),
   check_update: async () => {
-    await delay(600);
-    return { phase: "current" };
+    await delay(400);
+    return mockUpdateState();
+  },
+  update_download: async () => {
+    const state = mockUpdateState();
+    const total = 12 * 1024 * 1024;
+    const { emitMockEvent } = await import("./mock-events");
+    for (const step of [0.25, 0.55, 0.85, 1]) {
+      const next = { ...state, phase: "downloading", receivedBytes: Math.round(total * step), totalBytes: total };
+      emitMockEvent("app-update", next);
+      await delay(180);
+    }
+    emitMockEvent("app-update", { ...state, phase: "verifying", receivedBytes: total, totalBytes: total });
+    await delay(200);
+    mockUpdateReady = true;
+    const ready = { ...state, phase: "ready", receivedBytes: total, totalBytes: total };
+    emitMockEvent("app-update", ready);
+    return ready;
+  },
+  update_install: async () => {
+    const state = mockUpdateState();
+    await delay(200);
+    return { ...state, phase: "ready" };
   },
   ai_config_get: () => clone(aiConfig),
   ai_config_save: async ({ patch: raw }) => {

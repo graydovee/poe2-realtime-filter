@@ -49,7 +49,7 @@ export function useAppBridge() {
   useEffect(() => {
     void Promise.resolve(useAppStore.persist.rehydrate()).then(() => {
       // 启动默认只打开检查器，AI 助手默认收起，按需通过顶栏按钮或 Ctrl+Shift+A 展开。
-      useAppStore.setState({ inspectorOpen: true, aiOpen: false });
+      useAppStore.setState({ inspectorOpen: true, aiOpen: false, uiHydrated: true });
       // 恢复持久化状态后再检查未读公告，避免冷启动时读取本地记录前闪烁弹窗。
       const state = useAppStore.getState();
       if (unreadAnnouncements(ANNOUNCEMENTS, state.dismissedAnnouncementIds).length > 0) {

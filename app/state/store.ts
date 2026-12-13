@@ -39,6 +39,11 @@ type UiSlice = {
   /** 规则列表里是否列出基础过滤器的规则，会记住。 */
   showBaseRules: boolean;
   setShowBaseRules: (open: boolean) => void;
+  /** 持久化 UI 状态是否已完成本地恢复（不持久化）。 */
+  uiHydrated: boolean;
+  /** 已选择「忽略当前版本」的客户端版本号，会记住；发布更新版本时会自动重新提示。 */
+  ignoredUpdateVersion: string | null;
+  setIgnoredUpdateVersion: (version: string | null) => void;
   /** 已勾选「下次不再提示」的公告 ID 列表，会记住。 */
   dismissedAnnouncementIds: string[];
   /** 启动公告弹窗的开关、展示范围与当前条目 ID。 */
@@ -98,6 +103,9 @@ const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   showBaseRules: false,
   setShowBaseRules: (showBaseRules) => set({ showBaseRules }),
+  uiHydrated: false,
+  ignoredUpdateVersion: null,
+  setIgnoredUpdateVersion: (ignoredUpdateVersion) => set({ ignoredUpdateVersion }),
   dismissedAnnouncementIds: [],
   announcementOpen: false,
   announcementMode: "startup",
@@ -140,6 +148,7 @@ export const useAppStore = create<AppState>()(
         inspectorWidth: state.inspectorWidth,
         aiWidth: state.aiWidth,
         showBaseRules: state.showBaseRules,
+        ignoredUpdateVersion: state.ignoredUpdateVersion,
         dismissedAnnouncementIds: state.dismissedAnnouncementIds,
         tradeLeaguePick: state.tradeLeaguePick,
         tradeStatus: state.tradeStatus,
