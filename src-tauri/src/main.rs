@@ -1679,4 +1679,99 @@ mod updater_tests {
         });
         server.join().unwrap();
     }
+
+    #[test]
+    fn updater_download_follows_302_redirect_to_presigned_url() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let download_url = format!("{address}/download/test.exe");
+        let presigned_path = "/oss/test.exe?Expires=1700000900&OSSAccessKeyId=test&Signature=sig%3D";
+        let presigned_url = format!("{address}{presigned_path}");
+        let manifest = json!({
+            "version": "9.9.9",
+            "url": download_url,
+            "signature": "aW52YWxpZCBzaWduYXR1cmU="
+        })
+        .to_string();
+        let server = std::thread::spawn(move || {
+            for step in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let request_line = BufReader::new(&stream)
+                    .lines()
+                    .map_while(std::result::Result::ok)
+                    .take_while(|line| !line.is_empty())
+                    .next()
+                    .unwrap_or_default();
+                match step {
+                    0 => {
+                        assert!(request_line.starts_with("GET /latest.json "), "{request_line}");
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            manifest.len()
+                        )
+                        .unwrap();
+                        stream.write_all(manifest.as_bytes()).unwrap();
+                    }
+                    1 => {
+                        assert!(request_line.starts_with("GET /download/test.exe "), "{request_line}");
+                        write!(
+                            stream,
+                            "HTTP/1.1 302 Found\r\nLocation: {presigned_url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .unwrap();
+                    }
+                    _ => {
+                        assert!(
+                            request_line.starts_with(&format!("GET {presigned_path} ")),
+                            "{request_line}"
+                        );
+                        let body = [42u8; 65_536];
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .unwrap();
+                        stream.write_all(&body).unwrap();
+                    }
+                }
+            }
+        });
+        let app = tauri::Builder::<tauri::Wry>::default()
+            .any_thread()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(tauri::generate_context!())
+            .unwrap();
+        tauri::async_runtime::block_on(async {
+            let offer = app
+                .updater_builder()
+                .endpoints(vec![format!("{address}/latest.json").parse().unwrap()])
+                .unwrap()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+                .check()
+                .await
+                .unwrap()
+                .unwrap();
+            let received = Cell::new(0);
+            let result = offer
+                .download(
+                    |chunk, _| received.set(received.get() + chunk),
+                    || {},
+                )
+                .await;
+            assert_eq!(received.get(), 65_536);
+            assert!(
+                matches!(result, Err(tauri_plugin_updater::Error::Minisign(_))),
+                "{:?}",
+                result.err()
+            );
+        });
+        server.join().unwrap();
+    }
 }
