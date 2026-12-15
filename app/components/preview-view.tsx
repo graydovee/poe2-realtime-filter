@@ -60,6 +60,7 @@ function FilterCode({ code }: { code: string }) {
       <div
         role="region"
         aria-label="过滤器内容"
+        data-no-locale-convert=""
         tabIndex={0}
         className="max-h-[60dvh] overflow-auto bg-bg p-3 font-mono text-xs leading-relaxed"
       >

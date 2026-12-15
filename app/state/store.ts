@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { ANNOUNCEMENTS, activeAnnouncements, nextDismissedIds, unreadAnnouncements } from "../../lib/announcements";
 import { FALLBACK_SNAPSHOT } from "../../lib/data";
+import type { UiLocale } from "../../lib/locale";
 import type { MarketSnapshot } from "../../lib/types";
 import { createAiSlice, type AiSlice } from "./ai";
 import { createEditorSlice, type EditorSlice } from "./editor";
@@ -13,6 +14,8 @@ import { createRegexSlice, type RegexSlice } from "./regex";
 import type { View } from "./types";
 
 type UiSlice = {
+  uiLocale: UiLocale;
+  setUiLocale: (uiLocale: UiLocale) => void;
   view: View;
   setView: (view: View) => void;
   /** 检查器停靠在右侧时的展开状态，会记住。 */
@@ -62,6 +65,8 @@ export const INSPECTOR_DOCK_QUERY = "(min-width: 1180px)";
 export const DUAL_RIGHT_DOCK_QUERY = "(min-width: 1440px)";
 
 const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
+  uiLocale: "zh-CN",
+  setUiLocale: (uiLocale) => set({ uiLocale }),
   view: "manager",
   setView: (view) => set({ view }),
   inspectorOpen: true,
@@ -145,6 +150,7 @@ export const useAppStore = create<AppState>()(
       // 首屏服务端渲染与本地恢复可能不一致，挂载后再恢复；每次冷启动按屏幕宽度决定右侧两栏默认展开态，仅记忆拖过的宽度。
       skipHydration: true,
       partialize: (state) => ({
+        uiLocale: state.uiLocale,
         inspectorWidth: state.inspectorWidth,
         aiWidth: state.aiWidth,
         showBaseRules: state.showBaseRules,

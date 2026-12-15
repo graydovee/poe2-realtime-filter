@@ -5,9 +5,10 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, ChevronDown, ChevronRight, Coins, Gem, Layers, Package, SearchX, Shield, X } from "lucide-react";
 
 import { canFollowBaselineItem } from "../../lib/baseline-effects";
-import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
+import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
 import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
+import { searchCatalogLocalized, toCatalogLocale } from "../../lib/locale";
 import { CURRENCY_ITEMS, CURRENCY_SYMBOLS, itemPrice, type CurrencyPoint } from "../../lib/pricing";
 import type { Currency, FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
 import { useAppStore, useEditorMarket } from "../state/store";
@@ -19,7 +20,6 @@ import { ConfirmDialog } from "./ui/dialog";
 import { EmptyState } from "./ui/empty-state";
 import { SearchInput } from "./ui/input";
 
-const LOCALE: Locale = "cn";
 /** 物品卡片固定高度，虚拟列表按这个高度估算。 */
 const ROW_HEIGHT = 56;
 const ROW_GAP = 8;
@@ -52,13 +52,13 @@ function CategoryImage({ src, root, size, glyph }: { src?: string; root: string 
   return <CachedItemImage src={src} alt="" width={size} height={size} className="size-full object-contain" onError={() => setFailed(true)} />;
 }
 
-function itemMeta(item: ItemDefinition, league?: string) {
+function itemMeta(item: ItemDefinition, locale: Locale, league?: string) {
   const parts: string[] = [];
-  if (item.category === "unique") parts.push(`传奇 · ${item.baseLocaleNames?.[LOCALE] ?? item.matcher.baseType}`);
+  if (item.category === "unique") parts.push(`传奇 · ${item.baseLocaleNames?.[locale] ?? item.matcher.baseType}`);
   if (item.matcher.nonUnique) {
-    parts.push(groupName(item.categoryPath, LOCALE, league) + (item.dropLevel ? ` · 掉落等级 ${item.dropLevel}` : ""));
+    parts.push(groupName(item.categoryPath, locale, league) + (item.dropLevel ? ` · 掉落等级 ${item.dropLevel}` : ""));
   }
-  if (itemLabel(item, LOCALE) !== item.name) parts.push(item.name);
+  if (itemLabel(item, locale) !== item.name) parts.push(item.name);
   return parts.join(" · ");
 }
 
@@ -66,12 +66,12 @@ function itemMeta(item: ItemDefinition, league?: string) {
 const loadedIcons = new Set<string>();
 
 /** 计价通货的小图标。图标还在取或者取不回来时，那个位置显示通货字母。 */
-function CurrencyIcon({ currency }: { currency: Currency }) {
+function CurrencyIcon({ currency, locale }: { currency: Currency; locale: Locale }) {
   const item = getCatalog().filterItemsById.get(CURRENCY_ITEMS[currency]);
   const src = item?.iconUrl;
   const [state, setState] = useState(() => (src && loadedIcons.has(src) ? "loaded" : "loading"));
   return (
-    <span role="img" aria-label={item?.localeNames[LOCALE] ?? CURRENCY_SYMBOLS[currency]} className="grid size-3.5 shrink-0 place-items-center">
+    <span role="img" aria-label={item?.localeNames[locale] ?? CURRENCY_SYMBOLS[currency]} className="grid size-3.5 shrink-0 place-items-center">
       {src && state !== "failed" && (
         <CachedItemImage
           src={src}
@@ -96,17 +96,18 @@ function CurrencyIcon({ currency }: { currency: Currency }) {
 }
 
 /** 单件价格：数值后面是计价通货的图标。 */
-function ItemPrice({ point }: { point: CurrencyPoint }) {
+function ItemPrice({ point, locale }: { point: CurrencyPoint; locale: Locale }) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title="单件价格">
       {point.amount}
-      <CurrencyIcon currency={point.currency} />
+      <CurrencyIcon currency={point.currency} locale={locale} />
     </span>
   );
 }
 
-function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
+function ItemCard({ item, locale, price, selected, selectedOnly, onToggle }: {
   item: ItemDefinition;
+  locale: Locale;
   /** 行情里的单件价格；没有报价的物品不传。 */
   price?: CurrencyPoint;
   selected: boolean;
@@ -115,7 +116,7 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
 }) {
   // 「仅看已选」视图里每一项都是已选状态，点击即移除。
   const checked = selected || selectedOnly;
-  const label = itemLabel(item, LOCALE);
+  const label = itemLabel(item, locale);
   return (
     <div
       className={cn(
@@ -136,10 +137,10 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
             {label}
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-ink-muted">
-            <span className="min-w-0 truncate" title={itemMeta(item)}>
-              {itemMeta(item)}
+            <span className="min-w-0 truncate" title={itemMeta(item, locale)}>
+              {itemMeta(item, locale)}
             </span>
-            {price && <ItemPrice point={price} />}
+            {price && <ItemPrice point={price} locale={locale} />}
           </span>
         </span>
       </button>
@@ -174,22 +175,24 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([""]));
   const [columns, setColumns] = useState(2);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const uiLocale = useAppStore((state) => state.uiLocale);
+  const catalogLocale = toCatalogLocale(uiLocale);
 
   const search = query.trim();
   const tree = useMemo(() => buildCatalogTree(items), [items]);
   const selected = useMemo(() => new Set(itemIds), [itemIds]);
-  const matching = useMemo(() => searchCatalog(items, query), [items, query]);
+  const matching = useMemo(() => searchCatalogLocalized(items, query), [items, query]);
   const current = catalogNode(tree, path) ?? tree;
   const selectedItems = useMemo(
     () => [...selected].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item)),
     [selected, catalog],
   );
-  const visibleItems = selectedOnly ? searchCatalog(selectedItems, query) : search || flat ? matching : current.items;
+  const visibleItems = selectedOnly ? searchCatalogLocalized(selectedItems, query) : search || flat ? matching : current.items;
   const hasVisibleItems = visibleItems.length > 0;
   const scope = search ? matching : catalogItems(current);
   const stackables = scope.filter((item) => item.stackable);
   const canBatch = Boolean(search || path.length);
-  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE, gameVersion) : "全部物品";
+  const group = search ? "搜索结果" : path.length ? groupName(current.path, catalogLocale, gameVersion) : "全部物品";
   const count = (items: ItemDefinition[]) => items.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
 
   // 每个分类的物品总数只和目录有关，算一次就够。
@@ -299,7 +302,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
           </div>
           {rows.map(({ node, depth, open }) => {
             const id = node.path.join("/");
-            const name = groupName(node.path, LOCALE);
+            const name = groupName(node.path, catalogLocale);
             const total = totals.get(id) ?? 0;
             const chosen = count(catalogItems(node));
             const active = id === path.join("/");
@@ -382,7 +385,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   onClick={() => navigate(path.slice(0, index + 1))}
                   className={cn("cursor-pointer truncate rounded-sm px-1 py-0.5 hover:text-ink", index === path.length - 1 && "font-medium text-gold-bright")}
                 >
-                  {groupName(path.slice(0, index + 1), LOCALE)}
+                  {groupName(path.slice(0, index + 1), catalogLocale)}
                 </button>
               </span>
             ))}
@@ -422,7 +425,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
             {childNodes.map((child) => {
               const items = catalogItems(child);
               const chosen = count(items);
-              const name = groupName(child.path, LOCALE);
+              const name = groupName(child.path, catalogLocale);
               return (
                 <div key={child.path.join("/")} className="flex min-w-0 rounded-md border border-line bg-surface transition-colors duration-150 hover:border-line-strong">
                   <button
@@ -477,7 +480,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                 const item = visibleItems[row.index];
                 if (!item) return null;
                 const checked = selected.has(item.id);
-                const label = itemLabel(item, LOCALE);
+                const label = itemLabel(item, catalogLocale);
                 return (
                   <div
                     key={item.id}
@@ -493,6 +496,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                     <div style={{ gridColumn: row.lane + 1 }} className="pointer-events-auto h-full">
                       <ItemCard
                         item={item}
+                        locale={catalogLocale}
                         price={market && item.priceable ? itemPrice(marketItemId(item), market) : undefined}
                         selected={checked}
                         selectedOnly={selectedOnly}
