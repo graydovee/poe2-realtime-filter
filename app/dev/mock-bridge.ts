@@ -264,6 +264,7 @@ let library: Library = {
   filterDirectory: "C:\\Users\\grayd\\Documents\\My Games\\Path of Exile 2",
   customDirectory: false,
   autostart: false,
+  autoUpdate: true,
   schemes: [
     {
       id: "scheme-1",
@@ -494,6 +495,7 @@ const handlers: Record<string, Handler> = {
   save_settings: ({ intervalMinutes, paused }) =>
     void (library.settings = { intervalMinutes: Number(intervalMinutes), paused: Boolean(paused) }),
   set_autostart: ({ enabled }) => void (library.autostart = Boolean(enabled)),
+  set_auto_update: ({ enabled }) => void (library.autoUpdate = Boolean(enabled)),
   local_catalog: ({ server }) => clone(server === "tencent" ? TENCENT_LEAGUE : LEAGUE),
   local_market: ({ league, server }) => market(String(league), server as GameServer | undefined),
   trade_leagues: ({ server }) =>

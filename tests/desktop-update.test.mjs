@@ -15,18 +15,22 @@ const { outputFiles: [bundle] } = await build({
 const mod = await import(`data:text/javascript;base64,${Buffer.from(bundle.contents).toString("base64")}`);
 const { shouldAutoPromptUpdate, parseUpdateNotes, formatUpdateBytes } = mod;
 
-test("未水合或公告弹窗打开时不自动弹出升级提示，关闭公告后弹出", () => {
+test("未水合、公告弹窗打开或开启自动更新时不自动弹出升级提示，关闭自动更新后弹出", () => {
   const available = { phase: "available", currentVersion: "0.7.1", version: "0.7.2" };
   assert.equal(
-    shouldAutoPromptUpdate({ update: available, hydrated: false, announcementOpen: false, ignoredVersion: null, snoozedVersion: null }),
+    shouldAutoPromptUpdate({ update: available, hydrated: false, announcementOpen: false, autoUpdate: false, ignoredVersion: null, snoozedVersion: null }),
     false,
   );
   assert.equal(
-    shouldAutoPromptUpdate({ update: available, hydrated: true, announcementOpen: true, ignoredVersion: null, snoozedVersion: null }),
+    shouldAutoPromptUpdate({ update: available, hydrated: true, announcementOpen: true, autoUpdate: false, ignoredVersion: null, snoozedVersion: null }),
     false,
   );
   assert.equal(
-    shouldAutoPromptUpdate({ update: available, hydrated: true, announcementOpen: false, ignoredVersion: null, snoozedVersion: null }),
+    shouldAutoPromptUpdate({ update: available, hydrated: true, announcementOpen: false, autoUpdate: true, ignoredVersion: null, snoozedVersion: null }),
+    false,
+  );
+  assert.equal(
+    shouldAutoPromptUpdate({ update: available, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: null, snoozedVersion: null }),
     true,
   );
 });
@@ -36,26 +40,26 @@ test("下次再说与忽略当前版本只抑制对应版本，发现更新版�
   const v073 = { phase: "available", currentVersion: "0.7.1", version: "0.7.3" };
   // 下次再说抑制当前会话同版本。
   assert.equal(
-    shouldAutoPromptUpdate({ update: v072, hydrated: true, announcementOpen: false, ignoredVersion: null, snoozedVersion: "0.7.2" }),
+    shouldAutoPromptUpdate({ update: v072, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: null, snoozedVersion: "0.7.2" }),
     false,
   );
   assert.equal(
-    shouldAutoPromptUpdate({ update: v073, hydrated: true, announcementOpen: false, ignoredVersion: null, snoozedVersion: "0.7.2" }),
+    shouldAutoPromptUpdate({ update: v073, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: null, snoozedVersion: "0.7.2" }),
     true,
   );
   // 忽略当前版本抑制该版本，更新版本仍会弹出。
   assert.equal(
-    shouldAutoPromptUpdate({ update: v072, hydrated: true, announcementOpen: false, ignoredVersion: "0.7.2", snoozedVersion: null }),
+    shouldAutoPromptUpdate({ update: v072, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: "0.7.2", snoozedVersion: null }),
     false,
   );
   assert.equal(
-    shouldAutoPromptUpdate({ update: v073, hydrated: true, announcementOpen: false, ignoredVersion: "0.7.2", snoozedVersion: null }),
+    shouldAutoPromptUpdate({ update: v073, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: "0.7.2", snoozedVersion: null }),
     true,
   );
   // 已是最新、检查中、下载中不自动弹窗。
   for (const phase of ["idle", "checking", "current", "downloading", "verifying", "installing", "error"]) {
     assert.equal(
-      shouldAutoPromptUpdate({ update: { phase, version: "0.7.2" }, hydrated: true, announcementOpen: false, ignoredVersion: null, snoozedVersion: null }),
+      shouldAutoPromptUpdate({ update: { phase, version: "0.7.2" }, hydrated: true, announcementOpen: false, autoUpdate: false, ignoredVersion: null, snoozedVersion: null }),
       false,
       phase,
     );

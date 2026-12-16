@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowRight, CheckCircle2, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
 
@@ -36,8 +36,10 @@ export function DesktopUpdate() {
 
   const hydrated = useAppStore((state) => state.uiHydrated);
   const announcementOpen = useAppStore((state) => state.announcementOpen);
+  const autoUpdate = useAppStore((state) => state.library?.autoUpdate ?? true);
   const ignoredVersion = useAppStore((state) => state.ignoredUpdateVersion);
   const setIgnoredVersion = useAppStore((state) => state.setIgnoredUpdateVersion);
+  const notifiedReadyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isDesktop()) return;
@@ -82,20 +84,28 @@ export function DesktopUpdate() {
     };
   }, []);
 
-  // 启动或运行期间检测到新版本时，若未被忽略/推迟且未与公告弹窗冲突，则自动弹出推荐升级框。
+  // 关闭自动更新时，检测到新版本自动弹出推荐升级框；开启自动更新时静默后台下载，就绪后以轻提示告知。
   useEffect(() => {
     if (
       shouldAutoPromptUpdate({
         update,
         hydrated,
         announcementOpen,
+        autoUpdate,
         ignoredVersion,
         snoozedVersion,
       })
     ) {
       setDialogOpen(true);
     }
-  }, [update, hydrated, announcementOpen, ignoredVersion, snoozedVersion]);
+  }, [update, hydrated, announcementOpen, autoUpdate, ignoredVersion, snoozedVersion]);
+
+  useEffect(() => {
+    if (!hydrated || !autoUpdate || update?.phase !== "ready" || !update.version) return;
+    if (notifiedReadyRef.current === update.version) return;
+    notifiedReadyRef.current = update.version;
+    toast.success(`新版本 v${update.version} 已下载，下次重启客户端将自动更新`);
+  }, [hydrated, autoUpdate, update?.phase, update?.version]);
 
   async function check(manual = true) {
     setUpdate((current) => ({ ...current, phase: "checking", error: undefined }));
@@ -192,7 +202,7 @@ export function DesktopUpdate() {
             {ready ? (
               <>
                 <Download aria-hidden="true" />
-                安装并重启
+                {autoUpdate ? "重启完成更新" : "安装并重启"}
               </>
             ) : working ? (
               <>
@@ -250,7 +260,11 @@ export function DesktopUpdate() {
               )}
             </div>
             <DialogTitle className="text-base font-semibold leading-snug text-ink">
-              {ready ? "新版本已就绪，立即安装并重启" : "检测到新版本，建议立即升级"}
+              {ready
+                ? autoUpdate
+                  ? "新版本已就绪，重启后将自动完成更新"
+                  : "新版本已就绪，立即安装并重启"
+                : "检测到新版本，建议立即升级"}
             </DialogTitle>
             <DialogDescription className="text-sm leading-relaxed text-ink-muted">
               保持客户端为最新版本可及时获得游戏目录适配、规则修复与体验优化，升级会完整保留你的全部本地方案与设置。
@@ -305,7 +319,11 @@ export function DesktopUpdate() {
           {ready && (
             <div className="flex items-start gap-2.5 rounded-lg border border-sage/35 bg-sage/10 px-3 py-2.5 text-sm text-ink">
               <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sage" />
-              <span>更新包已下载并完成签名校验，点击「安装并重启」即可完成升级。</span>
+              <span>
+                {autoUpdate
+                  ? "更新包已下载并完成签名校验，下次重启客户端时会自动完成更新，也可以现在点击「立即重启更新」。"
+                  : "更新包已下载并完成签名校验，点击「安装并重启」即可完成升级。"}
+              </span>
             </div>
           )}
 
@@ -326,7 +344,7 @@ export function DesktopUpdate() {
             </div>
             <div className="flex items-center gap-2">
               <Button disabled={update.phase === "installing"} onClick={dismissLater}>
-                {working ? "后台下载" : "下次再说"}
+                {working ? "后台下载" : ready && autoUpdate ? "稍后重启" : "下次再说"}
               </Button>
               <Button variant="primary" disabled={working} onClick={() => void act()}>
                 {working ? (
@@ -337,7 +355,7 @@ export function DesktopUpdate() {
                 ) : ready ? (
                   <>
                     <Download aria-hidden="true" />
-                    安装并重启
+                    {autoUpdate ? "立即重启更新" : "安装并重启"}
                   </>
                 ) : (
                   <>

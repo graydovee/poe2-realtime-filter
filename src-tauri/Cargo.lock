@@ -2962,16 +2962,18 @@ dependencies = [
 
 [[package]]
 name = "poe2-realtime-filter"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "base64 0.22.1",
  "brotli",
  "crc32fast",
  "flate2",
+ "minisign-verify",
  "rayon",
  "regex",
  "reqwest 0.12.28",
  "rquickjs",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

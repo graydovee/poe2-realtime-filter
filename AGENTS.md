@@ -25,4 +25,14 @@
 每次发布新版本时，在 [data/announcements.json](data/announcements.json) 顶部新增一条该版本的更新公告，包含本次版本的改动日志信息。
 
 - 新公告使用与版本号对应的唯一 `id`（如 `release-0.7.2`），确保曾忽略旧公告的用户升级后仍会弹出新公告。
-- 公告内容按用户可见的新功能、优化与修复分组整理，并用 `npm run validate:data` 校验格式。
+- 公告内容按用户可见的新功能、优化与修复分组整理，并用 `make validate` 校验格式。
+
+## 构建与测试
+
+构建与测试统一使用根目录 [Makefile](Makefile) 中定义的目标，保持前后端内嵌构建和环境变量一致：
+
+- `make test`：依次运行数据校验（`make validate`）、前端测试（`make test-web`）与 Rust 测试（`make test-rust`）。
+- `make test-server`：运行下载服务器 Go 单元测试。
+- `make build`：通过 `tauri build --no-bundle -- --locked` 编译内嵌前端资源的 Release 二进制。
+- `make bundle`：构建本地未签名 NSIS 安装包。
+- `make dev` / `make dev-web`：分别启动 Tauri 桌面开发模式与 Next.js 前端开发服务。

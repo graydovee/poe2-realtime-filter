@@ -335,6 +335,28 @@ function StartupSettings({ library, busy }: { library: Library; busy: boolean })
   );
 }
 
+/** 自动更新设置卡片：默认开启，检测到新版本后后台下载并在下次重启时自动安装。 */
+function AutoUpdateSettings({ library, busy }: { library: Library; busy: boolean }) {
+  const setAutoUpdate = useAppStore((state) => state.setAutoUpdate);
+  const description = useId();
+  return (
+    <Panel className="border-line/80 bg-surface-2/60" bodyClassName="p-4">
+      <h3 className="text-sm font-semibold text-ink">自动更新</h3>
+      <p id={description} className="mt-1 text-sm leading-relaxed text-ink-muted">
+        开启后，检测到新版本会在后台自动下载并校验，下次重启客户端时自动完成更新。关闭后改为手动确认升级。
+      </p>
+      <Switch
+        className="mt-3"
+        label="自动更新"
+        describedBy={description}
+        checked={library.autoUpdate !== false}
+        disabled={busy}
+        onCheckedChange={(enabled) => void setAutoUpdate(enabled)}
+      />
+    </Panel>
+  );
+}
+
 function FilterDirectory({ library, busy }: { library: Library; busy: boolean }) {
   const draft = useAppStore((state) => state.directoryDraft);
   const error = useAppStore((state) => state.directoryError);
@@ -412,6 +434,7 @@ export function ManagerInspector() {
       )}
       <RefreshSettings library={library} busy={busy} />
       <StartupSettings library={library} busy={busy} />
+      <AutoUpdateSettings library={library} busy={busy} />
       <FilterDirectory library={library} busy={busy} />
     </div>
   );

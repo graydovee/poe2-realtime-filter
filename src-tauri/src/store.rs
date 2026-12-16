@@ -21,7 +21,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub use import::{catalog_leagues, needs_league_choice, validate_replacement_league};
+pub use import::{catalog_leagues, validate_replacement_league};
 pub use package::PackageDecisions;
 pub(crate) const AUDIO_MAX: usize = 8 * 1024 * 1024;
 const AUDIO_TOTAL_MAX: usize = 32 * 1024 * 1024;
@@ -82,6 +82,10 @@ impl Scheme {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -89,6 +93,8 @@ pub struct Settings {
     pub paused: bool,
     #[serde(default)]
     pub filter_directory: Option<PathBuf>,
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -146,6 +152,7 @@ impl Default for Library {
                 interval_minutes: RefreshSettings::default().interval_minutes,
                 paused: false,
                 filter_directory: None,
+                auto_update: true,
             },
             tencent_settings: RefreshSettings::default(),
             server: Server::default(),
@@ -177,7 +184,7 @@ pub struct Saved {
 }
 
 pub struct Store {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     downloads: base_filter::SourceDownloads,
     pub default_game: PathBuf,
 }
@@ -3273,5 +3280,52 @@ mod tests {
         )
         .unwrap();
         assert!(store.preview(input, None).unwrap_err().contains("循环引用"));
+    }
+
+    #[test]
+    fn inspect_share_validates_poe2f2_rules_overlays_and_conflicts() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = fixture(temp.path());
+        let mut library = store.load().unwrap();
+        let mut input = profile(&store);
+        input["overlays"] = json!([{
+            "id": "edit-1",
+            "baseName": "fixture.filter",
+            "conditions": ["Class == \"Currency\""],
+            "enabled": true,
+            "effects": { "beam": "Red" }
+        }]);
+        let id = store
+            .add(&mut library, "共享方案", "测试描述", input, BTreeMap::new())
+            .unwrap();
+        let code = Store::share(Store::get(&library, &id).unwrap()).unwrap();
+        let mock_catalog = |_: Server| {
+            Ok(json!({
+                "defaultLeague": "Standard",
+                "leagues": [{ "id": "Standard" }, { "id": "1.0.0" }]
+            }))
+        };
+        let inspected = store
+            .inspect_share(&library, &code, Server::International, None, mock_catalog)
+            .unwrap();
+        assert_eq!(inspected["server"], "international");
+        assert_eq!(inspected["name"], "共享方案");
+        assert_eq!(inspected["description"], "测试描述");
+        assert_eq!(inspected["hasServer"], true);
+        assert_eq!(inspected["needsLeague"], false);
+        assert_eq!(inspected["conflict"], "共享方案 副本");
+
+        // Verify inspecting and importing a real POE2F2 share code with catalog v2 (1.0.0).
+        let reported = "POE2F2.CAgCEAIYAiACZTZHbKI0AJDjwI3VeAUeuJPTH_fzxa-trc-LBjzC3YCnXRqZpj9ooDuY11zytSUxgy_kASiJKctbvfhRSXr4EDVFIQnJEMzMZkQ5SSaxywUIRfKcYG3Otv7Iqn6TRq29ACUt4Q_hS035XfUNPSsoRGAC07760nxevvlhHRF3RYe-nY_DvMCQw3-OsqTyLX5hAFKCMnJH9TlHkOuvGUkhwGbqALVRu8QDNh5EmUgwBlFREOYdxcjaQTteSdBnQbBERB54gGeOei18YM4NLif1XxtNECzxM2rXLGWGOcaYCZgIydAeD-1c7UyxMhoWBYEZammmzz_aiZiZIWeivt_a-ShFYCBDn_XV7sSYX3Fq-ywvsESwZ9Potx-2o5M66JfkIhSxSMUMMBB8EYpCUSxKJnMxQzaO8DabDQ";
+        let details = store
+            .inspect_share(&library, reported, Server::International, None, mock_catalog)
+            .unwrap();
+        assert_eq!(details["gameVersion"], "1.0.0");
+        assert_eq!(details["conflict"], Value::Null);
+        let imported_id = store.import(&mut library, reported, None).unwrap();
+        assert!(!Store::get(&library, &imported_id).unwrap().profile["rules"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 }

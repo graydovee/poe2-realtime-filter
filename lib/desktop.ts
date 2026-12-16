@@ -30,6 +30,8 @@ export type Library = {
   customDirectory: boolean;
   /** 开机启动项是否指向本客户端；读不到启动项时为 null，开关不可用。 */
   autostart: boolean | null;
+  /** 是否开启自动更新：开启后后台自动下载并在下次重启客户端时自动安装。 */
+  autoUpdate: boolean;
 };
 export const SERVER_LABELS: Record<GameServer, string> = { international: "国际服 POE2", tencent: "腾讯服 POE2" };
 export function displayDirectory(path: string): string {

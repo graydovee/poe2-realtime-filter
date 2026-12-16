@@ -9,6 +9,7 @@ mod saved_conditions;
 mod scheme_package;
 mod share_code;
 mod store;
+mod updater;
 
 use ai::{AiManager, UiContext};
 use base64::Engine as _;
@@ -49,6 +50,7 @@ const UPDATE_RECHECK_ON_OPEN_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 #[derive(Default)]
 struct UpdateStatus {
     offer: Option<Update>,
+    staged: Option<updater::StagedUpdate>,
     bytes: Option<Vec<u8>>,
     error: Option<String>,
     phase: &'static str,
@@ -83,9 +85,22 @@ impl UpdateStatus {
                 .as_ref()
                 .map(|u| u.current_version.as_str())
                 .unwrap_or(env!("CARGO_PKG_VERSION")),
-            "version": self.offer.as_ref().map(|u| &u.version),
-            "notes": self.offer.as_ref().and_then(|u| u.body.as_deref()),
-            "publishedAt": self.offer.as_ref().and_then(|u| u.date.map(|d| d.to_string())),
+            "version": self
+                .offer
+                .as_ref()
+                .map(|u| u.version.as_str())
+                .or_else(|| self.staged.as_ref().map(|s| s.version.as_str())),
+            "notes": self
+                .offer
+                .as_ref()
+                .and_then(|u| u.body.as_deref())
+                .or_else(|| self.staged.as_ref().and_then(|s| s.notes.as_deref())),
+            "publishedAt": self
+                .offer
+                .as_ref()
+                .and_then(|u| u.date.map(|d| d.to_string()))
+                .or_else(|| self.staged.as_ref().and_then(|s| s.published_at.clone())),
+            "staged": self.staged.is_some(),
             "error": self.error,
             "receivedBytes": self.received_bytes,
             "totalBytes": self.total_bytes,
@@ -366,12 +381,38 @@ fn library(state: State<'_, Desktop>) -> Result<Value> {
         "customDirectory": library.settings.filter_directory.is_some(),
         // Null when the startup entry cannot be read; the switch then stays unavailable.
         "autostart": autostart::enabled().ok(),
+        "autoUpdate": library.settings.auto_update,
     }))
 }
 
 #[tauri::command]
 fn set_autostart(enabled: bool) -> Result<()> {
     autostart::set(enabled)
+}
+
+#[tauri::command]
+fn set_auto_update(app: tauri::AppHandle, enabled: bool) -> Result<()> {
+    let state = app.state::<Desktop>();
+    {
+        let _guard = state.changes.lock().map_err(|e| e.to_string())?;
+        let mut library = state.store.load()?;
+        library.settings.auto_update = enabled;
+        state.store.persist(&library)?;
+    }
+    if enabled {
+        let should_download = state
+            .update
+            .lock()
+            .map(|u| u.phase == "available")
+            .unwrap_or(false);
+        if should_download {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = update_download(handle).await;
+            });
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -804,44 +845,12 @@ async fn inspect_share(
 ) -> Result<Value> {
     on_worker(move || {
         let state = app.state::<Desktop>();
-        let share = share_code::decode(&code)?.share;
-        let has_server = share.profile.get("server").is_some();
-        let target = share
-            .profile
-            .get("server")
-            .map(|value| serde_json::from_value::<Server>(value.clone()))
-            .transpose()
-            .map_err(|_| "分享码的游戏服务器无效")?
-            .unwrap_or(server);
-        let validated: Value = engine::call("validate", share.profile.clone())?;
-        let catalog = state.market(target).catalog(false)?;
-        let live_leagues = store::catalog_leagues(&catalog);
-        let league = validated["league"].as_str().unwrap_or_default();
-        let needs_league = store::needs_league_choice(&validated, &live_leagues)?
-            || (!has_server
-                && !live_leagues.is_empty()
-                && !live_leagues.iter().any(|known| known == league));
-        let desired = name
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(&share.name);
         let library = state.store.load()?;
-        let (suggested, has_conflict) =
-            state
-                .store
-                .suggest_scheme_name(&library, target, desired, &BTreeSet::new());
-        Ok(json!({
-            "server": target,
-            "name": share.name,
-            "description": share.description,
-            "league": league,
-            "gameVersion": validated["gameVersion"],
-            "hasServer": has_server,
-            "needsLeague": needs_league,
-            "conflict": has_conflict.then_some(suggested),
-            "catalog": catalog,
-        }))
+        state
+            .store
+            .inspect_share(&library, &code, server, name.as_deref(), |target| {
+                state.market(target).catalog(false)
+            })
     })
     .await
 }
@@ -1198,28 +1207,55 @@ async fn check_update(app: tauri::AppHandle) -> Result<Value> {
         Ok(updater) => updater.check().await,
         Err(error) => Err(error),
     };
-    let mut update = state.update.lock().map_err(|e| e.to_string())?;
-    update.last_checked = Some(std::time::Instant::now());
-    match result {
-        Ok(offer) => {
-            update.phase = if offer.is_some() {
-                "available"
-            } else {
-                "current"
-            };
-            update.offer = offer;
+    let auto_update = state
+        .store
+        .load()
+        .map(|library| library.settings.auto_update)
+        .unwrap_or(true);
+    let existing_staged = match &result {
+        Ok(Some(offer)) => updater::updater_pubkey(app.config()).and_then(|pubkey| {
+            updater::load_valid_staged(&state.store.root, env!("CARGO_PKG_VERSION"), pubkey)
+                .filter(|(staged, _)| staged.version == offer.version)
+        }),
+        _ => None,
+    };
+    let (status, trigger_auto_download) = {
+        let mut update = state.update.lock().map_err(|e| e.to_string())?;
+        update.last_checked = Some(std::time::Instant::now());
+        match result {
+            Ok(Some(offer)) => {
+                if let Some((staged, bytes)) = existing_staged {
+                    update.staged = Some(staged);
+                    update.bytes = Some(bytes);
+                    update.phase = "ready";
+                } else {
+                    update.phase = "available";
+                }
+                update.offer = Some(offer);
+            }
+            Ok(None) => {
+                update.phase = "current";
+                update.offer = None;
+            }
+            Err(error) => {
+                update.phase = if update.offer.is_some() {
+                    "available"
+                } else {
+                    "error"
+                };
+                update.error = Some(format!("无法检查客户端更新 · {error}"));
+            }
         }
-        Err(error) => {
-            update.phase = if update.offer.is_some() {
-                "available"
-            } else {
-                "error"
-            };
-            update.error = Some(format!("无法检查客户端更新 · {error}"));
-        }
-    }
-    let status = update.view();
+        let trigger = auto_update && update.phase == "available";
+        (update.view(), trigger)
+    };
     let _ = app.emit("app-update", &status);
+    if trigger_auto_download {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = update_download(handle).await;
+        });
+    }
     Ok(status)
 }
 
@@ -1263,10 +1299,17 @@ async fn update_download(app: tauri::AppHandle) -> Result<Value> {
             },
         )
         .await;
+    let staged_result = match &result {
+        Ok(bytes) => Some(updater::stage_update(&state.store.root, &offer, bytes)),
+        Err(_) => None,
+    };
     let mut update = state.update.lock().map_err(|e| e.to_string())?;
     update.last_checked = Some(std::time::Instant::now());
     match result {
         Ok(bytes) => {
+            if let Some(Ok(staged)) = staged_result {
+                update.staged = Some(staged);
+            }
             update.bytes = Some(bytes);
             update.phase = "ready";
         }
@@ -1283,16 +1326,29 @@ async fn update_download(app: tauri::AppHandle) -> Result<Value> {
 async fn update_install(app: tauri::AppHandle) -> Result<Value> {
     on_worker(move || {
         let state = app.state::<Desktop>();
-        let (offer, bytes) = {
+        let (offer, staged, bytes) = {
             let mut update = state.update.lock().map_err(|e| e.to_string())?;
-            let offer = update.offer.clone().ok_or("没有待安装的版本")?;
+            if update.offer.is_none() && update.staged.is_none() {
+                return Err("没有待安装的版本".into());
+            }
             let bytes = update.bytes.take().ok_or("请先下载并校验更新")?;
+            let offer = update.offer.clone();
+            let staged = update.staged.clone();
             update.phase = "installing";
             let _ = app.emit("app-update", update.view());
-            (offer, bytes)
+            (offer, staged, bytes)
+        };
+        let install_result = if let Some(offer) = offer {
+            offer.install(&bytes).map_err(|e| e.to_string())
+        } else if let Some(staged) = staged {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            updater::launch_staged_installer(&state.store.root, &staged, &bytes, &args)
+                .map(|()| std::process::exit(0))
+        } else {
+            Err("没有待安装的版本".into())
         };
         let mut update = state.update.lock().map_err(|e| e.to_string())?;
-        if let Err(error) = offer.install(&bytes) {
+        if let Err(error) = install_result {
             update.bytes = Some(bytes);
             update.phase = "ready";
             update.error = Some(format!("无法启动安装程序 · {error}"));
@@ -1345,6 +1401,43 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
         .document_dir()?
         .join("My Games")
         .join("Path of Exile 2");
+    let store = Store::new(root.clone(), game);
+    let initial_update = if let Some(pubkey) = updater::updater_pubkey(app.config()) {
+        let auto_update = store
+            .load()
+            .map(|library| library.settings.auto_update)
+            .unwrap_or(true);
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if updater::apply_staged_on_startup(
+            &root,
+            env!("CARGO_PKG_VERSION"),
+            pubkey,
+            auto_update,
+            &args,
+        ) {
+            std::process::exit(0);
+        }
+        if let Some((staged, bytes)) =
+            updater::load_valid_staged(&root, env!("CARGO_PKG_VERSION"), pubkey)
+        {
+            UpdateStatus {
+                staged: Some(staged),
+                bytes: Some(bytes),
+                phase: "ready",
+                ..Default::default()
+            }
+        } else {
+            UpdateStatus {
+                phase: "idle",
+                ..Default::default()
+            }
+        }
+    } else {
+        UpdateStatus {
+            phase: "idle",
+            ..Default::default()
+        }
+    };
     let mut schedule = BTreeMap::new();
     let mut signals = Vec::new();
     for server in Server::ALL {
@@ -1353,7 +1446,7 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
         signals.push((server, receiver));
     }
     app.manage(Desktop {
-        store: Store::new(root.clone(), game),
+        store,
         saved_conditions: saved_conditions::File::new(root.join("saved-conditions.json")),
         ai: AiManager::new(root.clone()),
         markets: BTreeMap::from([
@@ -1374,10 +1467,7 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
             .map(|server| (server, Mutex::new(())))
             .collect(),
         schedule,
-        update: Mutex::new(UpdateStatus {
-            phase: "idle",
-            ..Default::default()
-        }),
+        update: Mutex::new(initial_update),
     });
     let window = app
         .config()
@@ -1512,6 +1602,7 @@ fn main() {
             refresh_market,
             save_settings,
             set_autostart,
+            set_auto_update,
             pick_filter_directory,
             save_filter_directory,
             scan_base_filters,

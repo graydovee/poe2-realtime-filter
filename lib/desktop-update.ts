@@ -15,6 +15,7 @@ export type DesktopUpdateState = {
   version?: string;
   notes?: string;
   publishedAt?: string;
+  staged?: boolean;
   error?: string;
   receivedBytes?: number;
   totalBytes?: number;
@@ -24,19 +25,21 @@ export type UpdatePromptInput = {
   update?: DesktopUpdateState;
   hydrated: boolean;
   announcementOpen: boolean;
+  autoUpdate: boolean;
   ignoredVersion: string | null;
   snoozedVersion: string | null;
 };
 
-/** 判断是否应在发现新版本时自动弹出升级确认框。 */
+/** 判断是否应在发现新版本时自动弹出升级确认框。开启自动更新时不打断用户弹窗。 */
 export function shouldAutoPromptUpdate({
   update,
   hydrated,
   announcementOpen,
+  autoUpdate,
   ignoredVersion,
   snoozedVersion,
 }: UpdatePromptInput): boolean {
-  if (!hydrated || announcementOpen || !update) return false;
+  if (!hydrated || announcementOpen || autoUpdate || !update) return false;
   if (update.phase !== "available" && update.phase !== "ready") return false;
   const version = update.version?.trim();
   if (!version) return false;

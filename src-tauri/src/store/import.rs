@@ -142,4 +142,54 @@ impl Store {
         }
         self.persist(library)
     }
+
+    /// Inspects a share code without modifying disk state, validating the decoded profile
+    /// and checking target server, league replacement, and scheme name conflicts.
+    pub fn inspect_share(
+        &self,
+        library: &Library,
+        code: &str,
+        default_server: Server,
+        name: Option<&str>,
+        catalog_for: impl FnOnce(Server) -> Result<Value>,
+    ) -> Result<Value> {
+        let mut share = share_code::decode(code)?.into_import()?;
+        let has_server = share.profile.get("server").is_some();
+        let target = share
+            .profile
+            .get("server")
+            .map(|value| serde_json::from_value::<Server>(value.clone()))
+            .transpose()
+            .map_err(|_| "分享码的游戏服务器无效")?
+            .unwrap_or(default_server);
+        if let Some(fields) = share.profile.as_object_mut() {
+            fields.remove("baseFilter");
+            fields.insert("server".into(), json!(target));
+        }
+        let validated: Value = engine::call("validate", share.profile)?;
+        let catalog = catalog_for(target)?;
+        let live_leagues = catalog_leagues(&catalog);
+        let league = validated["league"].as_str().unwrap_or_default();
+        let needs_league = needs_league_choice(&validated, &live_leagues)?
+            || (!has_server
+                && !live_leagues.is_empty()
+                && !live_leagues.iter().any(|known| known == league));
+        let desired = name
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&share.name);
+        let (suggested, has_conflict) =
+            self.suggest_scheme_name(library, target, desired, &BTreeSet::new());
+        Ok(json!({
+            "server": target,
+            "name": share.name,
+            "description": share.description,
+            "league": league,
+            "gameVersion": validated["gameVersion"],
+            "hasServer": has_server,
+            "needsLeague": needs_league,
+            "conflict": has_conflict.then_some(suggested),
+            "catalog": catalog,
+        }))
+    }
 }

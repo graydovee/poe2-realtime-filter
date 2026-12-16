@@ -54,8 +54,7 @@ pub struct DecodedShare {
 }
 
 impl DecodedShare {
-    /// Only confirmed imports allocate and persist rule and edit IDs. Share inspection remains
-    /// read-only.
+    /// Materializes rule and edit IDs in memory for share inspection validation and import.
     pub fn into_import(mut self) -> Result<Share> {
         if self.needs_rule_ids {
             let rules = self
