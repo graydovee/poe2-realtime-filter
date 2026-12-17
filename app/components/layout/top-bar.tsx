@@ -6,6 +6,7 @@ import { ArrowLeft, Megaphone, Pencil, Search } from "lucide-react";
 import { ANNOUNCEMENTS, activeAnnouncements, unreadAnnouncements } from "../../../lib/announcements";
 import { requestLeaveEditor } from "../../hooks/use-shortcuts";
 import { SERVER_LABELS } from "../../../lib/desktop";
+import type { UiLocale } from "../../../lib/locale";
 import type { GameServer } from "../../../lib/types";
 import { useAppStore } from "../../state/store";
 import { DesktopUpdate } from "../desktop-update";
@@ -19,6 +20,25 @@ import { AiToggleButton } from "./ai-dock";
 import { InspectorToggleButton } from "./inspector";
 
 const SERVERS = Object.entries(SERVER_LABELS).map(([value, label]) => ({ value: value as GameServer, label }));
+const UI_LOCALES: { value: UiLocale; label: string }[] = [
+  { value: "zh-CN", label: "简" },
+  { value: "zh-TW", label: "繁" },
+];
+
+function LocaleControl() {
+  const uiLocale = useAppStore((state) => state.uiLocale);
+  const setUiLocale = useAppStore((state) => state.setUiLocale);
+  return (
+    <div data-no-locale-convert="" className="shrink-0">
+      <SegmentedControl
+        ariaLabel="界面语言"
+        value={uiLocale}
+        onValueChange={setUiLocale}
+        options={UI_LOCALES}
+      />
+    </div>
+  );
+}
 
 /** 服务器属于过滤器方案设置：在过滤器方案和地图碑牌工具里可切换，编辑中只读，避免编辑途中换环境。 */
 function ServerControl() {
@@ -140,6 +160,7 @@ export function TopBar() {
       <Separator />
       {view === "editor" ? <EditorContext /> : <TopLevelNavigation />}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <LocaleControl />
         <ServerControl />
         <Separator />
         <DesktopUpdate />

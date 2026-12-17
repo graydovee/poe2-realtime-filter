@@ -42,6 +42,7 @@ export function RegexInspector() {
         <div
           role="region"
           aria-label="正则"
+          data-no-locale-convert=""
           tabIndex={0}
           className="mt-3 max-h-80 overflow-auto rounded-md border border-line bg-bg p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap select-text"
         >
