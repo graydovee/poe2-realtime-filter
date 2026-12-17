@@ -81,7 +81,7 @@ function effectLines(rule: FilterRule, distinguishCustom: boolean): string[] {
 function ruleBlock(rule: FilterRule, item: ItemDefinition, actions: string[]): string {
   const head = (rule.hidden ? "Hide" : "Show") + " # poe2-filter rule: " + rule.id + " / " + item.name;
   const drop = rule.target.dropConditions;
-  return [head, ...matcherLines(item, !(drop?.rarity?.enabled || drop?.unidentifiedTier?.enabled)), ...dropLines(drop), ...actions].join("\n");
+  return [head, ...matcherLines(item, !(drop?.rarity?.enabled || drop?.unidentifiedTier?.enabled)), ...dropLines(drop), ...actions, ...(rule.continue ? ["\tContinue"] : [])].join("\n");
 }
 
 function encloses(outer: Interval, inner: Interval): boolean {
@@ -99,6 +99,8 @@ function candidateRarity({ item, rule }: Candidate): Interval {
 }
 
 function covers(earlier: Candidate, current: Candidate, classOfItem: Map<string, ClassMatch>): boolean {
+  // 带 Continue 的规则不会截断后续规则；仅在同一条规则内部仍覆盖其整类合并展开出来的成员项。
+  if (earlier.rule.continue && earlier.rule.id !== current.rule.id) return false;
   const outer = earlier.item.matcher;
   const inner = current.item.matcher;
   const outerKey = matchKey(earlier.item);
@@ -172,15 +174,17 @@ function inEffect(rule: FilterRule) {
 
 function matches(rule: FilterRule, item: ItemDefinition, exaltedValue: number | undefined, snapshot: MarketSnapshot): boolean {
   const { useItems, usePrice } = conditionUse(rule);
-  if (!useItems && !usePrice) return false;
-  if (usePrice && !withinRange(exaltedValue, rule.target.range, snapshot)) return false;
+  // 物品没有行情价格时，视为价格条件关闭。
+  const effectivePrice = usePrice && exaltedValue !== undefined;
+  if (!useItems && !effectivePrice) return false;
+  if (effectivePrice && !withinRange(exaltedValue, rule.target.range, snapshot)) return false;
   return true;
 }
 
 function classMatchBlock(rule: FilterRule, match: ClassMatch, actions: string[]): string {
   // 和逐件块一样用条目自己的名字（Omen、Waystones、Amulets）作注释。
   const head = (rule.hidden ? "Hide" : "Show") + " # poe2-filter rule: " + rule.id + " / " + match.item.name;
-  return [head, ...matcherLines(match.item), ...dropLines(rule.target.dropConditions), ...actions].join("\n");
+  return [head, ...matcherLines(match.item), ...dropLines(rule.target.dropConditions), ...actions, ...(rule.continue ? ["\tContinue"] : [])].join("\n");
 }
 
 /**
@@ -343,7 +347,11 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     const sourceItemId = rule.baselineEffectItemId;
     const actions = sourceItemId === undefined ? effectLines(rule, options.distinguishCustom ?? false) : inherited[sourceItemId]?.actions ?? [];
     // 整类条目排在它覆盖的逐件物品前面，后面的规则才能判断自己有没有被覆盖。
-    const compacted = useItems && !usePrice ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped, catalog.classMatches) : [];
+    // 开启价格条件时，仅对成员全部无行情报价的整类执行合并，含已报价成员的整类仍逐件比价输出。
+    const compactableMatches = usePrice
+      ? catalog.classMatches.filter((match) => match.members.every((member) => !member.priceable || exaltedValues.get(marketItemId(member)) === undefined))
+      : catalog.classMatches;
+    const compacted = useItems ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped, compactableMatches) : [];
     const compactedMembers = new Set(compacted.flatMap((match) => match.members.map((item) => item.id)));
     // 整类块排在最前面；被它覆盖的逐件物品还要走一遍循环，才能知道这条规则有没有被更早的规则盖住。
     const items = [
@@ -394,9 +402,9 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const unused = rules.filter((rule) => !applied.has(rule.id) && !coveredRules.some((entry) => entry.ruleId === rule.id)).map((rule) => rule.name);
   if (unused.length) warnings.push(unused.join("、") + " 没有命中任何物品（价格区间或物品选择可能为空）。");
   if (!snapshot.rates || snapshot.source === FALLBACK_SNAPSHOT.source) {
-    warnings.push("当前赛季缺少有效报价或汇率，带价格条件的规则不会生效，未匹配的物品" + defaultDisplay + "。");
+    warnings.push("当前赛季缺少有效报价或汇率，价格条件按关闭处理，未匹配的物品" + defaultDisplay + "。");
   }
-  if (unpriced > 0) warnings.push(unpriced + " 个可匹配物品没有可靠当日价格，不会被价格条件命中。");
+  if (unpriced > 0) warnings.push(unpriced + " 个可匹配物品没有可靠当日价格，价格条件对它们按关闭处理。");
   if (ambiguous > 0) warnings.push(ambiguous + " 个类别/歧义匹配项" + defaultDisplay + "。");
   if (skipped.size) warnings.push("跳过物品里的 " + skipped.size + " 件物品不参与自定义规则，保持基础过滤器效果。");
   if (baseline !== null) {

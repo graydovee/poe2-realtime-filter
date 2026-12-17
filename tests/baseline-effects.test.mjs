@@ -256,6 +256,6 @@ test('new price tiers cover currency, uniques, gameplay, runes and essences, ski
   }
   const market = withPrice(snapshot, equipment.id, 10);
   const output = generateOnBase(DEFAULT_PROFILE, null, market);
-  assert.equal(ruleBlocks(output.filterFile).length, 4);
+  assert.ok(ruleBlocks(output.filterFile).some((block) => block.includes("/ Divine Orb")));
   assert.ok(!output.filterFile.includes(equipment.name));
 });

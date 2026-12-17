@@ -126,15 +126,25 @@ export function RuleEditor({
           className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 font-semibold hover:border-line-strong focus:border-gold focus:bg-surface"
         />
         <Switch checked={rule.enabled} onCheckedChange={(enabled) => onChange({ enabled })} label="启用" />
-        <Switch checked={rule.hidden} onCheckedChange={(hidden) => onChange({ hidden })} label="隐藏物品" />
         <IconButton label={`删除规则 ${rule.name}`} variant="danger" size="icon-sm" onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-3.5" />
         </IconButton>
       </header>
 
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-1 py-2.5">
+        <Switch checked={rule.hidden} onCheckedChange={(hidden) => onChange({ hidden })} label="隐藏物品" />
+        <Switch checked={Boolean(rule.continue)} onCheckedChange={(next) => onChange({ continue: next || undefined })} label="继续匹配" />
+      </div>
+
       {rule.hidden && (
         <p className="border-b border-line bg-ember/6 px-1 py-2 text-xs leading-relaxed text-ember">
           这条规则会隐藏命中的物品；隐藏物品在游戏内按住 Alt 仍可见，所以下面的特效照样会生效。
+        </p>
+      )}
+
+      {rule.continue && (
+        <p className="border-b border-line bg-gold/6 px-1 py-2 text-xs leading-relaxed text-ink-muted">
+          已开启 Continue：命中的物品在应用此规则效果后，会继续向下匹配后续规则，后续规则可叠加或覆盖外观与显示状态。
         </p>
       )}
 
@@ -184,7 +194,9 @@ export function RuleEditor({
               {!hasItems
                 ? "先选择物品，再启用此条件。"
                 : itemConditionOn
-                  ? "只匹配所选物品与价格区间的交集。"
+                  ? priceConditionOn
+                    ? "有行情报价的物品取物品与价格区间的交集；没有行情报价的物品视为价格条件关闭，按物品与掉落条件匹配。"
+                    : "只匹配所选物品。"
                   : "已关闭。所选物品已保留。"}
             </p>
           </div>

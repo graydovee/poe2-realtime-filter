@@ -24,6 +24,7 @@ function validateRule(rule:FilterRule,ids:Set<string>,catalog:CatalogBundle){
  ids.add(rule.id);
  if(typeof rule.name!=='string'||!rule.name.trim()||rule.name.length>100||/[\r\n]/.test(rule.name))throw new Error('规则名称需要1–100个字符');
  if(typeof rule.enabled!=='boolean'||typeof rule.hidden!=='boolean')throw new Error('无效规则');
+ if(rule.continue!==undefined&&typeof rule.continue!=='boolean')throw new Error('无效规则');
  if(rule.followBaseline!==undefined&&rule.followBaseline!==false)throw new Error('无效的基础特效跟随设置');
  const source=rule.baselineEffectItemId;
  if(source!==undefined&&(typeof source!=='string'||!canFollowBaselineItem(catalog.filterItemsById.get(source))))throw new Error('无效的基础特效参考物品');

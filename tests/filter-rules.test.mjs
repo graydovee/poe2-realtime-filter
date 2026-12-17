@@ -55,15 +55,16 @@ test("地图图标接受 GGG 文档里的 12 种形状", () => {
 test("物品集合与价格区间同时使用时取交集", () => {
   const currency = data.ITEM_CATALOG.filter((item) => item.categoryPath.join("/") === "currency/currency").map((item) => item.id);
   const target = { itemIds: currency, range: { min: { amount: 1, currency: "exalted" }, max: { amount: 2, currency: "divine" } } };
-  const priced = withPrice(snapshot, "gnawed-jawbone", 0.5);
+  const priced = withPrice(withPrice(snapshot, "gnawed-jawbone", 0.5), "scroll-of-wisdom", 0.0001);
   const generated = generateFilter(profile({ rules: [makeRule({ target, effects: { beam: "Blue" } })] }), priced);
   const blocks = ruleBlocks(generated.filterFile);
   assert.ok(blocks.some((block) => block.includes("/ Divine Orb")), "区间内的基础通货应命中");
+  assert.ok(!blocks.some((block) => block.includes("Scroll of Wisdom")), "低于下限的有报价通货不应命中");
   assert.ok(!blocks.some((block) => block.includes("Gnawed Jawbone")), "深渊骨骸不在物品集合里，不应命中");
   const unselected = generateFilter(profile({ rules: [makeRule({ target: { range: { min: { amount: 1, currency: "exalted" } } } })] }), priced);
   const all = ruleBlocks(unselected.filterFile);
   assert.ok(all.some((block) => block.includes("/ Gnawed Jawbone")), "只填价格时应对所有有价物品生效");
-  assert.ok(all.length > blocks.length, "只填价格应命中更多物品");
+  assert.ok(!all.some((block) => block.includes("Scroll of Wisdom")), "只填价格时低于下限的不应命中");
 });
 
 test("Most Popular uses the reciprocal quote and converts D, C and E before matching", () => {
@@ -176,14 +177,20 @@ test("隐藏高价值物品会让安全检查失败", () => {
   assert.deepEqual(generated.safetyReport.hiddenHighValueItems, ["Divine Orb"]);
 });
 
-test("缺少汇率时价格档不生效，并提示行情不可用", () => {
-  const generated = generateFilter(profile({}), { ...snapshot, rates: undefined, prices: {} });
-  assert.equal(generated.appliedRules.length, 0);
-  assert.ok(generated.safetyReport.warnings.some((warning) => warning.includes("缺少有效报价或汇率")));
+test("缺少汇率时价格条件按关闭处理：纯价格规则不生效，含物品条件的规则按物品条件生效", () => {
+  const priceOnly = makeRule({ id: "price-only", target: { itemEnabled: false, range: { min: { amount: 1, currency: "exalted" } } } });
+  const emptyMarket = { ...snapshot, rates: undefined, prices: {} };
+  const only = generateFilter(profile({ rules: [priceOnly] }), emptyMarket);
+  assert.equal(only.appliedRules.length, 0);
+  assert.ok(only.safetyReport.warnings.some((warning) => warning.includes("缺少有效报价或汇率")));
+  const withItems = generateFilter(profile({}), emptyMarket);
+  assert.equal(withItems.appliedRules.length, 1);
+  assert.equal(withItems.appliedRules[0].ruleId, "default-exalted");
 });
 
-test("快照赛季不一致时价格档不生效", () => {
-  const generated = generateFilter(profile({ league: "Season A" }), snapshot);
+test("快照赛季不一致时价格条件按关闭处理，纯价格规则不生效", () => {
+  const priceOnly = makeRule({ id: "price-only", target: { itemEnabled: false, range: { min: { amount: 1, currency: "exalted" } } } });
+  const generated = generateFilter(profile({ league: "Season A", rules: [priceOnly] }), snapshot);
   assert.equal(generated.appliedRules.length, 0);
   assert.ok(generated.filterFile.includes("# League: Season A"));
   assert.ok(generated.fileName.includes("season-a"));
@@ -304,10 +311,10 @@ test("未切割宝石按等级各自匹配、覆盖和跳过", () => {
   const all = ["uncut-skill-gem-20", "uncut-skill-gem-19", "uncut-skill-gem-1"];
   const skipped = ruleBlocks(generateFilter(profile({ skippedItemIds: ["uncut-skill-gem-20"], rules: [makeRule({ target: levels(all) })] }), snapshot).filterFile);
   assert.deepEqual(skipped.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["19", "1"]);
-  // 各等级有各自的报价：只有满级的那件够贵。
+  // 各等级有各自的报价：20 级够贵命中，19 级不够贵不命中；1 级没有报价，视为价格条件关闭而按物品条件命中。
   const market = withPrice(withPrice(snapshot, "uncut-skill-gem-20", 4), "uncut-skill-gem-19", 0.001);
   const priced = ruleBlocks(generateFilter(profile({ rules: [makeRule({ target: { ...levels(all), range: { min: { amount: 1, currency: "divine" } } } })] }), market).filterFile);
-  assert.deepEqual(priced.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["20"]);
+  assert.deepEqual(priced.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["20", "1"]);
   // 只填价格时同样逐级生成。
   const byPrice = ruleBlocks(generateFilter(profile({ rules: [makeRule({ target: { range: { min: { amount: 1, currency: "divine" } } } })] }), market).filterFile);
   assert.equal(byPrice.filter((block) => /Uncut Skill Gem \(Level 20\)/.test(block) && block.includes("GemLevel = 20")).length, 1);
@@ -322,4 +329,59 @@ test("poe.ninja 的逐级未切割宝石报价按名字对上对应等级", () =
   assert.deepEqual(Object.keys(prices).filter((id) => id.startsWith("uncut-")).sort(), ["uncut-skill-gem-19", "uncut-spirit-gem-18", "uncut-support-gem-3"]);
   assert.equal(prices["uncut-skill-gem-19"].amount, 2);
   assert.equal(prices["uncut-support-gem-3"].amount, 4);
+});
+
+test("自定义规则开启 Continue 时输出 Continue 且不覆盖后续规则", () => {
+  const first = makeRule({ id: "first", name: "继续匹配", continue: true, target: { itemIds: ["divine-orb"] }, effects: { font: { fontSize: 45 } } });
+  const second = makeRule({ id: "second", name: "后续高亮", target: { itemIds: ["divine-orb"] }, effects: { beam: "Red" } });
+  const generated = generateFilter(validateProfile(profile({ rules: [first, second] })), snapshot);
+  const blocks = ruleBlocks(generated.filterFile);
+  assert.equal(blocks.length, 2);
+  assert.match(blocks[0], /^Show # poe2-filter rule: first \/ Divine Orb\n\tBaseType == "Divine Orb"\n\tSetFontSize 45\n\tContinue$/);
+  assert.match(blocks[1], /^Show # poe2-filter rule: second \/ Divine Orb\n\tBaseType == "Divine Orb"\n\tPlayEffect Red$/);
+  assert.deepEqual(generated.appliedRules.map((entry) => entry.ruleId), ["first", "second"]);
+  assert.deepEqual(generated.safetyReport.coveredRules, []);
+
+  // 整类合并 + Continue：自身成员不重复展开，但后续规则仍可继续生成。
+  const amulets = data.CLASS_MATCH_BY_ID.get("base:class-amulets").members.map((item) => item.id);
+  const whole = makeRule({ id: "whole", name: "全部项链", continue: true, target: { itemIds: amulets }, effects: { font: { fontSize: 40 } } });
+  const single = makeRule({ id: "single", name: "单条项链", target: { itemIds: [amulets[0]] }, effects: { beam: "Blue" } });
+  const chained = generateFilter(validateProfile(profile({ rules: [whole, single] })), snapshot);
+  const chainedBlocks = ruleBlocks(chained.filterFile);
+  assert.equal(chainedBlocks.length, 2);
+  assert.ok(chainedBlocks[0].includes('Class == "Amulets"') && chainedBlocks[0].endsWith("\n\tContinue"));
+  assert.ok(chainedBlocks[1].includes("# poe2-filter rule: single /") && !chainedBlocks[1].includes("\tContinue"));
+  assert.deepEqual(chained.safetyReport.coveredRules, []);
+
+  // continue: false 规范化时省略；非布尔值校验报错。
+  const normalized = validateProfile(profile({ rules: [makeRule({ continue: false, target: { itemIds: ["divine-orb"] } })] }));
+  assert.equal(normalized.rules[0].continue, undefined);
+  assert.throws(() => validateProfile(profile({ rules: [makeRule({ continue: "yes", target: { itemIds: ["divine-orb"] } })] })), /无效规则/);
+});
+
+test("开启价格条件时，无行情报价物品视为价格条件关闭，按基础物品条件生效", () => {
+  const amulets = data.CLASS_MATCH_BY_ID.get("base:class-amulets").members.map((item) => item.id);
+  const lowRange = { min: { amount: 0, currency: "exalted" }, max: { amount: 1.99, currency: "exalted" } };
+  // 同时选中无报价装备基底、低价通货（1E）和高价通货（1000E），并开启 0 ~ 1.99 E 价格条件。
+  const mixed = makeRule({
+    id: "mixed-hide",
+    hidden: true,
+    target: { itemIds: [...amulets, "exalted-orb", "divine-orb"], itemEnabled: true, priceEnabled: true, range: lowRange },
+  });
+  const generated = generateFilter(profile({ skippedItemIds: [], rules: [mixed] }), snapshot);
+  const blocks = ruleBlocks(generated.filterFile);
+  assert.ok(blocks.some((block) => block.includes('Class == "Amulets"') && block.includes("Rarity < Unique")), "全选无报价装备类别仍合并为整类规则并正常生效");
+  assert.ok(blocks.some((block) => block.includes("/ Exalted Orb")), "区间内的有报价通货命中");
+  assert.ok(!blocks.some((block) => block.includes("/ Divine Orb")), "超出区间的有报价通货不命中");
+
+  // 仅开启价格条件（物品条件关闭）时，无报价装备基底因两个条件都视为关闭而不命中。
+  const priceOnly = makeRule({
+    id: "price-only-hide",
+    hidden: true,
+    target: { itemIds: amulets, itemEnabled: false, priceEnabled: true, range: lowRange },
+  });
+  const onlyBlocks = ruleBlocks(generateFilter(profile({ skippedItemIds: [], rules: [priceOnly] }), snapshot).filterFile);
+  assert.ok(onlyBlocks.some((block) => block.includes("/ Exalted Orb")));
+  assert.ok(!onlyBlocks.some((block) => block.includes('Class == "Amulets"')));
+  assert.ok(!onlyBlocks.some((block) => block.includes(data.FILTER_ITEMS_BY_ID.get(amulets[0]).name)));
 });

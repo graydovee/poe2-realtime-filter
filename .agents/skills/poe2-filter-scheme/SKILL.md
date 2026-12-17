@@ -18,8 +18,8 @@ description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤
 
 ## 二、核心机制（避免踩坑）
 
-1. **首条命中生效（顺序决定一切）**：
-   - 自定义规则按列表从上到下匹配，**第一条命中的规则生效**，后续规则不会再匹配同一件物品。
+1. **首条命中生效与 Continue（顺序决定一切）**：
+   - 自定义规则按列表从上到下匹配，默认**第一条命中的规则生效**，后续规则不会再匹配同一件物品；如果规则设置了 `continue: true`，则会在生成块末尾写出 `Continue`，命中的物品继续向下匹配后续规则。
    - 因此「高价值高亮」必须排在「低价值隐藏」之前；更精细的规则排在更宽泛的规则之前。
 2. **默认四档价格规则**：
    - 新方案默认自带 4 条规则，默认覆盖通货、传奇、玩法、符文、精髓五个分类（约 900+ 可计价物品）：
@@ -33,7 +33,7 @@ description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤
      - 若要隐藏全部可计价分类里低于 10E 的物品：令 `target: { itemEnabled: false, itemIds: [], priceEnabled: true, range: { max: { amount: 10, currency: "exalted" } } }`（关闭物品条件只按价格筛选即可覆盖全部可计价目录），或复用现有价格档的 `itemIds`。
      - **严禁写出无上限的隐藏规则**（会误隐藏 ≥ 1 D 的高价值物品，被安全检查拦截）。
 3. **匹配条件与按分类批量选物品**：
-   - `itemEnabled` 与 `priceEnabled` 同时开启时取**交集**；两者都关闭时规则按停用处理。
+   - `itemEnabled` 与 `priceEnabled` 同时开启时取**交集**；两者都关闭时规则按停用处理。物品没有行情价格时，价格条件对该物品视为关闭（开启了物品条件则按物品与掉落条件命中，未开启物品条件则不命中）。
    - **选单件或少量物品**：先调用 `catalog_search` 获取真实 `itemId` 放进 `target.itemIds`（例如 `["gold"]`、`["divine-orb"]`），不凭空编造。
    - **选整个分类或子分类（如全部装备、胸甲、头盔、通货）**：直接写 `target.categoryPaths`（路径来自 `catalog_categories`，如 `["equipment"]`、`["equipment/body-armour", "equipment/helmets"]`），可选 `target.excludeCategoryPaths` 排除子分类。后端会自动按界面分类树展开为标准逐件 `itemIds`（生成过滤器时自动合并 `Class`），无需自己枚举数百个 ID。
    - **掉落条件（`target.dropConditions`）及兼容性**：

@@ -185,13 +185,14 @@ test("全选一个类别时输出一条整类块", () => {
   }
 });
 
-test("带价格条件的规则不合并：整类条目没有行情", () => {
-  const [priced, other] = omenIds();
-  const market = withPrice(withPrice(snapshot, priced, 2), other, 2);
+test("带价格条件的规则：含已报价成员的整类不合并，按逐件比价输出", () => {
+  const [priced, cheap] = omenIds();
+  const market = withPrice(withPrice(snapshot, priced, 2), cheap, 0.0001);
   const rule = itemRule("omens", omenIds(), { target: { itemIds: omenIds(), range: { min: { amount: 1, currency: "exalted" } } } });
-  const blocks = ruleBlocks(generateOnBase(build([rule]), null, market).filterFile);
-  assert.equal(blocks.length, 2, "只有两件预兆有报价且达到 1 E");
-  assert.equal(classLines(generateOnBase(build([rule]), null, market).filterFile).length, 0);
+  const output = generateOnBase(build([rule]), null, market).filterFile;
+  const blocks = ruleBlocks(output);
+  assert.equal(blocks.length, omenIds().length - 1, "低价有报价预兆被排除，高价和无报价预兆保留");
+  assert.equal(classLines(output).length, 0);
   assert.ok(blocks.every((block) => /\n\tBaseType == "/.test(block)));
 });
 
@@ -255,7 +256,8 @@ test("没登记的整类条目不生成任何规则", () => {
   assert.ok(output.safetyReport.warnings.some((line) => line.includes("markers") && line.includes("没有命中")), output.safetyReport.warnings.join(" / "));
 });
 
-test("只按价格匹配的默认价格档不会输出整类块", () => {
-  const output = generateOnBase(build(DEFAULT_PROFILE.rules), null, snapshot);
+test("只按价格匹配的规则不会输出整类块", () => {
+  const priceOnlyRules = DEFAULT_PROFILE.rules.map((rule) => ({ ...rule, target: { ...rule.target, itemEnabled: false } }));
+  const output = generateOnBase(build(priceOnlyRules), null, snapshot);
   assert.equal(classLines(output.filterFile).length, 0);
 });

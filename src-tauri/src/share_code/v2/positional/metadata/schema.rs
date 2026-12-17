@@ -7,7 +7,7 @@
 //! skips the fields it does not know; revisions 1 to 3 read and write only the leading
 //! fields that `field` declares.
 
-use super::{field, Field, Kind};
+use super::{added, field, Field, Kind};
 
 pub(super) const PROFILE: &[Field] = &[
     field("server", Kind::Choice(&["international", "tencent"])),
@@ -40,6 +40,7 @@ pub(super) const RULE: &[Field] = &[
     field("effectPresetId", Kind::Text),
     field("target", Kind::Object(TARGET)),
     field("effects", Kind::Object(EFFECTS)),
+    added("continue", Kind::Bool),
 ];
 
 const TARGET: &[Field] = &[

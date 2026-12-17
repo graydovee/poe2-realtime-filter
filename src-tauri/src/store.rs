@@ -3033,15 +3033,16 @@ mod tests {
         store.install(scheme, Some(market.clone()), None).unwrap();
         let file = store.default_game.join("Price tier QA.filter");
         let before = fs::read_to_string(&file).unwrap();
-        assert_eq!(before.matches("Show # poe2-filter rule:").count(), 4);
-        assert!(!before.contains("Gnawed Jawbone"));
-        // 单件物品缺报价只是不被命中：混沌石按汇率仍能换算，剥离石价格档的下限照样可用。
+        assert_eq!(before.matches("Show # poe2-filter rule:").count(), 5);
+        assert!(before.contains("rule: default-exalted / Gnawed Jawbone"));
+        // 单件物品缺报价时视为价格条件关闭，按物品条件落入首条匹配的规则；混沌石按汇率仍能换算。
         let mut no_chaos = market.clone();
         no_chaos["prices"].as_object_mut().unwrap().remove("chaos-orb");
         store.install(scheme, Some(no_chaos), None).unwrap();
         let after = fs::read_to_string(&file).unwrap();
-        assert_eq!(after.matches("Show # poe2-filter rule:").count(), 3);
-        assert!(!after.contains("Chaos Orb"));
+        assert_eq!(after.matches("Show # poe2-filter rule:").count(), 5);
+        assert!(after.contains("rule: default-exalted / Chaos Orb"));
+        assert!(!after.contains("rule: default-chaos / Chaos Orb"));
         // 剥离石没有报价时，跳过依赖剥离石的价格规则，其余规则和基础过滤器照常安装并在状态中提示缺少锚点。
         market["prices"]
             .as_object_mut()
@@ -3108,14 +3109,15 @@ mod tests {
         assert!(text.contains(reference));
         assert_eq!(preview["market"]["uniqueLeague"], json!("Forbidden Rites"));
 
-        // 国服的行情只用 24 小时内的报价：过期的传奇参考价不再参与价格条件，其余的照常。
+        // 国服的行情只用 24 小时内的报价：过期的传奇参考价被丢弃后不再有报价，不再命中神圣档。
         let mut stale = market;
         stale["prices"]["unique:silk-robe"]["capturedAt"] = json!("2020-01-01T00:00:00Z");
         let text = store.preview(scheme.profile.clone(), Some(stale)).unwrap()["filterFile"]
             .as_str()
             .unwrap()
             .to_owned();
-        assert!(!text.contains("BaseType == \"Silk Robe\""));
+        assert!(!text.contains("rule: default-divine / Cloak of Flame"));
+        assert!(text.contains("rule: default-exalted / Cloak of Flame"));
         assert!(text.contains("/ Runeseeker's Call") && text.contains("/ Divine Orb"));
     }
 

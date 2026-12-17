@@ -689,6 +689,31 @@ fn export_keeps_the_oldest_revision_until_a_field_needs_format_3() {
     );
 }
 
+#[test]
+fn continue_field_uses_format_3_when_enabled_and_stays_format_2_when_absent_or_false() {
+    let mut with_continue = plain();
+    with_continue.profile["rules"] = json!([{
+        "id": "r-cont", "name": "继续匹配", "enabled": true, "hidden": false, "continue": true,
+        "target": { "itemIds": ["divine-orb"] }, "effects": { "beam": "Red" }
+    }]);
+    let (version, _) = pack_body(&with_continue).unwrap();
+    assert_eq!(version, EXTENSIBLE_VERSION);
+    let code = encode(&with_continue).unwrap();
+    let decoded = decode(&code).unwrap();
+    assert_eq!(decoded.ignored, 0);
+    assert_eq!(decoded.share.profile["rules"][0]["continue"], json!(true));
+
+    let mut with_false = plain();
+    with_false.profile["rules"] = json!([{
+        "id": "r-stop", "name": "停止匹配", "enabled": true, "hidden": false, "continue": false,
+        "target": { "itemIds": ["divine-orb"] }, "effects": { "beam": "Red" }
+    }]);
+    let (version_false, _) = pack_body(&with_false).unwrap();
+    assert_eq!(version_false, DESCRIBED_VERSION);
+    let decoded_false = decode(&encode(&with_false).unwrap()).unwrap();
+    assert!(decoded_false.share.profile["rules"][0].get("continue").is_none());
+}
+
 #[cfg(test)]
 const BENCHMARK_CANDIDATES: &[(&str, Encoder)] = &[
     ("raw", Encoder::Raw),

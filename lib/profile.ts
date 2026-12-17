@@ -112,8 +112,9 @@ export function normalizeProfile(input: unknown): FilterProfile {
       },
       effects: candidate.effects ?? {},
     } as FilterRule;
-    // 读取时去掉 `autoRange`。
+    // 读取时去掉 `autoRange`；`continue` 仅在为 true 时保留，false 按未开启省略。
     delete (rule as { autoRange?: boolean }).autoRange;
+    if (rule.continue === false) delete rule.continue;
     normalizeRuleEffects(rule);
     return rule;
   });

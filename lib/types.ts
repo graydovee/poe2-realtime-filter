@@ -142,6 +142,8 @@ export type FilterRule = {
   name: string;
   enabled: boolean;
   hidden: boolean;
+  /** 为 true 时在生成块末尾写出 Continue，命中的物品继续向下匹配后续规则。 */
+  continue?: boolean;
   /** 以该目录物品在当前基础过滤器中的样式为准；不要求它出现在规则目标中。 */
   baselineEffectItemId?: string;
   /** 为 true 时在读取阶段转成 `baselineEffectItemId`；为 false 时规则保留自己的样式。 */

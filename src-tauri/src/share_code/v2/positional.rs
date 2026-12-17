@@ -171,6 +171,9 @@ fn prepare(share: &Share, catalog: &Catalog, edits: bool) -> Result<(Share, Vec<
         let fields = rule.as_object_mut().ok_or_else(invalid)?;
         fields.remove("id");
         fields.remove("followBaseline");
+        if fields.get("continue") == Some(&Value::Bool(false)) {
+            fields.remove("continue");
+        }
         if fields.contains_key("baselineEffectItemId") {
             fields.remove("effects");
             fields.remove("effectPresetId");

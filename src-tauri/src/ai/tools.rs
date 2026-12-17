@@ -183,7 +183,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                 "properties": {
                     "addRule": {
                         "type": "object",
-                        "description": "新增一条自定义规则：{ rule: { name, enabled?, hidden?, baselineEffectItemId?, target: { itemEnabled?, itemIds?, categoryPaths?, excludeCategoryPaths?, priceEnabled?, range?, dropConditions? }, effects? }, index?: number }"
+                        "description": "新增一条自定义规则：{ rule: { name, enabled?, hidden?, continue?, baselineEffectItemId?, target: { itemEnabled?, itemIds?, categoryPaths?, excludeCategoryPaths?, priceEnabled?, range?, dropConditions? }, effects? }, index?: number }"
                     },
                     "updateRule": {
                         "type": "object",
@@ -413,7 +413,7 @@ pub fn tool_specs() -> Vec<ToolSpec> {
         ToolSpec {
             name: "rule_update",
             title: "修改自定义规则",
-            description: "按 ruleId 更新一条自定义规则的字段（name、enabled、hidden、baselineEffectItemId、target、effects）。target 同样支持 categoryPaths 自动展开。",
+            description: "按 ruleId 更新一条自定义规则的字段（name、enabled、hidden、continue、baselineEffectItemId、target、effects）。target 同样支持 categoryPaths 自动展开。",
             base_tier: ToolTier::Write,
             parameters: json!({
                 "type": "object",

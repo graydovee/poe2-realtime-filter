@@ -18,7 +18,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, EyeOff, GripVertical, PauseCircle, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownRight, EyeOff, GripVertical, PauseCircle, Plus } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
 import type { FilterRule } from "../../../lib/types";
@@ -72,6 +72,11 @@ function SortableRule({ rule, index, selected, onSelect }: {
           <span className={cn("min-w-0 flex-1 truncate font-medium", rule.enabled ? "text-ink" : "text-ink-faint line-through")}>
             {rule.name || "规则名称"}
           </span>
+          {rule.continue && (
+            <Tooltip label="继续匹配（Continue）">
+              <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-gold" />
+            </Tooltip>
+          )}
           {rule.hidden && (
             <Tooltip label="隐藏物品">
               <EyeOff aria-hidden="true" className="size-3.5 shrink-0 text-ember" />
@@ -195,6 +200,7 @@ export function RuleStrip() {
         >
           <span className="font-mono text-gold">{index + 1}</span>
           <span className="max-w-40 truncate">{rule.name || "规则名称"}</span>
+          {rule.continue && <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-gold" />}
           {rule.hidden && <EyeOff aria-hidden="true" className="size-3 shrink-0 text-ember" />}
           {!rule.enabled && <PauseCircle aria-hidden="true" className="size-3 shrink-0 text-ink-faint" />}
         </button>
