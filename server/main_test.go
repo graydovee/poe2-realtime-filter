@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -174,5 +176,96 @@ func TestManifestRewrite(t *testing.T) {
 	want := "https://poe2-filter.qaer.io/download/poe2-realtime-filter-windows-x64-v0.7.2-setup.exe"
 	if out.Platforms["windows-x86_64"].URL != want {
 		t.Fatalf("got %s, want %s", out.Platforms["windows-x86_64"].URL, want)
+	}
+}
+
+func TestMetricsExpositionIsolationAndPersistence(t *testing.T) {
+	stateFile := filepath.Join(t.TempDir(), "metrics-state.json")
+	cfg := testConfig()
+	cfg.MetricsPort = "9090"
+	cfg.MetricsMaxIPs = 2
+	cfg.MetricsStateFile = stateFile
+
+	srv := newServer(cfg)
+	now := time.Unix(1700000000, 0).UTC()
+	srv.now = func() time.Time { return now }
+	srv.cachedBody = []byte(`{"version":"0.7.4","platforms":{}}`)
+	srv.cachedAt = now
+
+	publicHandler := srv.routes()
+	metricsHandler := srv.metricsRoutes()
+
+	// 业务端口不暴露 /metrics
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	publicHandler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("public port should not expose /metrics, got %d", rec.Code)
+	}
+
+	// 模拟下载请求：3 个不同 IP（超过 MetricsMaxIPs=2，第 3 个归入 other），外加 1 次非法文件名与 1 次限流
+	target := "/download/poe2-realtime-filter-windows-x64-v0.7.4-setup.exe"
+	for _, ip := range []string{"203.0.113.1", "203.0.113.1", "203.0.113.1", "203.0.113.1", "203.0.113.2", "203.0.113.3"} {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.Header.Set("CF-Connecting-IP", ip)
+		publicHandler.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/download/evil.exe", nil)
+	bad.Header.Set("CF-Connecting-IP", "203.0.113.9")
+	publicHandler.ServeHTTP(httptest.NewRecorder(), bad)
+
+	manifestReq := httptest.NewRequest(http.MethodGet, "/latest.json", nil)
+	manifestReq.Header.Set("CF-Connecting-IP", "203.0.113.1")
+	publicHandler.ServeHTTP(httptest.NewRecorder(), manifestReq)
+
+	// 持久化落盘
+	if err := srv.metrics.save(); err != nil {
+		t.Fatalf("save metrics state failed: %v", err)
+	}
+
+	// 校验当前输出
+	mRec := httptest.NewRecorder()
+	metricsHandler.ServeHTTP(mRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if mRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on metrics port, got %d", mRec.Code)
+	}
+	body := mRec.Body.String()
+	for _, want := range []string{
+		`poe2_filter_downloads_total{version="0.7.4",status="ok"} 5`,
+		`poe2_filter_downloads_total{version="0.7.4",status="rate_limited"} 1`,
+		`poe2_filter_downloads_total{version="unknown",status="invalid"} 1`,
+		`poe2_filter_downloads_by_ip_total{ip="203.0.113.1",version="0.7.4",status="ok"} 3`,
+		`poe2_filter_downloads_by_ip_total{ip="203.0.113.1",version="0.7.4",status="rate_limited"} 1`,
+		`poe2_filter_downloads_by_ip_total{ip="203.0.113.2",version="0.7.4",status="ok"} 1`,
+		`poe2_filter_downloads_by_ip_total{ip="other",version="0.7.4",status="ok"} 1`,
+		`poe2_filter_download_unique_ips 3`,
+		`poe2_filter_rate_limited_ips 1`,
+		`poe2_filter_manifest_requests_total{status="ok",cache="hit"} 1`,
+		`poe2_filter_manifest_unique_ips 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics output missing %q:\n%s", want, body)
+		}
+	}
+
+	// 模拟进程重启：新建 server 实例并从 stateFile 加载恢复，计数器与独立 IP 数不归零
+	restarted := newServer(cfg)
+	restarted.now = func() time.Time { return now }
+	if err := restarted.metrics.load(); err != nil {
+		t.Fatalf("load metrics state failed: %v", err)
+	}
+	rRec := httptest.NewRecorder()
+	restarted.metricsRoutes().ServeHTTP(rRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	restartedBody := rRec.Body.String()
+	for _, want := range []string{
+		`poe2_filter_downloads_total{version="0.7.4",status="ok"} 5`,
+		`poe2_filter_downloads_by_ip_total{ip="203.0.113.1",version="0.7.4",status="ok"} 3`,
+		`poe2_filter_downloads_by_ip_total{ip="other",version="0.7.4",status="ok"} 1`,
+		`poe2_filter_download_unique_ips 3`,
+		`poe2_filter_manifest_requests_total{status="ok",cache="hit"} 1`,
+	} {
+		if !strings.Contains(restartedBody, want) {
+			t.Fatalf("restarted metrics output missing %q:\n%s", want, restartedBody)
+		}
 	}
 }
