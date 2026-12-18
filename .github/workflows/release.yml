@@ -67,7 +67,9 @@ jobs:
           $previous = git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --merged HEAD | Where-Object { $_ -ne $tag } | Select-Object -First 1
           $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
           git log --reverse --no-merges --format='- %s' $range --output=changes.txt
-          $changes = @(Get-Content -Encoding utf8 changes.txt | Where-Object { $_ -notmatch '^- 发布\s+v\d+\.\d+\.\d+' })
+          $changes = @(Get-Content -Encoding utf8 changes.txt | Where-Object {
+            $_ -notmatch '^- 发布\s+v\d+\.\d+\.\d+\s*$' -and $_ -notmatch '^- (?:server|ci)(?:\([^)]*\))?:'
+          })
           $notes = $changes -join "`n"
           $manifest = [ordered]@{
             version = $tag.Substring(1)
