@@ -1,6 +1,45 @@
 {
   "announcements": [
     {
+      "id": "release-0.7.5",
+      "enabled": true,
+      "category": "version",
+      "badge": "版本更新",
+      "version": "0.7.5",
+      "publishedAt": "2026-12-18",
+      "title": "客户端 v0.7.5 更新：适配 1.0.0c 通货改名与行情旧名兼容",
+      "summary": "同步 1.0.0c 客户端三个征服者通货的新名称（血兽树脂 / 血兽丝线 / 血兽油脂）与 NeverSink 1.0.1a 参考过滤器；新增可扩展的物品改名演进机制，支持双服行情旧名定价兼容、旧方案与分享码无损迁移，以及旧基础过滤器失效 BaseType 的安装前拦截。",
+      "sections": [
+        {
+          "title": "新功能与优化",
+          "items": [
+            {
+              "label": "适配 1.0.0c 征服者通货新名称与 NeverSink 1.0.1a",
+              "text": "更新 1.0.0 物品目录为最新名称：Sanguar Resin（血兽树脂）、Sanguar Thread（血兽丝线）、Sanguar Oil（血兽油脂），内置 NeverSink 参考版本同步升级至 1.0.1a，并在搜索框支持按旧英文名查找对应物品。"
+            },
+            {
+              "label": "双服行情历史名称兼容",
+              "text": "国际服（poe.ninja）与腾讯服（poecurrency.top）接入统一的历史名称演进查询：行情接口仍返回旧名（如 Crimson Copper）时可正常为最新名称条目定价；新旧名称同时返回时严格优先采信最新名称的报价。"
+            },
+            {
+              "label": "旧方案与分享码自动迁移",
+              "text": "读取已有本地方案或导入旧分享码时，自动将改名前的旧物品 ID 无损迁移为现行物品并去重，无需重新勾选。"
+            }
+          ]
+        },
+        {
+          "title": "问题修复",
+          "items": [
+            {
+              "label": "拦截包含已改名 BaseType 的旧基础过滤器",
+              "text": "基础过滤器兼容性检查新增对已失效改名基底（如 Crimson Copper / Crimson Leather / Crimson Silver）的检测，安装前即报出与游戏一致的行号并阻止安装；同时修复 NeverSink 带字母后缀版本号（如 1.0.1a）的旧版比较提醒。"
+            }
+          ]
+        }
+      ],
+      "note": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。"
+    },
+    {
       "id": "release-0.7.4",
       "enabled": true,
       "category": "version",
