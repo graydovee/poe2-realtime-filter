@@ -206,6 +206,9 @@ function snapshotUsable(snapshot: MarketSnapshot): boolean {
 /** 当前默认游戏版本中游戏已经改名或拆分的物品类别（旧名 → 现名）。 */
 export const RENAMED_ITEM_CLASSES: Record<string, string> = VERSION_META[CURRENT_GAME_VERSION].renamedItemClasses;
 
+/** 当前默认游戏版本中游戏已经改名且已失效的物品基底（旧名 → 现名）。 */
+export const RENAMED_BASE_TYPES: Record<string, string> = getCatalog(CURRENT_GAME_VERSION).renamedBaseTypes;
+
 /** 当前默认游戏版本仓库内置的 NeverSink 参考版本。 */
 export const NEVERSINK_REFERENCE_VERSION: string = VERSION_META[CURRENT_GAME_VERSION].neversinkReferenceVersion;
 
@@ -214,17 +217,24 @@ export function renamedItemClassesFor(versionOrLeague?: string | null): Record<s
   return getCatalog(versionOrLeague).renamedItemClasses;
 }
 
+/** 按版本号或市场赛季别名取该版本的已失效改名基底表。 */
+export function renamedBaseTypesFor(versionOrLeague?: string | null): Record<string, string> {
+  return getCatalog(versionOrLeague).renamedBaseTypes;
+}
+
 /** 按版本号或市场赛季别名取该版本内置的 NeverSink 参考版本。 */
 export function neversinkReferenceVersionFor(versionOrLeague?: string | null): string {
   return getCatalog(versionOrLeague).neversinkReferenceVersion;
 }
 
-/** 过滤器里生效的 Class 条件用到的类名 → 出现的行号（从 1 数）。注释行不算，`Class == "A" "B"` 和 `Class A` 两种写法都算。 */
-function classLineNumbers(filterFile: string): Map<string, number[]> {
+/** 过滤器里生效的 Class 或 BaseType 条件用到的名称 → 出现的行号（从 1 数）。注释行不算，带或不带引号与运算符的写法都算。 */
+function conditionLineNumbers(filterFile: string, keyword: "Class" | "BaseType"): Map<string, number[]> {
   const lines = new Map<string, number[]>();
+  const prefix = new RegExp(`^\\s*${keyword}\\b`);
+  const strip = new RegExp(`^\\s*${keyword}\\s*(?:==|!=|<=|>=|=|!|<|>)?`);
   filterFile.split("\n").forEach((line, index) => {
-    if (!/^\s*Class\b/.test(line)) return;
-    const rest = line.replace(/^\s*Class\s*(?:==|!=|<=|>=|=|!|<|>)?/, "");
+    if (!prefix.test(line)) return;
+    const rest = line.replace(strip, "");
     const quoted = [...rest.matchAll(/"([^"\n]+)"/g)].map((match) => match[1]);
     for (const name of quoted.length ? quoted : rest.trim().split(/\s+/).filter(Boolean)) {
       const found = lines.get(name) ?? [];
@@ -235,31 +245,47 @@ function classLineNumbers(filterFile: string): Map<string, number[]> {
   return lines;
 }
 
-/** 在最终文本上查已改名或拆分的类别，这样报出的行号和游戏报的行号是同一个数。 */
-function renamedClassIssues(filterFile: string, renamedClasses: Record<string, string>): string[] {
-  const used = classLineNumbers(filterFile);
-  return Object.entries(renamedClasses).flatMap(([previous, current]) => {
+/** 在最终文本上查已改名或拆分的类别/基底，这样报出的行号和游戏报的行号是同一个数。 */
+function renamedConditionIssues(
+  filterFile: string,
+  keyword: "Class" | "BaseType",
+  label: string,
+  renamed: Record<string, string>,
+): string[] {
+  const entries = Object.entries(renamed);
+  if (!entries.length) return [];
+  const used = conditionLineNumbers(filterFile, keyword);
+  return entries.flatMap(([previous, current]) => {
     const found = used.get(previous);
     if (!found) return [];
     const action = current.includes(" / ") ? `已被游戏拆分为 "${current}"` : `已被游戏改名为 "${current}"`;
-    return [`第 ${found[0]} 行：物品类别 "${previous}" ${action}，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。`
+    return [`第 ${found[0]} 行：${label} "${previous}" ${action}，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。`
       + (found.length > 1 ? `（共 ${found.length} 行用了旧名字）` : "")];
   });
 }
 
-/** NeverSink 的过滤器文件头写着版本号（# VERSION:  0.10.4）。 */
-function neversinkVersion(text: string): number[] | undefined {
-  const match = /^#\s*VERSION:\s*(\d+(?:\.\d+)+)/m.exec(text);
-  return match ? match[1].split(".").map(Number) : undefined;
+type ParsedVersion = { raw: string; nums: number[]; suffix: string };
+
+function parseVersion(raw: string): ParsedVersion | undefined {
+  const match = /^(\d+(?:\.\d+)+)([a-z]*)$/i.exec(raw.trim());
+  if (!match) return undefined;
+  const suffix = match[2].toLowerCase();
+  return { raw: match[1] + suffix, nums: match[1].split(".").map(Number), suffix };
 }
 
-function olderVersion(left: number[], right: number[]): boolean {
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const a = left[index] ?? 0;
-    const b = right[index] ?? 0;
+/** NeverSink 的过滤器文件头写着版本号（# VERSION:  0.10.4 或 1.0.1a）。 */
+function neversinkVersion(text: string): ParsedVersion | undefined {
+  const match = /^#\s*VERSION:\s*(\d+(?:\.\d+)+[a-z]*)/im.exec(text);
+  return match ? parseVersion(match[1]) : undefined;
+}
+
+function olderVersion(left: ParsedVersion, right: ParsedVersion): boolean {
+  for (let index = 0; index < Math.max(left.nums.length, right.nums.length); index += 1) {
+    const a = left.nums[index] ?? 0;
+    const b = right.nums[index] ?? 0;
     if (a !== b) return a < b;
   }
-  return false;
+  return left.suffix < right.suffix;
 }
 
 function validateSafety(
@@ -410,8 +436,9 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   if (baseline !== null) {
     const version = neversinkVersion(baseline);
     const refVersion = catalog.neversinkReferenceVersion;
-    if (version && olderVersion(version, refVersion.split(".").map(Number))) {
-      warnings.push("基础过滤器是 NeverSink " + version.join(".") + "，比应用内置的参考版本 " + refVersion + " 旧。游戏更新后，旧版里可能有已经改名或删除的类别和物品。");
+    const refParsed = parseVersion(refVersion);
+    if (version && refParsed && olderVersion(version, refParsed)) {
+      warnings.push("基础过滤器是 NeverSink " + version.raw + "，比应用内置的参考版本 " + refVersion + " 旧。游戏更新后，旧版里可能有已经改名或删除的类别和物品。");
     }
   }
 
@@ -472,7 +499,12 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const filterFile = header + "\n" + (overrides.length ? overrides.join("\n\n") + "\n\n" : "") + (baseText ?? "Show\n");
   for (const match of filterFile.matchAll(/^\s*CustomAlertSound(?:Optional)?\s+"([^"\n]+)"/gm)) soundFiles.add(match[1]);
   // 基础过滤器可能和当前游戏版本不兼容。在拼好的最终文本上查，报出的行号才和游戏报的行号一致。
-  const baselineIssues = baseline === null ? [] : renamedClassIssues(filterFile, catalog.renamedItemClasses);
+  const baselineIssues = baseline === null
+    ? []
+    : [
+        ...renamedConditionIssues(filterFile, "Class", "物品类别", catalog.renamedItemClasses),
+        ...renamedConditionIssues(filterFile, "BaseType", "物品基底", catalog.renamedBaseTypes),
+      ];
   const safetyReport = validateSafety(catalog, baselineFile, baseText ?? "", hidden, skipped, warnings, coveredRules, snapshot.rates?.divineToExalted, baselineIssues, editedHidden);
   return {
     filterFile,

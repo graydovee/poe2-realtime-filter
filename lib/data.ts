@@ -1,11 +1,14 @@
 import catalog055 from "../data/versions/0.5.5/item-catalog.json";
 import drop055 from "../data/versions/0.5.5/item-drop-metadata.json";
 import categories055 from "../data/versions/0.5.5/item-categories.json";
+import renames055 from "../data/versions/0.5.5/item-renames.json";
 import catalog100 from "../data/versions/1.0.0/item-catalog.json";
 import drop100 from "../data/versions/1.0.0/item-drop-metadata.json";
 import categories100 from "../data/versions/1.0.0/item-categories.json";
+import renames100 from "../data/versions/1.0.0/item-renames.json";
 import rulesData from "../data/default-rules.json";
 import { CLASS_ITEMS_BY_VERSION, deriveCatalogView, projectShareCatalog, type CategoryTreeData, type ClassMatch, type DropMetadata } from "./catalog-view";
+import type { ItemRenamesFile } from "./item-renames";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot, Strictness } from "./types";
 import {
   CURRENT_GAME_VERSION,
@@ -78,9 +81,9 @@ type RawCatalogFile = {
   shareTree: Parameters<typeof projectShareCatalog>[2];
 };
 
-const RAW_BY_VERSION: Record<GameVersion, { catalog: RawCatalogFile; drop: DropMetadata; categories: CategoryTreeData }> = {
-  "0.5.5": { catalog: catalog055 as unknown as RawCatalogFile, drop: drop055 as unknown as DropMetadata, categories: categories055 as unknown as CategoryTreeData },
-  "1.0.0": { catalog: catalog100 as unknown as RawCatalogFile, drop: drop100 as unknown as DropMetadata, categories: categories100 as unknown as CategoryTreeData },
+const RAW_BY_VERSION: Record<GameVersion, { catalog: RawCatalogFile; drop: DropMetadata; categories: CategoryTreeData; renames: ItemRenamesFile }> = {
+  "0.5.5": { catalog: catalog055 as unknown as RawCatalogFile, drop: drop055 as unknown as DropMetadata, categories: categories055 as unknown as CategoryTreeData, renames: renames055 as ItemRenamesFile },
+  "1.0.0": { catalog: catalog100 as unknown as RawCatalogFile, drop: drop100 as unknown as DropMetadata, categories: categories100 as unknown as CategoryTreeData, renames: renames100 as ItemRenamesFile },
 };
 
 export type CatalogBundle = {
@@ -89,6 +92,7 @@ export type CatalogBundle = {
   sourceVersion: string;
   neversinkReferenceVersion: string;
   renamedItemClasses: Record<string, string>;
+  renamedBaseTypes: Record<string, string>;
   equipmentClasses: ReadonlySet<number>;
   itemCatalog: ItemDefinition[];
   filterItems: ItemDefinition[];
@@ -99,16 +103,16 @@ export type CatalogBundle = {
   classOnlyItems: ItemDefinition[];
   pickerItems: ItemDefinition[];
   uniques: ItemDefinition[];
-  legacyUniqueAliases: ReadonlyMap<string, string>;
+  legacyItemAliases: ReadonlyMap<string, string>;
   retiredItemIds: ReadonlySet<string>;
   defaultRules: FilterRule[];
   shareCatalog: () => ReturnType<typeof projectShareCatalog> & { version: number; gameVersion: GameVersion };
 };
 
 function buildBundle(version: GameVersion): CatalogBundle {
-  const { catalog, drop, categories } = RAW_BY_VERSION[version];
+  const { catalog, drop, categories, renames } = RAW_BY_VERSION[version];
   const meta = VERSION_META[version];
-  const view = deriveCatalogView(catalog.items as ItemDefinition[], drop, categories, CLASS_ITEMS_BY_VERSION[version]);
+  const view = deriveCatalogView(catalog.items as ItemDefinition[], drop, categories, CLASS_ITEMS_BY_VERSION[version], renames.baseTypes);
   const filterItemsById = new Map(view.filterItems.map((item) => [item.id, item]));
   const classMatchById = new Map(view.classMatches.map((match) => [match.item.id, match]));
   const classOfItem = new Map(view.classMatches.flatMap((match) => match.members.map((item) => [item.id, match] as const)));
@@ -136,6 +140,7 @@ function buildBundle(version: GameVersion): CatalogBundle {
     sourceVersion: catalog.sourceVersion,
     neversinkReferenceVersion: meta.neversinkReferenceVersion,
     renamedItemClasses: meta.renamedItemClasses,
+    renamedBaseTypes: view.renamedBaseTypes,
     equipmentClasses: new Set<number>(categories.itemClasses.equipment),
     itemCatalog: view.itemCatalog,
     filterItems: view.filterItems,
@@ -146,7 +151,7 @@ function buildBundle(version: GameVersion): CatalogBundle {
     classOnlyItems: view.classOnlyItems,
     pickerItems: view.pickerItems,
     uniques: view.uniques,
-    legacyUniqueAliases: view.legacyUniqueAliases,
+    legacyItemAliases: view.legacyItemAliases,
     retiredItemIds,
     defaultRules,
     shareCatalog: () => ({
@@ -193,7 +198,7 @@ export const marketItemId = (item: ItemDefinition) => item.marketItemId ?? item.
 export const CLASS_MATCH_BY_ID = CURRENT.classMatchById;
 export const CLASS_OF_ITEM = CURRENT.classOfItem;
 export const UNIQUE_ITEMS: ItemDefinition[] = CURRENT.uniques;
-export const LEGACY_UNIQUE_ALIASES: ReadonlyMap<string, string> = CURRENT.legacyUniqueAliases;
+export const LEGACY_ITEM_ALIASES: ReadonlyMap<string, string> = CURRENT.legacyItemAliases;
 export const CATALOG_VERSION: number = CURRENT.catalogVersion;
 export const shareCatalog = (versionOrLeague?: string | null) => getCatalog(versionOrLeague).shareCatalog();
 export const RETIRED_ITEM_IDS: ReadonlySet<string> = CURRENT.retiredItemIds;

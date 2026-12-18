@@ -33,7 +33,7 @@
     },
     "1.0.0": {
       "catalogVersion": 2,
-      "neversinkReferenceVersion": "1.0.0",
+      "neversinkReferenceVersion": "1.0.1a",
       "renamedItemClasses": {
         "Socketable": "Augment",
         "Shields": "Tower Shields / Targes / Crest Shields"

@@ -37326,7 +37326,7 @@
       "localeNames": {
         "us": "Chieftain Bow",
         "tw": "酋長長弓",
-        "cn": "Chieftain Bow"
+        "cn": "酋长之弓"
       },
       "category": "base",
       "baseType": "Chieftain Bow",
@@ -37763,7 +37763,7 @@
       "localeNames": {
         "us": "Extravagant Crossbow",
         "tw": "奢華十字弓",
-        "cn": "Extravagant Crossbow"
+        "cn": "奢华战弩"
       },
       "category": "base",
       "baseType": "Extravagant Crossbow",
@@ -38752,7 +38752,7 @@
       "localeNames": {
         "us": "Phantom Kris",
         "tw": "幻影曲刃",
-        "cn": "幻影短剑"
+        "cn": "幻影匕首"
       },
       "category": "base",
       "baseType": "Phantom Kris",
@@ -38775,7 +38775,7 @@
       "localeNames": {
         "us": "Pious Quarterstaff",
         "tw": "虔誠細杖",
-        "cn": "Pious Quarterstaff"
+        "cn": "虔信节杖"
       },
       "category": "base",
       "baseType": "Pious Quarterstaff",
@@ -39373,7 +39373,7 @@
       "localeNames": {
         "us": "Temple Spear",
         "tw": "神廟長矛",
-        "cn": "Temple Spear"
+        "cn": "圣殿战矛"
       },
       "category": "base",
       "baseType": "Temple Spear",
@@ -39580,7 +39580,7 @@
       "localeNames": {
         "us": "Warbow",
         "tw": "戰弓",
-        "cn": "Warbow"
+        "cn": "战弓"
       },
       "category": "base",
       "baseType": "Warbow",
@@ -39778,29 +39778,6 @@
       ]
     },
     {
-      "id": "crimson-copper",
-      "name": "Crimson Copper",
-      "localeNames": {
-        "us": "Crimson Copper",
-        "tw": "腥紅銅錠",
-        "cn": "赤红之铜"
-      },
-      "category": "base",
-      "baseType": "Crimson Copper",
-      "marketKey": "Crimson Copper",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Crimson Copper"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "conquerors",
-        "currency"
-      ]
-    },
-    {
       "id": "scarlet-hide",
       "name": "Scarlet Hide",
       "localeNames": {
@@ -39870,29 +39847,6 @@
       ]
     },
     {
-      "id": "crimson-leather",
-      "name": "Crimson Leather",
-      "localeNames": {
-        "us": "Crimson Leather",
-        "tw": "腥紅皮革",
-        "cn": "赤红之革"
-      },
-      "category": "base",
-      "baseType": "Crimson Leather",
-      "marketKey": "Crimson Leather",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Crimson Leather"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "conquerors",
-        "currency"
-      ]
-    },
-    {
       "id": "vermilion-gold",
       "name": "Vermilion Gold",
       "localeNames": {
@@ -39953,29 +39907,6 @@
       "priceable": true,
       "matcher": {
         "baseType": "Eternal Gold"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "conquerors",
-        "currency"
-      ]
-    },
-    {
-      "id": "crimson-silver",
-      "name": "Crimson Silver",
-      "localeNames": {
-        "us": "Crimson Silver",
-        "tw": "腥紅銀錠",
-        "cn": "赤红之银"
-      },
-      "category": "base",
-      "baseType": "Crimson Silver",
-      "marketKey": "Crimson Silver",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Crimson Silver"
       },
       "ambiguous": false,
       "categoryPath": [
@@ -40781,6 +40712,75 @@
       "categoryPath": [
         "runes",
         "special"
+      ]
+    },
+    {
+      "id": "sanguar-resin",
+      "name": "Sanguar Resin",
+      "localeNames": {
+        "us": "Sanguar Resin",
+        "tw": "腥紅銅錠",
+        "cn": "血兽树脂"
+      },
+      "category": "base",
+      "baseType": "Sanguar Resin",
+      "marketKey": "Sanguar Resin",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Sanguar Resin"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "gameplay",
+        "conquerors",
+        "currency"
+      ]
+    },
+    {
+      "id": "sanguar-thread",
+      "name": "Sanguar Thread",
+      "localeNames": {
+        "us": "Sanguar Thread",
+        "tw": "腥紅皮革",
+        "cn": "血兽丝线"
+      },
+      "category": "base",
+      "baseType": "Sanguar Thread",
+      "marketKey": "Sanguar Thread",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Sanguar Thread"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "gameplay",
+        "conquerors",
+        "currency"
+      ]
+    },
+    {
+      "id": "sanguar-oil",
+      "name": "Sanguar Oil",
+      "localeNames": {
+        "us": "Sanguar Oil",
+        "tw": "腥紅銀錠",
+        "cn": "血兽油脂"
+      },
+      "category": "base",
+      "baseType": "Sanguar Oil",
+      "marketKey": "Sanguar Oil",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Sanguar Oil"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "gameplay",
+        "conquerors",
+        "currency"
       ]
     }
   ],
@@ -48453,7 +48453,10 @@
         "scarlet-hide": 15,
         "sovereign-iron": 16,
         "undying-hide": 17,
-        "vermilion-gold": 18
+        "vermilion-gold": 18,
+        "sanguar-oil": 19,
+        "sanguar-resin": 20,
+        "sanguar-thread": 21
       }
     },
     "211": {

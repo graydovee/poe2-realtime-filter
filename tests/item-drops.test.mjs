@@ -150,8 +150,8 @@ test("传奇清单照物品列表", () => {
   const silkRobe = data.FILTER_ITEMS_BY_ID.get(`unique:${idByName("Silk Robe")}`);
   assert.ok(silkRobe && silkRobe.priceable && data.PICKER_ITEMS.some((item) => item.id === silkRobe.id));
   assert.deepEqual(silkRobe.uniqueNames, ["Cloak of Flame", "Temporalis"]);
-  assert.equal(data.LEGACY_UNIQUE_ALIASES.get("unique:silk-robe:temporalis"), silkRobe.id);
-  assert.equal(data.LEGACY_UNIQUE_ALIASES.get("unique:silk-robe:cloak-of-flame"), silkRobe.id);
+  assert.equal(data.LEGACY_ITEM_ALIASES.get("unique:silk-robe:temporalis"), silkRobe.id);
+  assert.equal(data.LEGACY_ITEM_ALIASES.get("unique:silk-robe:cloak-of-flame"), silkRobe.id);
 });
 
 test("通货、材料和钥匙各在自己的分类里", () => {

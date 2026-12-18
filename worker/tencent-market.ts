@@ -1,6 +1,7 @@
 import type { Currency, ItemDefinition, LeagueCatalog, MarketPrice } from "../lib/types";
 import { normalizeLeague } from "../lib/profile";
 import { leagueAliasKey, marketLeaguesFor, resolveGameVersion } from "../lib/versions";
+import { buildMarketLookup, type MarketLookup } from "./market-adapter.mjs";
 import { marketSnapshot, mergeMarketQuotes, mergeStashQuotes, stashQuotes, type MarketQuotes, type MarketUpdate, type QuoteResponse } from "./market-quotes";
 import { UNIQUE_SOURCE } from "./unique-market";
 
@@ -41,8 +42,9 @@ type Quote = {
   error_info?: string;
 };
 
-function parseQuotes(body: unknown, byName: Map<string, ItemDefinition | null>, now: number): MarketQuotes {
+function parseQuotes(body: unknown, lookup: MarketLookup, now: number): MarketQuotes {
   const prices: MarketQuotes["prices"] = {};
+  const bestRank = new Map<string, number>();
   if (!Array.isArray(body)) return { prices };
   for (const group of body as Array<{ items?: Quote[] }>) {
     if (!Array.isArray(group?.items)) continue;
@@ -50,19 +52,23 @@ function parseQuotes(body: unknown, byName: Map<string, ItemDefinition | null>, 
       if (typeof row?.engname !== "string") continue;
       // This specific flag describes quote age. Other flags can indicate incorrect prices.
       if (row.error !== false && !(row.error === true && row.error_info === "数据已过时超过24h")) continue;
-      const item = byName.get(row.engname.trim().toLowerCase());
+      const hit = lookup.resolve(row.engname);
+      const item = hit?.item;
       const currency = units.get(row.currency_unit ?? "");
       const amount = positive(row.latest_buy1) ? row.latest_buy1 : row.latest_sell1;
       const timestamp = row.latest_datetime;
-      if (!item || !currency || !positive(amount) || typeof timestamp !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timestamp)) continue;
+      if (!hit || !item || !currency || !positive(amount) || typeof timestamp !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timestamp)) continue;
       if ((item.id === "divine-orb" && currency !== "exalted") || (item.id === "chaos-orb" && currency === "chaos")) continue;
       const localTime = timestamp.replace(" ", "T");
       const time = Date.parse(localTime + "+08:00");
       if (!Number.isFinite(time) || time > now + 300000) continue;
       if (new Date(time + 8 * 3600000).toISOString().slice(0, 19) !== localTime) continue;
       const capturedAt = new Date(time).toISOString();
+      const prevRank = bestRank.get(item.id);
+      if (prevRank !== undefined && hit.rank > prevRank) continue;
       const previous = prices[item.id];
-      if (!previous || capturedAt > previous.capturedAt) {
+      if (!previous || prevRank === undefined || hit.rank < prevRank || capturedAt > previous.capturedAt) {
+        bestRank.set(item.id, hit.rank);
         prices[item.id] = { itemId: item.id, amount, currency, capturedAt, confidence: 0.9, source };
       }
     }
@@ -85,15 +91,10 @@ export function tencentSnapshot(
   now = Date.now(),
 ): MarketUpdate {
   if (!Array.isArray(input.body) || !input.body.length) throw new Error("poecurrency.top 没有返回该赛季的行情");
-  const byName = new Map<string, ItemDefinition | null>();
-  for (const item of items) {
-    if (!item.priceable || item.ambiguous) continue;
-    const key = item.marketKey.toLowerCase();
-    byName.set(key, byName.has(key) ? null : item);
-  }
-  const incoming = parseQuotes(input.body, byName, now);
+  const lookup = buildMarketLookup(items);
+  const incoming = parseQuotes(input.body, lookup, now);
   if (!Object.keys(incoming.prices).length) throw new Error("poecurrency.top 没有返回可用报价");
-  const cached = input.previousQuotes ?? parseQuotes(input.previousBody, byName, now);
+  const cached = input.previousQuotes ?? parseQuotes(input.previousBody, lookup, now);
   const quotes = mergeMarketQuotes(cached, incoming);
   // 国服没有传奇报价：传奇用国际服的交易站挂牌做参考价，下面按国服的汇率折算成崇高石。
   const merged = input.stash ? mergeStashQuotes(quotes, stashQuotes(input.stash, items, now)) : quotes;

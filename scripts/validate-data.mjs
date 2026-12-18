@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { itemClassesFor } from "./lib/item-classes.mjs";
-import { validateCatalogShareData, catalogPickerPaths } from "./lib/catalog-data.mjs";
+import { validateCatalogShareData, validateItemRenames, catalogPickerPaths } from "./lib/catalog-data.mjs";
 import { SUPPORTED_VERSIONS, VERSIONS_CONFIG, loadVersionData, versionDataDir, versionNeversinkDir } from "./lib/item-data.mjs";
 
 const root = process.cwd();
@@ -120,6 +120,11 @@ for (const version of SUPPORTED_VERSIONS) {
     await validateCatalogShareData(catalog, version);
   } catch (error) {
     problems.push(tag + "share catalog: " + error.message);
+  }
+  try {
+    await validateItemRenames(catalog, version);
+  } catch (error) {
+    problems.push(tag + "item renames: " + error.message);
   }
 
   const stashRegex = JSON.parse(fs.readFileSync(path.join(dir, "stash-regex.json"), "utf8"));

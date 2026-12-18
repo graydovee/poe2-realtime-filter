@@ -1,0 +1,7 @@
+{
+  "baseTypes": [
+    { "from": "Crimson Copper", "to": "Sanguar Resin", "since": "1.0.0c" },
+    { "from": "Crimson Leather", "to": "Sanguar Thread", "since": "1.0.0c" },
+    { "from": "Crimson Silver", "to": "Sanguar Oil", "since": "1.0.0c" }
+  ]
+}

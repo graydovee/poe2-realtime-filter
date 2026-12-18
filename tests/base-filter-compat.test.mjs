@@ -48,7 +48,7 @@ test("1.0.0 方案使用 0.5.5 旧基础过滤器（含 Shields）时：报出�
   const out = generateOnBase(build([rule("orb", ["divine-orb"])], "Conquerors of Wraeclast"), legacy055, { ...snapshot, league: "Conquerors of Wraeclast" });
   assert.equal(out.safetyReport.passed, false);
   assert.ok(out.safetyReport.baselineIssues.some((msg) => msg.includes('"Shields"') && msg.includes("Tower Shields")), out.safetyReport.baselineIssues.join(" / "));
-  assert.ok(out.safetyReport.warnings.some((entry) => entry.includes("NeverSink 0.10.4") && entry.includes("1.0.0")), out.safetyReport.warnings.join(" / "));
+  assert.ok(out.safetyReport.warnings.some((entry) => entry.includes("NeverSink 0.10.4") && entry.includes(engine.neversinkReferenceVersionFor("1.0.0"))), out.safetyReport.warnings.join(" / "));
 });
 
 test("基础过滤器用了已改名的类别：报出行号，并且不通过安全检查", () => {
@@ -90,4 +90,34 @@ test("不带引号、不带运算符的 Class 写法也能查出来；没有版�
 test("没有基础过滤器时不会有基础过滤器的问题", () => {
   const output = generateOnBase(validateProfile(build([rule("orb", ["divine-orb"])])), null, snapshot);
   assert.deepEqual(output.safetyReport.baselineIssues, []);
+});
+
+test("1.0.0 基础过滤器用了已改名的 BaseType 时：报出行号并拦截；0.5.5 不受影响", () => {
+  assert.deepEqual(engine.RENAMED_BASE_TYPES, {
+    "Crimson Copper": "Sanguar Resin",
+    "Crimson Leather": "Sanguar Thread",
+    "Crimson Silver": "Sanguar Oil",
+  });
+  assert.deepEqual(engine.renamedBaseTypesFor("0.5.5"), {});
+
+  const staleBase = [
+    "# NeverSink's filter (fixture)", "# VERSION:  1.0.0", "",
+    "#\tBaseType == \"Crimson Copper\"",
+    "Show # old conquerors", "\tBaseType == \"Crimson Copper\" \"Crimson Leather\"", "\tSetFontSize 40", "",
+    "Show # old conquerors 2", "\tBaseType == \"Crimson Copper\" \"Crimson Silver\"", "\tSetFontSize 38", "",
+  ].join("\n");
+  const out = generateOnBase(build([rule("orb", ["divine-orb"])], "Conquerors of Wraeclast"), staleBase, { ...snapshot, league: "Conquerors of Wraeclast" });
+  assert.equal(out.safetyReport.passed, false);
+  const copperLine = out.filterFile.split("\n").findIndex((line) => /^\s*BaseType\b.*"Crimson Copper"/.test(line)) + 1;
+  assert.ok(copperLine > 1);
+  assert.ok(out.safetyReport.baselineIssues.includes(
+    `第 ${copperLine} 行：物品基底 "Crimson Copper" 已被游戏改名为 "Sanguar Resin"，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。（共 2 行用了旧名字）`,
+  ), out.safetyReport.baselineIssues.join(" / "));
+  assert.ok(out.safetyReport.baselineIssues.some((msg) => msg.includes('"Crimson Leather"') && msg.includes('"Sanguar Thread"')));
+  assert.ok(out.safetyReport.baselineIssues.some((msg) => msg.includes('"Crimson Silver"') && msg.includes('"Sanguar Oil"')));
+  assert.ok(out.safetyReport.warnings.some((entry) => entry.includes("NeverSink 1.0.0") && entry.includes("1.0.1a")));
+
+  // 0.5.5 版本的改名基底表为空，不会误报
+  const out055 = generateOnBase(build([rule("orb", ["divine-orb"])], "0.5.5", "0.5.5"), staleBase, { ...snapshot, league: "0.5.5" });
+  assert.deepEqual(out055.safetyReport.baselineIssues, []);
 });

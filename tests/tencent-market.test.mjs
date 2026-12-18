@@ -83,3 +83,48 @@ test("Tencent rejects missing anchors, future timestamps, and unrecognized error
   assert.throws(() => load(quotes.map((quote) => ({ ...quote, error: true }))), /没有返回可用报价/);
   assert.throws(() => load([]), /没有返回可用报价/);
 });
+
+test("Tencent market maps legacy renamed currency names to canonical items and prioritizes newer names", () => {
+  const anchors = [row("Divine Orb", 100, "e"), row("Chaos Orb", 2, "e")];
+  // 1. 仅返回旧名 → 正常给新条目定价
+  const oldOnly = tencent.tencentSnapshot({
+    league: "1.0.0",
+    body: [{ items: [...anchors, row("Crimson Copper", 15, "e"), row("Crimson Leather", 6, "e"), row("Crimson Silver", 12, "e")] }],
+    lifetime: 4 * 3600000,
+  }, data.ITEM_CATALOG, now);
+  assert.equal(oldOnly.snapshot.prices["sanguar-resin"]?.amount, 15);
+  assert.equal(oldOnly.snapshot.prices["sanguar-thread"]?.amount, 6);
+  assert.equal(oldOnly.snapshot.prices["sanguar-oil"]?.amount, 12);
+
+  // 2. 新旧同返：即使旧名时间戳更新，依然严格采用现名报价
+  const mixed = tencent.tencentSnapshot({
+    league: "1.0.0",
+    body: [{
+      items: [
+        ...anchors,
+        row("Crimson Copper", 99, "e", { latest_datetime: "2026-11-23 11:30:00" }),
+        row("Sanguar Resin", 18, "e", { latest_datetime: "2026-11-23 11:00:00" }),
+      ],
+    }],
+    lifetime: 4 * 3600000,
+  }, data.ITEM_CATALOG, now);
+  assert.equal(mixed.snapshot.prices["sanguar-resin"]?.amount, 18);
+
+  // 3. 多次改名（C ← [B, A]）：A 与 B 同返时优先采用更近的 B
+  const syntheticCatalog = [
+    ...data.ITEM_CATALOG.filter((item) => ["divine-orb", "chaos-orb", "exalted-orb"].includes(item.id)),
+    { id: "gamma-orb", name: "Gamma Orb", marketKey: "Gamma Orb", marketAliases: ["Beta Orb", "Alpha Orb"], priceable: true, ambiguous: false },
+  ];
+  const chained = tencent.tencentSnapshot({
+    league: "1.0.0",
+    body: [{
+      items: [
+        ...anchors,
+        row("Alpha Orb", 88, "e", { latest_datetime: "2026-11-23 11:40:00" }),
+        row("Beta Orb", 22, "e", { latest_datetime: "2026-11-23 11:00:00" }),
+      ],
+    }],
+    lifetime: 4 * 3600000,
+  }, syntheticCatalog, now);
+  assert.equal(chained.snapshot.prices["gamma-orb"]?.amount, 22);
+});

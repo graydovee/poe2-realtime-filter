@@ -1,4 +1,6 @@
 import categoryTree100 from "../data/versions/1.0.0/item-categories.json";
+import renames100 from "../data/versions/1.0.0/item-renames.json";
+import { resolveBaseTypeRenames, type BaseTypeRenameStep } from "./item-renames";
 import type { ItemDefinition } from "./types";
 import { CURRENT_GAME_VERSION, type GameVersion } from "./versions";
 
@@ -71,6 +73,7 @@ export function deriveCatalogView(
   metadata: DropMetadata,
   tree: CategoryTreeData = categoryTree100 as CategoryTreeData,
   classItems: Record<string, number[]> = CLASS_ITEMS_BY_VERSION[CURRENT_GAME_VERSION],
+  baseTypeRenames: readonly BaseTypeRenameStep[] = renames100.baseTypes,
 ) {
   const equipmentClasses = new Set<number>(tree.itemClasses.equipment);
   const uniquePaths = new Map<string, string[]>();
@@ -83,13 +86,27 @@ export function deriveCatalogView(
   };
   indexTree(tree.roots, []);
 
+  const activeNames = new Set<string>();
+  for (const item of items) {
+    if (!item.matcher.class && item.matcher.baseType) activeNames.add(item.matcher.baseType.toLowerCase());
+  }
+  const renames = resolveBaseTypeRenames(baseTypeRenames, activeNames);
+
   const stackableNames = new Set(metadata.stackable);
   // 未切割宝石每个等级是一件独立物品，掉落数据和图标仍按不带等级后缀的基底名查。
   const itemCatalog = items.map((item) => {
     const metadataKey = item.name.replace(/ \(Level \d+\)$/, "");
     const record = metadata.items[metadataKey];
+    const marketAliases = !item.matcher.class && item.matcher.baseType
+      ? renames.historyByCurrent.get(item.matcher.baseType.toLowerCase())
+      : undefined;
+    const searchNames = marketAliases?.length
+      ? [...new Set([...(item.searchNames ?? []), ...marketAliases])]
+      : item.searchNames;
     return {
       ...item,
+      ...(marketAliases?.length ? { marketAliases } : {}),
+      ...(searchNames ? { searchNames } : {}),
       stackable: stackableNames.has(metadataKey),
       dropLevel: record?.dropLevel ?? undefined,
       iconUrl: iconUrl(record?.icon),
@@ -108,8 +125,8 @@ export function deriveCatalogView(
   }));
   // 传奇条目按基底合并：每件出了传奇的基底一个条目，归到「传奇」下对应的叶子（装备、药瓶、咒符、石板和圣物都会出传奇）。
   const uniqueVariants: ItemDefinition[] = [];
-  // 历史按件拆分的传奇条目 ID（unique:<基底ID>:<传奇名>）→ 当前按基底合并后的条目 ID，供旧方案与旧分享码兼容读取。
-  const legacyUniqueAliases = new Map<string, string>();
+  // 历史条目 ID 别名（按件拆分的旧传奇 ID + 游戏补丁改名前的旧物品 ID）→ 当前规范 ID，供旧方案与旧分享码兼容读取。
+  const legacyItemAliases = new Map<string, string>();
   for (const item of itemCatalog) {
     const names = metadata.uniques[item.name];
     const path = uniquePaths.get(item.categoryPath.join("/"));
@@ -135,7 +152,7 @@ export function deriveCatalogView(
       iconUrl: (variants.length === 1 ? iconUrl(names[variants[0]]) : undefined) ?? item.iconUrl,
     });
     if (variants.length > 1) {
-      for (const name of variants) legacyUniqueAliases.set(`unique:${item.id}:${slug(name)}`, id);
+      for (const name of variants) legacyItemAliases.set(`unique:${item.id}:${slug(name)}`, id);
     }
   }
   const concreteItems = [...itemCatalog.filter((item) => !equipmentIds.has(item.id) && !item.matcher.class), ...baseVariants, ...uniqueVariants];
@@ -164,12 +181,39 @@ export function deriveCatalogView(
 
   const activeEquipmentClassVariants = classMatches.map((match) => match.item).filter((item) => equipmentClassVariants.includes(item));
   const filterItems = [...itemCatalog, ...baseVariants, ...uniqueVariants, ...activeEquipmentClassVariants];
+  const activeFilterIds = new Set(filterItems.map((item) => item.id));
+  for (const item of itemCatalog) {
+    if (!item.marketAliases?.length) continue;
+    const isEquip = equipmentIds.has(item.id);
+    for (const oldName of item.marketAliases) {
+      const oldSlug = slug(oldName);
+      if (!oldSlug) continue;
+      if (oldSlug !== item.id && !activeFilterIds.has(oldSlug)) legacyItemAliases.set(oldSlug, item.id);
+      if (isEquip) {
+        if (activeFilterIds.has(`base:${item.id}`) && !activeFilterIds.has(`base:${oldSlug}`)) {
+          legacyItemAliases.set(`base:${oldSlug}`, `base:${item.id}`);
+        }
+        if (activeFilterIds.has(`unique:${item.id}`) && !activeFilterIds.has(`unique:${oldSlug}`)) {
+          legacyItemAliases.set(`unique:${oldSlug}`, `unique:${item.id}`);
+        }
+      }
+    }
+  }
   // 只能整类选择的分类（远征日志、任务物品）没有逐件物品，登记的整类条目就是选择器里的条目，放在它所代表的分类下。
   const classOnlyItems = classMatches
     .filter((match) => !match.members.length && !activeEquipmentClassVariants.includes(match.item))
     .map((match) => ({ ...match.item, categoryPath: match.item.categoryPath.slice(0, -1) }));
 
-  return { itemCatalog, filterItems, classMatches, classOnlyItems, pickerItems: [...concreteItems, ...classOnlyItems], uniques: uniqueVariants, legacyUniqueAliases };
+  return {
+    itemCatalog,
+    filterItems,
+    classMatches,
+    classOnlyItems,
+    pickerItems: [...concreteItems, ...classOnlyItems],
+    uniques: uniqueVariants,
+    legacyItemAliases,
+    renamedBaseTypes: renames.deprecatedToCurrent,
+  };
 }
 
 export type CatalogNode = { key: string; path: string[]; items: ItemDefinition[]; children: CatalogNode[] };
@@ -209,7 +253,7 @@ type ShareCatalog = {
   tree: ShareTree;
 };
 type ShareItems = Pick<ReturnType<typeof deriveCatalogView>, "filterItems" | "pickerItems"> & {
-  legacyUniqueAliases?: Map<string, string>;
+  legacyItemAliases?: Map<string, string>;
 };
 
 const pathKey = (path: ShareGroup["path"]) => JSON.stringify(path);
@@ -350,7 +394,7 @@ export function projectShareCatalog(groups: ShareGroups, view: ShareItems, ordin
   const { tree, groupPaths } = indexShareTree(ordinals, indexed);
   const paths = currentPaths(view);
   const current = currentAddresses(indexed, paths);
-  const aliases = view.legacyUniqueAliases;
+  const aliases = view.legacyItemAliases;
   return {
     groups: [...indexed.values()].map(({ id, path, bySlot }) => {
       const slots = bySlot.map((itemId) => {

@@ -46,6 +46,7 @@ export const { searchCatalog } = require(path.join(output, "lib/catalog.js"));
 export const { catalogIcons, categoryIcon, groupName, groupOrder, itemLabel } = require(path.join(output, "lib/catalog.js"));
 export const pricing = require(path.join(output, "lib/pricing.js"));
 export const data = require(path.join(output, "lib/data.js"));
+export const itemRenames = require(path.join(output, "lib/item-renames.js"));
 export const catalogView = require(path.join(output, "lib/catalog-view.js"));
 export const DEFAULT_PROFILE = require(path.join(output, "lib/default-profile.js")).DEFAULT_PROFILE;
 export const { newRuleId } = require(path.join(output, "lib/rule-id.js"));

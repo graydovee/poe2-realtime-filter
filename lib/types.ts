@@ -38,6 +38,8 @@ export type ItemDefinition = {
   categoryPath: string[];
   baseType?: string;
   marketKey: string;
+  /** 按最近到最早排序的历史行情名称（由改名演进日志派生，用于行情兼容回退）。 */
+  marketAliases?: string[];
   known: boolean;
   priceable: boolean;
   ambiguous: boolean;

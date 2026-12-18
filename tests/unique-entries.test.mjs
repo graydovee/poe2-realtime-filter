@@ -25,11 +25,11 @@ test("历史方案里按件拆分的传奇条目读取时归并到对应基底�
   assert.deepEqual(validateProfile(profile), profile);
 });
 
-test("历史按件拆分的传奇槽位解码时映射到基底条目，不在整选范围里", () => {
+test("历史按件拆分的传奇槽位和改名物品槽位解码时映射到现行条目，不在整选范围里", () => {
   const catalog = JSON.parse(readFileSync("data/versions/1.0.0/item-catalog.json", "utf8"));
   const share = data.shareCatalog();
   let aliasSlots = 0;
-  for (const [legacyId, canonicalId] of data.LEGACY_UNIQUE_ALIASES) {
+  for (const [legacyId, canonicalId] of data.LEGACY_ITEM_ALIASES) {
     assert.equal(share.current[legacyId], undefined, legacyId);
     const [canonicalGroup, canonicalSlot] = share.current[canonicalId];
     assert.ok(share.groups[canonicalGroup].activeSlots.includes(canonicalSlot), canonicalId + " 应参与整选");
@@ -43,7 +43,7 @@ test("历史按件拆分的传奇槽位解码时映射到基底条目，不在�
       }
     }
   }
-  assert.ok(aliasSlots >= data.LEGACY_UNIQUE_ALIASES.size);
+  assert.ok(aliasSlots >= data.LEGACY_ITEM_ALIASES.size);
 });
 
 test("带报价的传奇按价格档命中，统一按基底精确匹配", () => {

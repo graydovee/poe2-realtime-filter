@@ -78,17 +78,22 @@ export function normalizeProfile(input: unknown): FilterProfile {
   };
   const items = (ids: unknown[] | undefined) => {
     if (!Array.isArray(ids)) return [];
-    const seenUnique = new Set<string>();
+    const aliasedTargets = new Set<string>();
+    for (const rawId of ids) {
+      const target = typeof rawId === "string" ? catalog.legacyItemAliases.get(rawId) : undefined;
+      if (target) aliasedTargets.add(target);
+    }
+    const seen = new Set<string>();
     const out: string[] = [];
     for (const rawId of ids) {
-      const aliased = typeof rawId === "string" ? catalog.legacyUniqueAliases.get(rawId) : undefined;
+      const aliased = typeof rawId === "string" ? catalog.legacyItemAliases.get(rawId) : undefined;
       const expanded = aliased ? [aliased] : expand(rawId);
       for (const entry of expanded) {
         if (!current(entry)) continue;
         const id = entry as string;
-        if (aliased || catalog.filterItemsById.get(id)?.category === "unique") {
-          if (seenUnique.has(id)) continue;
-          seenUnique.add(id);
+        if (aliasedTargets.has(id) || catalog.filterItemsById.get(id)?.category === "unique") {
+          if (seen.has(id)) continue;
+          seen.add(id);
         }
         out.push(id);
       }
@@ -98,7 +103,7 @@ export function normalizeProfile(input: unknown): FilterProfile {
   const rules = raw.rules.map((entry) => {
     const candidate = (entry ?? {}) as FilterRule & { autoRange?: boolean };
     const baselineEffectItemId = typeof candidate.baselineEffectItemId === "string"
-      ? catalog.legacyUniqueAliases.get(candidate.baselineEffectItemId) ?? candidate.baselineEffectItemId
+      ? catalog.legacyItemAliases.get(candidate.baselineEffectItemId) ?? candidate.baselineEffectItemId
       : candidate.baselineEffectItemId;
     const rule = {
       ...candidate,

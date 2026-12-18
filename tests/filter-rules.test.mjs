@@ -385,3 +385,76 @@ test("开启价格条件时，无行情报价物品视为价格条件关闭，�
   assert.ok(!onlyBlocks.some((block) => block.includes('Class == "Amulets"')));
   assert.ok(!onlyBlocks.some((block) => block.includes(data.FILTER_ITEMS_BY_ID.get(amulets[0]).name)));
 });
+
+test("poe.ninja 行情兼容历史改名：旧名可定价到新物品，新旧同返及多次改名严格按最新名称优先", () => {
+  const core = { primary: "divine", rates: { exalted: 1000, chaos: 100 } };
+  // 1. 接口仅返回旧名 → 自动映射到新物品 ID，并在过滤器中生成最新 BaseType
+  const oldOnly = parseExchange({
+    core,
+    items: [
+      { id: "cc", name: "Crimson Copper" },
+      { id: "cl", name: "Crimson Leather" },
+      { id: "cs", name: "Crimson Silver" },
+    ],
+    lines: [
+      { id: "cc", maxVolumeCurrency: "exalted", maxVolumeRate: 1 / 25, primaryValue: 0.025 },
+      { id: "cl", maxVolumeCurrency: "exalted", maxVolumeRate: 1 / 5, primaryValue: 0.005 },
+      { id: "cs", maxVolumeCurrency: "exalted", maxVolumeRate: 1 / 12, primaryValue: 0.012 },
+    ],
+  }, data.ITEM_CATALOG, snapshot.capturedAt);
+  assert.equal(oldOnly.prices["sanguar-resin"]?.amount, 25);
+  assert.equal(oldOnly.prices["sanguar-thread"]?.amount, 5);
+  assert.equal(oldOnly.prices["sanguar-oil"]?.amount, 12);
+  assert.equal(oldOnly.prices["crimson-copper"], undefined);
+
+  const market = { ...snapshot, prices: { ...snapshot.prices, ...oldOnly.prices } };
+  const rule = makeRule({
+    id: "high-conquerors",
+    target: { itemIds: ["sanguar-resin", "sanguar-thread", "sanguar-oil"], range: { min: { amount: 10, currency: "exalted" } } },
+    effects: { beam: "Red" },
+  });
+  const blocks = ruleBlocks(generateFilter(profile({ skippedItemIds: [], rules: [rule] }), market).filterFile);
+  assert.ok(blocks.some((block) => block.includes('BaseType == "Sanguar Resin"')));
+  assert.ok(blocks.some((block) => block.includes('BaseType == "Sanguar Oil"')));
+  assert.ok(!blocks.some((block) => block.includes('BaseType == "Sanguar Thread"')));
+  assert.ok(!blocks.some((block) => block.includes("Crimson Copper")));
+
+  // 2. 接口新旧同返（无论旧名在前还是在后）→ 严格取现名报价
+  const bothOrders = [
+    [
+      { id: "new", name: "Sanguar Resin", rate: 1 / 30 },
+      { id: "old", name: "Crimson Copper", rate: 1 / 99 },
+    ],
+    [
+      { id: "old", name: "Crimson Copper", rate: 1 / 99 },
+      { id: "new", name: "Sanguar Resin", rate: 1 / 30 },
+    ],
+  ];
+  for (const entries of bothOrders) {
+    const parsed = parseExchange({
+      core,
+      items: entries.map(({ id, name }) => ({ id, name })),
+      lines: entries.map(({ id, rate }) => ({ id, maxVolumeCurrency: "exalted", maxVolumeRate: rate, primaryValue: 0.01 })),
+    }, data.ITEM_CATALOG, snapshot.capturedAt);
+    assert.equal(parsed.prices["sanguar-resin"]?.amount, 30);
+  }
+
+  // 3. 多次改名（C ← [B, A]）：同时返回 A 与 B 时，优先采用更近的 B；三者同返时采用 C
+  const syntheticCatalog = [{
+    id: "gamma-orb",
+    name: "Gamma Orb",
+    marketKey: "Gamma Orb",
+    marketAliases: ["Beta Orb", "Alpha Orb"],
+    priceable: true,
+    ambiguous: false,
+  }];
+  const ab = parseExchange({
+    core,
+    items: [{ id: "b", name: "Beta Orb" }, { id: "a", name: "Alpha Orb" }],
+    lines: [
+      { id: "b", maxVolumeCurrency: "exalted", maxVolumeRate: 1 / 20, primaryValue: 0.02 },
+      { id: "a", maxVolumeCurrency: "exalted", maxVolumeRate: 1 / 80, primaryValue: 0.08 },
+    ],
+  }, syntheticCatalog, snapshot.capturedAt, false);
+  assert.equal(ab.prices["gamma-orb"]?.amount, 20);
+});
