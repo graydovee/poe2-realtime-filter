@@ -2,11 +2,13 @@ name: build-download-server
 
 on:
   push:
-    branches: ["main"]
-    paths:
-      - "server/**"
-      - ".gitea/workflows/build.yml"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "镜像 tag（留空则使用当前 ref 名）"
+        required: false
+        default: ""
 
 env:
   REGISTRY: harbor.graydove.cn
@@ -34,14 +36,14 @@ jobs:
       - name: checkout
         run: |
           set -eu
-          git clone --branch main --depth 1 \
+          git clone --depth 1 --branch "${{ github.ref_name }}" \
             "https://${CI_GIT_USER}:${CI_GIT_TOKEN}@${REPO}" .
           git checkout -f "${{ github.sha }}"
 
       - name: build & push
         run: |
           set -eu
-          TAG="v0.2.${{ github.run_number }}"
+          TAG="${{ inputs.tag || github.ref_name }}"
           echo "$HARBOR_PASSWORD" | docker login "$REGISTRY" -u "$HARBOR_USERNAME" --password-stdin
           docker build -f server/Dockerfile -t "${IMAGE}:${TAG}-${{ matrix.arch }}" server
           docker push "${IMAGE}:${TAG}-${{ matrix.arch }}"
@@ -57,7 +59,7 @@ jobs:
       - name: merge per-arch images into one multi-arch manifest
         run: |
           set -eu
-          TAG="v0.2.${{ github.run_number }}"
+          TAG="${{ inputs.tag || github.ref_name }}"
           echo "$HARBOR_PASSWORD" | docker login "$REGISTRY" -u "$HARBOR_USERNAME" --password-stdin
           docker buildx imagetools create \
             -t "${IMAGE}:${TAG}" \
@@ -76,7 +78,7 @@ jobs:
       - name: update image tag in charts repo
         run: |
           set -eu
-          TAG="v0.2.${{ github.run_number }}"
+          TAG="${{ inputs.tag || github.ref_name }}"
           git clone --branch "${CHARTS_BRANCH}" "https://${CI_GIT_USER}:${CI_GIT_TOKEN}@${CHARTS_REPO}" /tmp/charts
           cd /tmp/charts
           sed -i "s|^  tag: .*|  tag: ${TAG}|" apps/poe2-filter/charts/poe2-filter/values.yaml
