@@ -97,7 +97,7 @@ export function RuleEditor({
   const conditionId = useId();
 
   const hasItems = rule.target.itemIds.length > 0;
-  const hasPrice = Boolean(rule.target.range);
+  const hasPrice = Boolean(rule.target.range?.min || rule.target.range?.max);
   const itemConditionOn = rule.target.itemEnabled !== false && hasItems;
   const priceConditionOn = rule.target.priceEnabled !== false && hasPrice;
   // 换算成崇高石比较，两个端点单位不同（比如 1 C 对 1 枚剥离石）时也能看出区间是否反了。
@@ -108,6 +108,15 @@ export function RuleEditor({
 
   function editTarget(patch: Partial<FilterRule["target"]>) {
     onChange({ target: { ...rule.target, ...patch } });
+  }
+
+  function editPriceBound(bound: "min" | "max", point?: PricePoint) {
+    const nextRange = { ...rule.target.range, [bound]: point };
+    const hasBound = Boolean(nextRange.min || nextRange.max);
+    editTarget({
+      range: hasBound ? nextRange : undefined,
+      ...(hasBound ? { priceEnabled: true } : {}),
+    });
   }
 
   return (
@@ -173,29 +182,31 @@ export function RuleEditor({
                 />
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
-                <PackageSearch aria-hidden="true" />
-                {hasItems ? `已选 ${rule.target.itemIds.length} 项 · 修改` : "选择物品"}
-              </Button>
-              {hasItems && (
-                <Button size="sm" variant="ghost" onClick={() => editTarget({ itemIds: [] })}>
-                  清空
+            <div className={hasItems && !itemConditionOn ? "opacity-60 transition-opacity" : undefined}>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
+                  <PackageSearch aria-hidden="true" />
+                  {hasItems ? `已选 ${rule.target.itemIds.length} 项 · 修改` : "选择物品"}
                 </Button>
+                {hasItems && (
+                  <Button size="sm" variant="ghost" onClick={() => editTarget({ itemIds: [] })}>
+                    清空
+                  </Button>
+                )}
+              </div>
+              {hasItems && (
+                <ItemChips
+                  ids={rule.target.itemIds}
+                  onRemove={(id) => editTarget({ itemIds: rule.target.itemIds.filter((entry) => entry !== id) })}
+                />
               )}
             </div>
-            {hasItems && (
-              <ItemChips
-                ids={rule.target.itemIds}
-                onRemove={(id) => editTarget({ itemIds: rule.target.itemIds.filter((entry) => entry !== id) })}
-              />
-            )}
             <p id={conditionId + "-items"} className="mt-2 text-xs leading-relaxed text-ink-muted">
               {!hasItems
                 ? "先选择物品，再启用此条件。"
                 : itemConditionOn
                   ? priceConditionOn
-                    ? "有行情报价的物品取物品与价格区间的交集；没有行情报价的物品视为价格条件关闭，按物品与掉落条件匹配。"
+                    ? "有行情报价的物品取物品与价格区间的交集；没有行情报价的物品不会被价格条件命中，交给后续规则或基础过滤器处理。"
                     : "只匹配所选物品。"
                   : "已关闭。所选物品已保留。"}
             </p>
@@ -215,18 +226,18 @@ export function RuleEditor({
                 />
               </div>
             </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className={`mt-3 grid gap-2 sm:grid-cols-2 ${hasPrice && !priceConditionOn ? "opacity-60 transition-opacity" : ""}`}>
               <PriceBoundEditor
                 label="下限（含）"
                 point={rule.target.range?.min}
                 market={market}
-                onChange={(point) => editTarget({ range: { ...rule.target.range, min: point } })}
+                onChange={(point) => editPriceBound("min", point)}
               />
               <PriceBoundEditor
                 label="上限（不含）"
                 point={rule.target.range?.max}
                 market={market}
-                onChange={(point) => editTarget({ range: { ...rule.target.range, max: point } })}
+                onChange={(point) => editPriceBound("max", point)}
               />
             </div>
             <p id={conditionId + "-price"} className={`mt-2 text-xs leading-relaxed ${inverted ? "text-ember" : "text-ink-muted"}`} role={inverted ? "status" : undefined}>

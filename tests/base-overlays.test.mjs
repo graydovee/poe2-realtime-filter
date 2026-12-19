@@ -222,18 +222,18 @@ test('生成时把生效的修改写进基础过滤器，失效和关闭的不�
   assert.ok(standalone.filterFile.endsWith('\nShow\n'));
 });
 
-test('改成隐藏的规则会命中高价值物品时，安全检查不通过', () => {
+test('改成隐藏的规则会命中高价值物品时，记入提醒列表供保存确认但不阻断生成', () => {
   const base = { kind: 'local', path: 'C:/filters/My.filter', name: NAME };
   const text = ['Hide', '\tBaseType == "Gold"', 'Show', '\tBaseType == "Divine Orb"', '\tSetFontSize 45', ''].join('\n');
   const generate = (overlays) => generateOnBase(validateProfile({ ...DEFAULT_PROFILE, rules: [], baseFilter: base, overlays }), text, snapshot);
   const hide = generate([edit({ conditions: ['BaseType == "Divine Orb"'], hidden: true })]);
   assert.deepEqual(hide.safetyReport.hiddenHighValueItems, ['Divine Orb']);
-  assert.equal(hide.safetyReport.passed, false);
+  assert.equal(hide.safetyReport.passed, true);
   // 原本就隐藏的规则、改条件前命中不到高价值物品的规则、仍然显示的规则都不算。
-  assert.equal(generate([edit({ conditions: ['BaseType == "Gold"'] })]).safetyReport.passed, true);
+  assert.deepEqual(generate([edit({ conditions: ['BaseType == "Gold"'] })]).safetyReport.hiddenHighValueItems, []);
   const retargeted = generate([edit({ conditions: ['BaseType == "Gold"'], conditionLines: ['BaseType == "Divine Orb"'] })]);
   assert.deepEqual(retargeted.safetyReport.hiddenHighValueItems, ['Divine Orb']);
-  assert.equal(generate([edit({ conditions: ['BaseType == "Divine Orb"'], effects: { beam: 'Red' } })]).safetyReport.passed, true);
+  assert.deepEqual(generate([edit({ conditions: ['BaseType == "Divine Orb"'], effects: { beam: 'Red' } })]).safetyReport.hiddenHighValueItems, []);
   assert.deepEqual(hiddenByOverlays(text, new Set([1]), ['divine-orb']), []);
 });
 

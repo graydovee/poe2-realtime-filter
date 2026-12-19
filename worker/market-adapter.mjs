@@ -65,10 +65,10 @@ export function parseExchange(payload, catalog, capturedAt, includeRates = true)
   let rates;
   if (includeRates && isPositiveRate(raw?.chaos) && isPositiveRate(raw?.exalted)) {
     rates = { divineToChaos: raw.chaos, divineToExalted: raw.exalted, capturedAt, source: "poe.ninja PoE2 exchange" };
-    // Use the same conversion basis for the denominations and threshold anchors.
-    for (const [name, amount] of [["Divine Orb", 1], ["Chaos Orb", 1 / raw.chaos], ["Exalted Orb", 1 / raw.exalted]]) {
+    // 基准通货直接按本位币记录为 1，避免 1 / rate 再乘回 rate 引入浮点精度漂移。
+    for (const [name, currency] of [["Divine Orb", "divine"], ["Chaos Orb", "chaos"], ["Exalted Orb", "exalted"]]) {
       const hit = lookup.resolve(name);
-      if (hit) prices[hit.item.id] = { itemId: hit.item.id, amount, currency: "divine", confidence: 0.9, capturedAt, source: "poe.ninja" };
+      if (hit) prices[hit.item.id] = { itemId: hit.item.id, amount: 1, currency, confidence: 0.9, capturedAt, source: "poe.ninja" };
     }
   }
   return { prices, rates };

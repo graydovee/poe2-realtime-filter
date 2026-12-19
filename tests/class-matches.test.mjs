@@ -185,13 +185,13 @@ test("全选一个类别时输出一条整类块", () => {
   }
 });
 
-test("带价格条件的规则：含已报价成员的整类不合并，按逐件比价输出", () => {
+test("带价格条件的规则不合并成整类，且只按报价区间输出有报价成员", () => {
   const [priced, cheap] = omenIds();
   const market = withPrice(withPrice(snapshot, priced, 2), cheap, 0.0001);
   const rule = itemRule("omens", omenIds(), { target: { itemIds: omenIds(), range: { min: { amount: 1, currency: "exalted" } } } });
   const output = generateOnBase(build([rule]), null, market).filterFile;
   const blocks = ruleBlocks(output);
-  assert.equal(blocks.length, omenIds().length - 1, "低价有报价预兆被排除，高价和无报价预兆保留");
+  assert.equal(blocks.length, 1, "只命中区间内有报价预兆，无报价与低价预兆交由基础过滤器兜底");
   assert.equal(classLines(output).length, 0);
   assert.ok(blocks.every((block) => /\n\tBaseType == "/.test(block)));
 });

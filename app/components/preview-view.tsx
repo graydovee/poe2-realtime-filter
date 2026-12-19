@@ -144,11 +144,13 @@ function RulesTab({ generated }: { generated: Generated }) {
           </Alert>
         ))}
         {report.hiddenHighValueItems.length > 0 && (
-          <Alert tone="ember" title="以下高价值物品被隐藏规则命中">
+          <Alert tone="gold" title="以下高价值物品将被隐藏（保存时需确认）">
             <p className="break-words">{report.hiddenHighValueItems.join("、")}</p>
           </Alert>
         )}
-        {report.passed && !covered.length && !report.warnings.length && <Alert tone="sage">没有发现规则冲突或警告。</Alert>}
+        {report.passed && !covered.length && !report.warnings.length && !report.hiddenHighValueItems.length && (
+          <Alert tone="sage">没有发现规则冲突或警告。</Alert>
+        )}
       </div>
     </div>
   );
@@ -161,7 +163,13 @@ export function PreviewView({ generated }: { generated: Generated }) {
   return (
     <div className="grid gap-4">
       {report.passed ? (
-        <Alert tone="sage" role="status" title="安全检查通过" />
+        report.hiddenHighValueItems.length > 0 ? (
+          <Alert tone="gold" role="status" title={`安全检查通过，注意有 ${report.hiddenHighValueItems.length} 件高价值物品将被隐藏`}>
+            保存方案时会弹出二次确认，可在「规则与安全」查看具体物品。
+          </Alert>
+        ) : (
+          <Alert tone="sage" role="status" title="安全检查通过" />
+        )
       ) : (report.baselineIssues ?? []).length > 0 ? (
         // 基础过滤器的问题是改规则解决不了的，横幅直接说原因和办法，别让人去查规则。
         <Alert tone="ember" title="基础过滤器与当前游戏版本不兼容，无法安装">
@@ -173,12 +181,14 @@ export function PreviewView({ generated }: { generated: Generated }) {
           请检查自定义规则与隐藏规则后重新生成。
         </Alert>
       )}
-      <Tabs defaultValue="code">
+      <Tabs key={report.passed ? "pass" : "fail"} defaultValue={report.passed ? "code" : "rules"}>
         <TabsList>
           <TabsTrigger value="code">过滤器内容</TabsTrigger>
           <TabsTrigger value="rules">
             规则与安全
-            {!report.passed && <Badge tone="ember" className="ml-1">!</Badge>}
+            {(!report.passed || report.hiddenHighValueItems.length > 0) && (
+              <Badge tone={report.passed ? "gold" : "ember"} className="ml-1">!</Badge>
+            )}
           </TabsTrigger>
           <TabsTrigger value="market">模板与行情</TabsTrigger>
         </TabsList>

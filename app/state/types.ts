@@ -9,7 +9,7 @@ export type BaseSelection = { kind: "rule"; index: number } | { kind: "edit"; id
 /** 物品选择器正在编辑的条件、跳过物品或特效来源。 */
 export type PickerTarget = "rule" | "skipped" | { kind: "effect-source"; ruleId: string; itemIds?: string[] };
 
-export type EditorDialog = "saveName" | "nameDescription" | "discard";
+export type EditorDialog = "saveName" | "nameDescription" | "discard" | "confirmHighValueHide";
 
 export type ManagerDialogKind = "nameDescription" | "remove" | "uninstall";
 export type ManagerDialog = { kind: ManagerDialogKind; scheme: LocalScheme };

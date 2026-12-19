@@ -168,24 +168,23 @@ test("跳过物品里的物品不参与任何规则", () => {
   assert.ok(generated.safetyReport.warnings.some((warning) => warning.includes("跳过物品")));
 });
 
-test("隐藏高价值物品会让安全检查失败", () => {
+test("隐藏高价值物品会记录提醒列表供保存弹窗确认，但不阻断生成安装", () => {
   const generated = generateFilter(
     profile({ rules: [makeRule({ hidden: true, target: { itemIds: ["divine-orb"] } })] }),
     snapshot,
   );
-  assert.equal(generated.safetyReport.passed, false);
+  assert.equal(generated.safetyReport.passed, true);
   assert.deepEqual(generated.safetyReport.hiddenHighValueItems, ["Divine Orb"]);
 });
 
-test("缺少汇率时价格条件按关闭处理：纯价格规则不生效，含物品条件的规则按物品条件生效", () => {
+test("缺少汇率时带价格条件的规则不生效，未匹配物品交由基础过滤器兜底", () => {
   const priceOnly = makeRule({ id: "price-only", target: { itemEnabled: false, range: { min: { amount: 1, currency: "exalted" } } } });
   const emptyMarket = { ...snapshot, rates: undefined, prices: {} };
   const only = generateFilter(profile({ rules: [priceOnly] }), emptyMarket);
   assert.equal(only.appliedRules.length, 0);
   assert.ok(only.safetyReport.warnings.some((warning) => warning.includes("缺少有效报价或汇率")));
   const withItems = generateFilter(profile({}), emptyMarket);
-  assert.equal(withItems.appliedRules.length, 1);
-  assert.equal(withItems.appliedRules[0].ruleId, "default-exalted");
+  assert.equal(withItems.appliedRules.length, 0);
 });
 
 test("快照赛季不一致时价格条件按关闭处理，纯价格规则不生效", () => {
@@ -311,10 +310,10 @@ test("未切割宝石按等级各自匹配、覆盖和跳过", () => {
   const all = ["uncut-skill-gem-20", "uncut-skill-gem-19", "uncut-skill-gem-1"];
   const skipped = ruleBlocks(generateFilter(profile({ skippedItemIds: ["uncut-skill-gem-20"], rules: [makeRule({ target: levels(all) })] }), snapshot).filterFile);
   assert.deepEqual(skipped.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["19", "1"]);
-  // 各等级有各自的报价：20 级够贵命中，19 级不够贵不命中；1 级没有报价，视为价格条件关闭而按物品条件命中。
+  // 各等级有各自的报价：20 级够贵命中，19 级不够贵不命中，1 级没有报价不命中带价格条件的规则（交由基础过滤器兜底）。
   const market = withPrice(withPrice(snapshot, "uncut-skill-gem-20", 4), "uncut-skill-gem-19", 0.001);
   const priced = ruleBlocks(generateFilter(profile({ rules: [makeRule({ target: { ...levels(all), range: { min: { amount: 1, currency: "divine" } } } })] }), market).filterFile);
-  assert.deepEqual(priced.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["20", "1"]);
+  assert.deepEqual(priced.map((block) => block.match(/GemLevel = (\d+)/)[1]), ["20"]);
   // 只填价格时同样逐级生成。
   const byPrice = ruleBlocks(generateFilter(profile({ rules: [makeRule({ target: { range: { min: { amount: 1, currency: "divine" } } } })] }), market).filterFile);
   assert.equal(byPrice.filter((block) => /Uncut Skill Gem \(Level 20\)/.test(block) && block.includes("GemLevel = 20")).length, 1);
@@ -359,22 +358,23 @@ test("自定义规则开启 Continue 时输出 Continue 且不覆盖后续规则
   assert.throws(() => validateProfile(profile({ rules: [makeRule({ continue: "yes", target: { itemIds: ["divine-orb"] } })] })), /无效规则/);
 });
 
-test("开启价格条件时，无行情报价物品视为价格条件关闭，按基础物品条件生效", () => {
+test("开启价格条件时，无行情报价物品不被价格规则命中，交由后续无价格规则或基础过滤器兜底", () => {
   const amulets = data.CLASS_MATCH_BY_ID.get("base:class-amulets").members.map((item) => item.id);
   const lowRange = { min: { amount: 0, currency: "exalted" }, max: { amount: 1.99, currency: "exalted" } };
-  // 同时选中无报价装备基底、低价通货（1E）和高价通货（1000E），并开启 0 ~ 1.99 E 价格条件。
+  // 隐藏规则同时选中无报价装备基底、无报价通货、低价通货（1E）和高价通货（1000E），并开启 0 ~ 1.99 E 价格条件。
   const mixed = makeRule({
     id: "mixed-hide",
     hidden: true,
-    target: { itemIds: [...amulets, "exalted-orb", "divine-orb"], itemEnabled: true, priceEnabled: true, range: lowRange },
+    target: { itemIds: [...amulets, "sanguar-resin", "exalted-orb", "divine-orb"], itemEnabled: true, priceEnabled: true, range: lowRange },
   });
   const generated = generateFilter(profile({ skippedItemIds: [], rules: [mixed] }), snapshot);
   const blocks = ruleBlocks(generated.filterFile);
-  assert.ok(blocks.some((block) => block.includes('Class == "Amulets"') && block.includes("Rarity < Unique")), "全选无报价装备类别仍合并为整类规则并正常生效");
+  assert.ok(!blocks.some((block) => block.includes('Class == "Amulets"')), "无报价装备不应被带价格条件的隐藏规则命中");
+  assert.ok(!blocks.some((block) => block.includes("/ Sanguar Resin")), "无报价通货不应被带价格条件的隐藏规则误隐藏");
   assert.ok(blocks.some((block) => block.includes("/ Exalted Orb")), "区间内的有报价通货命中");
   assert.ok(!blocks.some((block) => block.includes("/ Divine Orb")), "超出区间的有报价通货不命中");
 
-  // 仅开启价格条件（物品条件关闭）时，无报价装备基底因两个条件都视为关闭而不命中。
+  // 仅开启价格条件（物品条件关闭）时，同样只命中区间内有报价物品。
   const priceOnly = makeRule({
     id: "price-only-hide",
     hidden: true,
@@ -457,4 +457,64 @@ test("poe.ninja 行情兼容历史改名：旧名可定价到新物品，新旧�
     ],
   }, syntheticCatalog, snapshot.capturedAt, false);
   assert.equal(ab.prices["gamma-orb"]?.amount, 20);
+});
+
+test("基准通货与半开价格区间不受浮点往返误差影响（如 1 / 258.3 * 258.3 = 0.9999999999999999）", () => {
+  // 真实触发 (1 / 258.3) * 258.3 < 1 的汇率组合
+  const rates = { divineToChaos: 19.65, divineToExalted: 258.3, capturedAt: snapshot.capturedAt, source: "poe.ninja" };
+  const parsed = parseExchange(
+    { core: { primary: "divine", rates: { chaos: 19.65, exalted: 258.3 } }, items: [], lines: [] },
+    data.ITEM_CATALOG,
+    snapshot.capturedAt,
+  );
+  assert.deepEqual(
+    ["exalted-orb", "chaos-orb", "divine-orb"].map((id) => [parsed.prices[id]?.amount, parsed.prices[id]?.currency]),
+    [[1, "exalted"], [1, "chaos"], [1, "divine"]],
+  );
+
+  const lowRule = makeRule({
+    id: "low",
+    name: "低价",
+    target: { itemIds: ["exalted-orb", "chaos-orb", "divine-orb"], range: { min: { amount: 0, currency: "exalted" }, max: { amount: 1, currency: "exalted" } } },
+    effects: {},
+  });
+  const exaltedRule = makeRule({
+    id: "default-exalted",
+    name: "崇高石价格档",
+    target: { itemIds: ["exalted-orb", "chaos-orb", "divine-orb"], range: { min: { amount: 1, currency: "exalted" }, max: { amount: 1, currency: "chaos" } } },
+    effects: { beam: "White" },
+  });
+  const chaosRule = makeRule({
+    id: "default-chaos",
+    name: "混沌石价格档",
+    target: { itemIds: ["exalted-orb", "chaos-orb", "divine-orb"], range: { min: { amount: 1, currency: "chaos" }, max: { amount: 1, currency: "divine" } } },
+    effects: { beam: "Yellow" },
+  });
+  const divineRule = makeRule({
+    id: "default-divine",
+    name: "神圣石价格档",
+    target: { itemIds: ["exalted-orb", "chaos-orb", "divine-orb"], range: { min: { amount: 1, currency: "divine" } } },
+    effects: { beam: "Red" },
+  });
+
+  // 1. 新快照（本位币 1 E / 1 C / 1 D）
+  const freshMarket = { ...snapshot, rates, prices: parsed.prices };
+  // 2. 旧缓存快照（按神圣石 1 / 258.3 存，换算回崇高石会产生 0.9999999999999999）
+  const legacyCachedMarket = {
+    ...snapshot,
+    rates,
+    prices: {
+      "exalted-orb": { itemId: "exalted-orb", amount: 1 / 258.3, currency: "divine", confidence: 0.9, capturedAt: snapshot.capturedAt, source: "poe.ninja" },
+      "chaos-orb": { itemId: "chaos-orb", amount: 1 / 19.65, currency: "divine", confidence: 0.9, capturedAt: snapshot.capturedAt, source: "poe.ninja" },
+      "divine-orb": { itemId: "divine-orb", amount: 1, currency: "divine", confidence: 0.9, capturedAt: snapshot.capturedAt, source: "poe.ninja" },
+    },
+  };
+
+  for (const market of [freshMarket, legacyCachedMarket]) {
+    const blocks = ruleBlocks(generateFilter(profile({ skippedItemIds: [], rules: [lowRule, exaltedRule, chaosRule, divineRule] }), market).filterFile);
+    assert.ok(!blocks.some((block) => block.includes("rule: low / Exalted Orb")), "崇高石不应落入 < 1 E 低价规则");
+    assert.ok(blocks.some((block) => block.includes("rule: default-exalted / Exalted Orb")), "崇高石应命中崇高石价格档");
+    assert.ok(blocks.some((block) => block.includes("rule: default-chaos / Chaos Orb")), "混沌石应命中混沌石价格档");
+    assert.ok(blocks.some((block) => block.includes("rule: default-divine / Divine Orb")), "神圣石应命中神圣石价格档");
+  }
 });

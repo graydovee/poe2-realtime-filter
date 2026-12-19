@@ -110,6 +110,6 @@ description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤
 
 ## 四、收尾检查
 
-1. 修改已保存方案后调用 `scheme_preview(schemeId)`，检查 `safetyReport.passed === true`、`hiddenHighValueItems` 与 `baselineIssues` 为空。
+1. 修改已保存方案后调用 `scheme_preview(schemeId)`，检查 `safetyReport.passed === true` 与 `baselineIssues` 为空；若 `hiddenHighValueItems` 非空，明确告知用户哪些高价值物品将被隐藏并请其确认。
 2. 修改编辑器草稿后说明改动了哪些规则、规则所在优先级位置，并提醒用户点击「预览」和「保存方案」。
 3. 仅在用户明确要求装进游戏时调用 `scheme_install`。

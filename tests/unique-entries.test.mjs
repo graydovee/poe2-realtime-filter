@@ -107,13 +107,14 @@ test("整类传奇的规则覆盖这个类别里的每一条传奇基底", () =>
   assert.deepEqual(covered.safetyReport.coveredRules.map((entry) => entry.ruleId), ["one"]);
 });
 
-test("隐藏带报价的传奇时，安全检查按同基底最高报价判断", () => {
+test("隐藏带报价的传奇时，高价值提醒按同基底最高报价判断且不阻断生成", () => {
   const market = withUniques(snapshot, { "unique:silk-robe": uniquePrice("unique:silk-robe", 3485) });
   const hidden = generateFilter(build([itemRule("hide", ["unique:silk-robe"], { hidden: true })]), market);
-  assert.equal(hidden.safetyReport.passed, false);
+  assert.equal(hidden.safetyReport.passed, true);
   assert.deepEqual(hidden.safetyReport.hiddenHighValueItems, ["Cloak of Flame / Temporalis"]);
   const cheap = generateFilter(build([itemRule("hide", ["unique:gold-ring"], { hidden: true })]), market);
   assert.equal(cheap.safetyReport.passed, true);
+  assert.deepEqual(cheap.safetyReport.hiddenHighValueItems, []);
 });
 
 test("过滤器的行情一行写明传奇报价来自的赛季", () => {

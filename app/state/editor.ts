@@ -57,11 +57,17 @@ function readableProfile(profile: FilterProfile): FilterProfile {
   }
 }
 
+/** 已安装方案处于未同步到游戏的异常状态（重新生成失败、刷新失败、原文件丢失等）。 */
+const hasSyncFailure = (scheme: LocalScheme | null) =>
+  Boolean(scheme?.installed && /(?:失败|请重新安装|请重新生成)/.test(scheme.status ?? ""));
+
 export type EditorState = {
   schemeId: string | null;
   schemeName: string;
   /** 已保存的描述；新建的方案在「保存新方案」里填写。 */
   schemeDescription: string;
+  /** 已安装方案最近一次未同步到游戏的失败状态说明；正常时为空串。 */
+  schemeStatus: string;
   profile: FilterProfile;
   dirty: boolean;
   /** 保存或读取方案期间为真，此时整个编辑器不可操作。 */
@@ -84,6 +90,10 @@ export type EditorState = {
   previewBusy: boolean;
   previewError: string;
   saveError: string;
+  /** 每次保存或重新生成失败递增，用于将焦点移至编辑器顶部的错误摘要横幅。 */
+  saveErrorNonce: number;
+  /** 保存前预检发现将被隐藏的高价值物品（≥ 1 D），供二次确认弹窗展示。 */
+  pendingHighValueItems: string[];
   editorDialog: EditorDialog | null;
   picker: PickerTarget | null;
   presetGalleryOpen: boolean;
@@ -155,7 +165,8 @@ export type EditorActions = {
   openDraft: (scheme: LocalScheme | null, server: GameServer) => Promise<void>;
   /** 保存方案。名称和描述随方案一起保存；失败时抛出错误信息。 */
   saveScheme: (name: string, description: string) => Promise<void>;
-  requestSave: () => void;
+  requestSave: () => Promise<void>;
+  confirmSaveWithHiddenHighValue: () => void;
   generate: () => Promise<void>;
   closePreview: () => void;
   leaveEditor: () => void;
@@ -172,6 +183,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   schemeId: null,
   schemeName: "",
   schemeDescription: "",
+  schemeStatus: "",
   profile: DEFAULT_PROFILE,
   dirty: false,
   schemeBusy: false,
@@ -191,6 +203,8 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   previewBusy: false,
   previewError: "",
   saveError: "",
+  saveErrorNonce: 0,
+  pendingHighValueItems: [],
   editorDialog: null,
   picker: null,
   presetGalleryOpen: false,
@@ -246,7 +260,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
             name: "新规则 " + (state.profile.rules.length + 1),
             enabled: true,
             hidden: false,
-            target: { itemIds: [], itemEnabled: true, priceEnabled: false },
+            target: { itemIds: [], itemEnabled: true },
             effects: {},
           },
         ],
@@ -740,6 +754,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       schemeId: scheme?.id ?? null,
       schemeName: scheme?.name ?? "",
       schemeDescription: scheme?.description ?? "",
+      schemeStatus: hasSyncFailure(scheme) ? scheme?.status ?? "" : "",
       leagueCatalog: catalog,
       leagueCatalogServer: catalog ? target : null,
       profile: draft
@@ -764,6 +779,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       picker: null,
       presetGalleryOpen: false,
       saveError: missing.size ? `请在规则中补齐自定义音效：${[...missing].join("、")}` : "",
+      pendingHighValueItems: [],
       dirty: false,
       view: "editor",
       schemeBusy: false,
@@ -795,18 +811,61 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     } finally {
       set({ schemeBusy: false });
     }
+    // 已安装的方案保存后马上重新生成。没能重新生成时留在编辑器内提示具体原因，避免误以为游戏内已生效。
+    if (saved.error) {
+      set((state) => ({
+        dirty: false,
+        editorDialog: null,
+        schemeStatus: saved.error ?? "",
+        saveError: saved.error ?? "",
+        saveErrorNonce: state.saveErrorNonce + 1,
+        pendingHighValueItems: [],
+      }));
+      void get().reloadLibrary();
+      toast.error(`「${name}」已保存，但游戏过滤器未更新`);
+      return;
+    }
     get().leaveEditor();
-    // 已安装的方案保存后马上重新生成。没能重新生成时，原因显示在过滤器方案顶部，和方案卡片上的一样。
-    if (saved.error) set({ managerError: `「${name}」${saved.error}` });
-    else toast.success(saved.regenerated ? `「${name}」已保存，游戏里的过滤器已更新` : `「${name}」已保存`);
+    toast.success(saved.regenerated ? `「${name}」已保存，游戏里的过滤器已更新` : `「${name}」已保存`);
   },
 
-  requestSave: () => {
-    const { schemeId, schemeName, schemeDescription } = get();
+  requestSave: async () => {
+    const { schemeId, schemeName, schemeDescription, schemeBusy, profile } = get();
     set({ saveError: "" });
-    if (get().schemeBusy) return;
-    if (schemeId) void get().saveScheme(schemeName, schemeDescription).catch((cause) => set({ saveError: explain(cause) }));
-    else set({ editorDialog: "saveName" });
+    if (schemeBusy) return;
+    set({ schemeBusy: true });
+    let hiddenHighValue: string[] = [];
+    try {
+      const preview = await local<Generated>("preview", { profile });
+      hiddenHighValue = preview.safetyReport?.hiddenHighValueItems ?? [];
+    } catch {
+      // 预览本身异常时不阻断后续保存，由保存流程展示准确错误。
+    } finally {
+      set({ schemeBusy: false });
+    }
+    if (hiddenHighValue.length > 0) {
+      set({ pendingHighValueItems: hiddenHighValue, editorDialog: "confirmHighValueHide" });
+      return;
+    }
+    if (schemeId) {
+      void get().saveScheme(schemeName, schemeDescription).catch((cause) =>
+        set((state) => ({ saveError: explain(cause), saveErrorNonce: state.saveErrorNonce + 1 })),
+      );
+    } else {
+      set({ editorDialog: "saveName" });
+    }
+  },
+
+  confirmSaveWithHiddenHighValue: () => {
+    const { schemeId, schemeName, schemeDescription } = get();
+    set({ editorDialog: null, pendingHighValueItems: [] });
+    if (schemeId) {
+      void get().saveScheme(schemeName, schemeDescription).catch((cause) =>
+        set((state) => ({ saveError: explain(cause), saveErrorNonce: state.saveErrorNonce + 1 })),
+      );
+    } else {
+      set({ editorDialog: "saveName" });
+    }
   },
 
   generate: async () => {
@@ -836,6 +895,9 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       previewOpen: false,
       previewBusy: false,
       dirty: false,
+      schemeStatus: "",
+      saveError: "",
+      pendingHighValueItems: [],
       activeBase: null,
       editorDialog: null,
       picker: null,

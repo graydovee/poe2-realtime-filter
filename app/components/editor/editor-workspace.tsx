@@ -1,7 +1,10 @@
 "use client";
 
+import { useEffect, useMemo, useRef } from "react";
 import { Eye, Save, X } from "lucide-react";
 
+import { itemLabel } from "../../../lib/catalog";
+import { getCatalog, profileGameVersion } from "../../../lib/data";
 import { useAppStore } from "../../state/store";
 import { ItemPickerDialog } from "../item-picker";
 import { PreviewView } from "../preview-view";
@@ -16,13 +19,19 @@ import { BaseFilterModule } from "./base-filter-module";
 import { RulesModule } from "./rules-module";
 import { SeasonModule } from "./season-module";
 
+const HIGH_VALUE_PREVIEW_LIMIT = 12;
+
 function EditorDialogs() {
   const dialog = useAppStore((state) => state.editorDialog);
   const setDialog = useAppStore((state) => state.setEditorDialog);
   const schemeId = useAppStore((state) => state.schemeId);
   const schemeName = useAppStore((state) => state.schemeName);
   const schemeDescription = useAppStore((state) => state.schemeDescription);
+  const schemeBusy = useAppStore((state) => state.schemeBusy);
+  const profile = useAppStore((state) => state.profile);
+  const pendingHighValueItems = useAppStore((state) => state.pendingHighValueItems);
   const saveScheme = useAppStore((state) => state.saveScheme);
+  const confirmSaveWithHiddenHighValue = useAppStore((state) => state.confirmSaveWithHiddenHighValue);
   const updateSchemeInfo = useAppStore((state) => state.updateSchemeInfo);
   const leaveEditor = useAppStore((state) => state.leaveEditor);
   const previewOpen = useAppStore((state) => state.previewOpen);
@@ -30,6 +39,17 @@ function EditorDialogs() {
   const previewError = useAppStore((state) => state.previewError);
   const generated = useAppStore((state) => state.generated);
   const closePreview = useAppStore((state) => state.closePreview);
+
+  const highValueLabels = useMemo(() => {
+    if (!pendingHighValueItems.length) return [];
+    const catalog = getCatalog(profileGameVersion(profile));
+    const byName = new Map(catalog.filterItems.map((item) => [item.name, item]));
+    return pendingHighValueItems.map((name) => {
+      const item = byName.get(name);
+      const cn = item ? itemLabel(item, "cn") : "";
+      return cn && cn !== name ? `${cn}（${name}）` : name;
+    });
+  }, [pendingHighValueItems, profile]);
 
   return (
     <>
@@ -81,6 +101,40 @@ function EditorDialogs() {
       />
 
       <ConfirmDialog
+        open={dialog === "confirmHighValueHide"}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null);
+        }}
+        busy={schemeBusy}
+        title="隐藏了高价值物品，确认保存？"
+        description={`当前规则会隐藏以下市价不低于 1 神圣石的物品（共 ${pendingHighValueItems.length} 件）。确认后将按当前配置保存并更新过滤器。`}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setDialog(null)}>返回修改</Button>
+            <Button variant="danger" disabled={schemeBusy} onClick={confirmSaveWithHiddenHighValue}>
+              确认保存
+            </Button>
+          </>
+        }
+      >
+        <div className="max-h-56 overflow-y-auto rounded-md border border-ember/30 bg-ember/6 p-3">
+          <ul className="flex flex-wrap gap-1.5 text-xs text-ink">
+            {highValueLabels.slice(0, HIGH_VALUE_PREVIEW_LIMIT).map((label) => (
+              <li key={label} className="rounded-sm border border-line bg-surface-2 px-2 py-0.5">
+                {label}
+              </li>
+            ))}
+            {highValueLabels.length > HIGH_VALUE_PREVIEW_LIMIT && (
+              <li className="rounded-sm border border-line bg-surface px-2 py-0.5 text-ink-muted">
+                另有 {highValueLabels.length - HIGH_VALUE_PREVIEW_LIMIT} 件高价值物品
+              </li>
+            )}
+          </ul>
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={dialog === "discard"}
         onOpenChange={(open) => {
           if (!open) setDialog(null);
@@ -107,13 +161,23 @@ export function EditorWorkspace() {
   const previewBusy = useAppStore((state) => state.previewBusy);
   const schemeId = useAppStore((state) => state.schemeId);
   const schemeName = useAppStore((state) => state.schemeName);
+  const schemeStatus = useAppStore((state) => state.schemeStatus);
   const dirty = useAppStore((state) => state.dirty);
   const ruleCount = useAppStore((state) => state.profile.rules.length);
   const saveError = useAppStore((state) => state.saveError);
+  const saveErrorNonce = useAppStore((state) => state.saveErrorNonce);
   const editorDialog = useAppStore((state) => state.editorDialog);
   const setSaveError = useAppStore((state) => state.setSaveError);
   const requestSave = useAppStore((state) => state.requestSave);
   const generate = useAppStore((state) => state.generate);
+  const errorAlertRef = useRef<HTMLDivElement>(null);
+  const bannerError = saveError || schemeStatus;
+
+  useEffect(() => {
+    if (!saveErrorNonce || !bannerError) return;
+    errorAlertRef.current?.focus();
+    errorAlertRef.current?.scrollIntoView({ block: "nearest" });
+  }, [saveErrorNonce, bannerError]);
 
   return (
     <>
@@ -131,6 +195,11 @@ export function EditorWorkspace() {
               <Badge tone="gold">
                 <StatusDot tone="gold" />
                 未保存
+              </Badge>
+            ) : schemeStatus ? (
+              <Badge tone="ember">
+                <StatusDot tone="ember" />
+                未更新到游戏
               </Badge>
             ) : (
               <Badge tone="muted">
@@ -151,24 +220,34 @@ export function EditorWorkspace() {
               </Button>
             </Tooltip>
             <Tooltip label="保存方案（Ctrl+S）">
-              <Button variant="primary" disabled={schemeBusy} onClick={requestSave}>
+              <Button variant="primary" disabled={schemeBusy} onClick={() => void requestSave()}>
                 <Save aria-hidden="true" />
                 {schemeBusy ? "保存中…" : "保存方案"}
               </Button>
             </Tooltip>
           </div>
         </div>
-        {saveError && !editorDialog && (
-          <Alert
-            tone="ember"
-            action={
-              <IconButton label="关闭错误提示" size="icon-sm" onClick={() => setSaveError("")}>
-                <X aria-hidden="true" />
-              </IconButton>
-            }
-          >
-            {saveError}
-          </Alert>
+        {bannerError && !editorDialog && (
+          <div ref={errorAlertRef} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-gold-bright rounded-lg">
+            <Alert
+              tone="ember"
+              title={schemeStatus ? "游戏里的过滤器尚未更新" : undefined}
+              action={
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" variant="secondary" disabled={previewBusy} onClick={() => void generate()}>
+                    查看预览报告
+                  </Button>
+                  {saveError && !schemeStatus && (
+                    <IconButton label="关闭错误提示" size="icon-sm" onClick={() => setSaveError("")}>
+                      <X aria-hidden="true" />
+                    </IconButton>
+                  )}
+                </div>
+              }
+            >
+              {bannerError}
+            </Alert>
+          </div>
         )}
         <SeasonModule />
         <BaseFilterModule />

@@ -146,13 +146,18 @@ function overlapsSkipped(item: ItemDefinition, skipped: ItemDefinition[], classO
   });
 }
 
+// 币种往返换算可能引入 1~2 ULP 的 IEEE-754 误差（例如 (1 / 258.3) * 258.3 = 0.9999999999999999）。
+// 相邻半开区间 [a, b) 与 [b, c) 共用同一边界偏移 lowerEdge(b)，严格互补、不重叠也不留空隙。
+const PRICE_EPSILON = 1e-12;
+const lowerEdge = (bound: number): number => (Number.isFinite(bound) ? bound - Math.abs(bound) * PRICE_EPSILON : bound);
+
 function withinRange(exaltedValue: number | undefined, range: PriceRange | undefined, snapshot: MarketSnapshot): boolean {
   if (!range) return true;
   if (exaltedValue === undefined) return false;
   const min = range.min ? toExalted(range.min, snapshot.rates, snapshot.prices) : 0;
   const max = range.max ? toExalted(range.max, snapshot.rates, snapshot.prices) : Number.POSITIVE_INFINITY;
   if (min === undefined || max === undefined) return false;
-  return exaltedValue >= min && exaltedValue < max;
+  return exaltedValue >= lowerEdge(min) && exaltedValue < lowerEdge(max);
 }
 
 /** 物品条件 / 价格条件各自可关闭；两个都关闭的规则不会命中任何物品。 */
@@ -174,10 +179,9 @@ function inEffect(rule: FilterRule) {
 
 function matches(rule: FilterRule, item: ItemDefinition, exaltedValue: number | undefined, snapshot: MarketSnapshot): boolean {
   const { useItems, usePrice } = conditionUse(rule);
-  // 物品没有行情价格时，视为价格条件关闭。
-  const effectivePrice = usePrice && exaltedValue !== undefined;
-  if (!useItems && !effectivePrice) return false;
-  if (effectivePrice && !withinRange(exaltedValue, rule.target.range, snapshot)) return false;
+  if (!useItems && !usePrice) return false;
+  // 开启价格条件时只匹配有明确行情报价且落入区间的物品；无报价物品交给后续无价格规则或基础过滤器兜底。
+  if (usePrice && !withinRange(exaltedValue, rule.target.range, snapshot)) return false;
   return true;
 }
 
@@ -307,9 +311,12 @@ function validateSafety(
       (line[1] === "BaseType" ? baseTypes : classes).add(value[1]);
     }
   }
-  const hiddenHighValueItems = [...hidden, ...editedHidden]
-    .filter((entry) => (entry.exaltedValue ?? 0) >= (divineToExalted ?? Number.POSITIVE_INFINITY))
-    .map((entry) => entry.item.name);
+  const divineFloor = divineToExalted === undefined ? Number.POSITIVE_INFINITY : lowerEdge(divineToExalted);
+  const hiddenHighValueItems = [...new Set(
+    [...hidden, ...editedHidden]
+      .filter((entry) => (entry.exaltedValue ?? 0) >= divineFloor)
+      .map((entry) => entry.item.name),
+  )];
   const exclusionViolations = hidden.filter((entry) => skipped.has(entry.item.id)).map((entry) => entry.item.name);
   return {
     sourceVersion: "PoE2 client catalog",
@@ -324,7 +331,8 @@ function validateSafety(
     baselineIssues,
     warnings,
     coveredRules,
-    passed: hiddenHighValueItems.length === 0 && exclusionViolations.length === 0 && baselineIssues.length === 0,
+    // 高价值物品隐藏在保存时通过弹窗让用户确认，不再阻断生成与安装；仅拦截硬性兼容与跳过冲突错误。
+    passed: exclusionViolations.length === 0 && baselineIssues.length === 0,
   };
 }
 
@@ -373,11 +381,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     const sourceItemId = rule.baselineEffectItemId;
     const actions = sourceItemId === undefined ? effectLines(rule, options.distinguishCustom ?? false) : inherited[sourceItemId]?.actions ?? [];
     // 整类条目排在它覆盖的逐件物品前面，后面的规则才能判断自己有没有被覆盖。
-    // 开启价格条件时，仅对成员全部无行情报价的整类执行合并，含已报价成员的整类仍逐件比价输出。
-    const compactableMatches = usePrice
-      ? catalog.classMatches.filter((match) => match.members.every((member) => !member.priceable || exaltedValues.get(marketItemId(member)) === undefined))
-      : catalog.classMatches;
-    const compacted = useItems ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped, compactableMatches) : [];
+    const compacted = useItems && !usePrice ? compactClassMatches(new Set(selectedItems.map((item) => item.id)), skipped, catalog.classMatches) : [];
     const compactedMembers = new Set(compacted.flatMap((match) => match.members.map((item) => item.id)));
     // 整类块排在最前面；被它覆盖的逐件物品还要走一遍循环，才能知道这条规则有没有被更早的规则盖住。
     const items = [
@@ -428,9 +432,9 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const unused = rules.filter((rule) => !applied.has(rule.id) && !coveredRules.some((entry) => entry.ruleId === rule.id)).map((rule) => rule.name);
   if (unused.length) warnings.push(unused.join("、") + " 没有命中任何物品（价格区间或物品选择可能为空）。");
   if (!snapshot.rates || snapshot.source === FALLBACK_SNAPSHOT.source) {
-    warnings.push("当前赛季缺少有效报价或汇率，价格条件按关闭处理，未匹配的物品" + defaultDisplay + "。");
+    warnings.push("当前赛季缺少有效报价或汇率，带价格条件的规则不会生效，未匹配的物品" + defaultDisplay + "。");
   }
-  if (unpriced > 0) warnings.push(unpriced + " 个可匹配物品没有可靠当日价格，价格条件对它们按关闭处理。");
+  if (unpriced > 0) warnings.push(unpriced + " 个可匹配物品没有可靠当日价格，不会被价格条件命中。");
   if (ambiguous > 0) warnings.push(ambiguous + " 个类别/歧义匹配项" + defaultDisplay + "。");
   if (skipped.size) warnings.push("跳过物品里的 " + skipped.size + " 件物品不参与自定义规则，保持基础过滤器效果。");
   if (baseline !== null) {
