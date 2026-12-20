@@ -8,11 +8,12 @@ import { canFollowBaselineItem } from "../../lib/baseline-effects";
 import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
 import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
-import { CURRENCY_ITEMS, CURRENCY_SYMBOLS, itemPrice, type CurrencyPoint } from "../../lib/pricing";
-import type { Currency, FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
+import { itemPrice, type CurrencyPoint } from "../../lib/pricing";
+import type { FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
 import { useAppStore, useEditorMarket } from "../state/store";
 import type { ItemPickerToggle } from "../state/types";
 import { CachedItemImage } from "./cached-item-image";
+import { CurrencyIcon } from "./currency-icon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { ConfirmDialog } from "./ui/dialog";
@@ -62,45 +63,12 @@ function itemMeta(item: ItemDefinition, league?: string) {
   return parts.join(" · ");
 }
 
-/** 已经取回来的通货图标。卡片从虚拟列表里重新挂载时直接显示图标。 */
-const loadedIcons = new Set<string>();
-
-/** 计价通货的小图标。图标还在取或者取不回来时，那个位置显示通货字母。 */
-function CurrencyIcon({ currency }: { currency: Currency }) {
-  const item = getCatalog().filterItemsById.get(CURRENCY_ITEMS[currency]);
-  const src = item?.iconUrl;
-  const [state, setState] = useState(() => (src && loadedIcons.has(src) ? "loaded" : "loading"));
-  return (
-    <span role="img" aria-label={item?.localeNames[LOCALE] ?? CURRENCY_SYMBOLS[currency]} className="grid size-3.5 shrink-0 place-items-center">
-      {src && state !== "failed" && (
-        <CachedItemImage
-          src={src}
-          alt=""
-          width={14}
-          height={14}
-          className={cn("size-3.5 object-contain", state !== "loaded" && "invisible")}
-          onLoad={() => {
-            loadedIcons.add(src);
-            setState("loaded");
-          }}
-          onError={() => setState("failed")}
-        />
-      )}
-      {state !== "loaded" && (
-        <span aria-hidden="true" className="col-start-1 row-start-1 leading-none">
-          {CURRENCY_SYMBOLS[currency]}
-        </span>
-      )}
-    </span>
-  );
-}
-
 /** 单件价格：数值后面是计价通货的图标。 */
 function ItemPrice({ point }: { point: CurrencyPoint }) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title="单件价格">
       {point.amount}
-      <CurrencyIcon currency={point.currency} />
+      <CurrencyIcon currency={point.currency} size={14} />
     </span>
   );
 }

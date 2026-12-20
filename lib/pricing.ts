@@ -3,6 +3,25 @@ import type { Currency, MarketRates, MarketSnapshot, PriceCurrency, PricePoint }
 /** 剥离石没有汇率，只能按它自己的行情报价换算；它只作为规则价格区间的单位出现。 */
 export const ANNULMENT_ITEM_ID = "orb-of-annulment";
 export const CURRENCY_SYMBOLS: Record<Currency, string> = { divine: "D", chaos: "C", exalted: "E" };
+/** 四种价格单位对应的纯中文名、目录条目 ID 与图标不可用时的简写。 */
+export const PRICE_UNIT_NAMES: Record<PriceCurrency, string> = {
+  exalted: "崇高石",
+  chaos: "混沌石",
+  annulment: "剥离石",
+  divine: "神圣石",
+};
+export const PRICE_UNIT_ITEMS: Record<PriceCurrency, string> = {
+  exalted: "exalted-orb",
+  chaos: "chaos-orb",
+  annulment: ANNULMENT_ITEM_ID,
+  divine: "divine-orb",
+};
+export const PRICE_UNIT_FALLBACKS: Record<PriceCurrency, string> = {
+  exalted: "E",
+  chaos: "C",
+  annulment: "剥",
+  divine: "D",
+};
 /** 规则价格区间可选的单位及其显示名，顺序从低到高。 */
 export const PRICE_UNITS: Array<{ value: PriceCurrency; label: string }> = [
   { value: "exalted", label: "E · 崇高石" },

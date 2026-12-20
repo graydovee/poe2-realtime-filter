@@ -1,19 +1,23 @@
 "use client";
 
 import { useId } from "react";
-import { PackageSearch, Trash2 } from "lucide-react";
+import * as SelectPrimitive from "@radix-ui/react-select";
+import { Check, ChevronDown, PackageSearch, Trash2 } from "lucide-react";
 
+import { cn } from "../../../lib/cn";
 import { itemLabel } from "../../../lib/catalog";
 import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
-import { PRICE_UNITS, formatPrice, toExalted } from "../../../lib/pricing";
+import { PRICE_UNITS, PRICE_UNIT_NAMES, formatPrice, toExalted } from "../../../lib/pricing";
 import type { BaseFilter, EffectPreset, FilterRule, MarketSnapshot, PriceCurrency, PricePoint } from "../../../lib/types";
 import { useAppStore } from "../../state/store";
+import { CurrencyIcon } from "../currency-icon";
 import { DropConditionsEditor } from "../drop-conditions-editor";
 import { Chip } from "../ui/badge";
 import { Button, IconButton } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select } from "../ui/select";
+import { selectTriggerClass } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { Tooltip } from "../ui/tooltip";
 import { CopyPasteButtons } from "./copy-paste-buttons";
 import { EffectSection } from "./effect-section";
 
@@ -37,17 +41,74 @@ function ItemChips({ ids, onRemove }: { ids: string[]; onRemove: (id: string) =>
   );
 }
 
-/** 价格区间的一个端点：数值 + 计价单位。剥离石没有固定汇率，按它的行情报价折算。 */
+/** 通货单位下拉：收起时只显示通货图标并带悬停中文提示，展开后显示图标与完整中文名。 */
+function PriceUnitSelect({
+  value,
+  ariaLabel,
+  onValueChange,
+}: {
+  value: PriceCurrency;
+  ariaLabel: string;
+  onValueChange: (currency: PriceCurrency) => void;
+}) {
+  const unitName = PRICE_UNIT_NAMES[value];
+  return (
+    <SelectPrimitive.Root value={value} onValueChange={(next) => onValueChange(next as PriceCurrency)}>
+      <Tooltip label={unitName}>
+        <SelectPrimitive.Trigger
+          aria-label={`${ariaLabel}：${unitName}`}
+          className={cn(selectTriggerClass, "w-auto shrink-0 gap-1.5 px-2")}
+        >
+          <CurrencyIcon currency={value} size={18} decorative />
+          <SelectPrimitive.Icon asChild>
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-ink-muted" />
+          </SelectPrimitive.Icon>
+        </SelectPrimitive.Trigger>
+      </Tooltip>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          align="end"
+          sideOffset={4}
+          className="z-dropdown min-w-[8.5rem] overflow-hidden rounded-lg border border-line-strong/60 bg-surface-2 shadow-overlay"
+        >
+          <SelectPrimitive.Viewport className="p-1">
+            {PRICE_UNITS.map(({ value: unit }) => (
+              <SelectPrimitive.Item
+                key={unit}
+                value={unit}
+                className="relative flex h-8 cursor-default select-none items-center rounded-sm pl-8 pr-3 text-sm text-ink outline-none data-[highlighted]:bg-surface-3 data-[state=checked]:font-medium data-[state=checked]:text-gold-bright"
+              >
+                <SelectPrimitive.ItemText>
+                  <span className="flex items-center gap-2">
+                    <CurrencyIcon currency={unit} size={16} decorative />
+                    <span>{PRICE_UNIT_NAMES[unit]}</span>
+                  </span>
+                </SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="absolute left-2.5 flex size-4 items-center justify-center">
+                  <Check aria-hidden="true" className="size-3.5" strokeWidth={2.5} />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
+
+/** 价格区间的一个端点：数值 + 计价单位图标。剥离石没有固定汇率，按它的行情报价折算。 */
 function PriceBoundEditor({ label, point, market, onChange }: {
   label: string;
   point?: PricePoint;
   market: MarketSnapshot;
   onChange: (point?: PricePoint) => void;
 }) {
+  const currency = point?.currency ?? "divine";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface px-2.5 py-2">
       <span className="text-xs text-ink-muted">{label}</span>
-      <div className="grid grid-cols-[minmax(3.5rem,1fr)_minmax(0,1.4fr)] gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
         <Input
           type="number"
           min={0}
@@ -56,14 +117,13 @@ function PriceBoundEditor({ label, point, market, onChange }: {
           aria-label={`${label}数值`}
           value={point?.amount ?? ""}
           onChange={(event) =>
-            onChange(event.target.value === "" ? undefined : { amount: Number(event.target.value), currency: point?.currency ?? "divine" })
+            onChange(event.target.value === "" ? undefined : { amount: Number(event.target.value), currency })
           }
         />
-        <Select
-          value={point?.currency ?? "divine"}
-          onValueChange={(currency) => onChange({ amount: point?.amount ?? 0, currency: currency as PriceCurrency })}
+        <PriceUnitSelect
+          value={currency}
           ariaLabel={`${label}单位`}
-          options={PRICE_UNITS.map(({ value, label: name }) => ({ value, label: name }))}
+          onValueChange={(next) => onChange({ amount: point?.amount ?? 0, currency: next })}
         />
       </div>
       {point?.currency === "annulment" && point.amount !== 0 && (
@@ -168,9 +228,18 @@ export function RuleEditor({
           匹配条件
         </h3>
         <div className="grid gap-3 @3xl:grid-cols-2">
-          <div className="min-w-0 rounded-md border border-line bg-surface-2/70 p-3">
+          <div
+            className={cn(
+              "min-w-0 rounded-md border p-3 transition-colors duration-150",
+              itemConditionOn
+                ? "border-line-strong/55 bg-surface-2/90"
+                : "border-line/45 bg-bg/55",
+            )}
+          >
             <div className="flex items-center justify-between gap-3">
-              <h4 className="text-sm font-semibold text-ink">物品条件</h4>
+              <h4 className={cn("text-sm font-semibold transition-colors duration-150", itemConditionOn ? "text-ink" : "text-ink-muted")}>
+                物品条件
+              </h4>
               <div className="flex shrink-0 items-center gap-2">
                 <CopyPasteButtons ruleId={rule.id} module="item" title="物品条件" />
                 <Switch
@@ -182,7 +251,7 @@ export function RuleEditor({
                 />
               </div>
             </div>
-            <div className={hasItems && !itemConditionOn ? "opacity-60 transition-opacity" : undefined}>
+            <div className={cn("transition-opacity duration-150", !itemConditionOn && "opacity-50 focus-within:opacity-90")}>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
                   <PackageSearch aria-hidden="true" />
@@ -212,9 +281,18 @@ export function RuleEditor({
             </p>
           </div>
 
-          <div className="min-w-0 rounded-md border border-line bg-surface-2/70 p-3">
+          <div
+            className={cn(
+              "min-w-0 rounded-md border p-3 transition-colors duration-150",
+              priceConditionOn
+                ? "border-line-strong/55 bg-surface-2/90"
+                : "border-line/45 bg-bg/55",
+            )}
+          >
             <div className="flex items-center justify-between gap-3">
-              <h4 className="text-sm font-semibold text-ink">价格条件</h4>
+              <h4 className={cn("text-sm font-semibold transition-colors duration-150", priceConditionOn ? "text-ink" : "text-ink-muted")}>
+                价格条件
+              </h4>
               <div className="flex shrink-0 items-center gap-2">
                 <CopyPasteButtons ruleId={rule.id} module="price" title="价格条件" />
                 <Switch
@@ -226,7 +304,12 @@ export function RuleEditor({
                 />
               </div>
             </div>
-            <div className={`mt-3 grid gap-2 sm:grid-cols-2 ${hasPrice && !priceConditionOn ? "opacity-60 transition-opacity" : ""}`}>
+            <div
+              className={cn(
+                "mt-3 grid gap-2 transition-opacity duration-150 sm:grid-cols-2",
+                !priceConditionOn && "opacity-50 focus-within:opacity-90",
+              )}
+            >
               <PriceBoundEditor
                 label="下限（含）"
                 point={rule.target.range?.min}
