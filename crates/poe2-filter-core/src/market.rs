@@ -1,6 +1,6 @@
 use crate::{
+    common::Server,
     engine::{self, Result},
-    store::Server,
 };
 use rayon::prelude::*;
 use reqwest::{blocking::Client, header, StatusCode};
@@ -164,7 +164,7 @@ impl Market {
 
     fn snapshot_path(&self, league: &str) -> PathBuf {
         self.root
-            .join(format!("{}.json", crate::store::digest(league.as_bytes())))
+            .join(format!("{}.json", crate::common::digest(league.as_bytes())))
     }
 
     pub fn snapshot(&self, league: &str) -> Option<Value> {
@@ -468,7 +468,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    crate::store::write_file(
+    crate::common::write_file(
         path,
         &serde_json::to_vec(value).map_err(|e| e.to_string())?,
         true,

@@ -348,7 +348,7 @@ fn visit_lists(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 pub(super) fn section_sizes(bytes: &[u8]) -> Result<(usize, usize)> {
     let mut reader = Reader(bytes);
     let metadata = reader.segment()?.len();

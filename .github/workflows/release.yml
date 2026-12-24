@@ -29,14 +29,19 @@ jobs:
           $frontend = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $bundle = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $native = (Select-String '^version = "([^"]+)"' src-tauri/Cargo.toml)[0].Matches[0].Groups[1].Value
-          if ($frontend -ne $version -or $bundle -ne $version -or $native -ne $version) { throw "Package versions must match $version" }
+          $core = (Select-String '^version = "([^"]+)"' crates/poe2-filter-core/Cargo.toml)[0].Matches[0].Groups[1].Value
+          $cli = (Select-String '^version = "([^"]+)"' cli/Cargo.toml)[0].Matches[0].Groups[1].Value
+          if ($frontend -ne $version -or $bundle -ne $version -or $native -ne $version -or $core -ne $version -or $cli -ne $version) { throw "Package versions must match $version" }
           rustup update stable
           rustup default stable
           rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-windows
       - run: npm ci
       - run: npm test
       - run: npm run build:engine
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+      - run: cargo test --locked -p poe2-realtime-filter -p poe2-filter-core --target x86_64-pc-windows-msvc
       - name: Build signed NSIS installer
         run: npm run tauri -- build --ci --target x86_64-pc-windows-msvc -- --locked
         env:
@@ -48,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $installers = @(Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*-setup.exe')
+          $installers = @(Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*-setup.exe')
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows installer' }
           $bytes = $installers[0].Length
           $size = 'Windows x64 installer size: {0} bytes ({1:F2} MiB)' -f $bytes, ($bytes / 1MB)
@@ -84,8 +89,21 @@ jobs:
           $title = "PoE2 Realtime Filter $tag"
           Set-Content -Encoding utf8NoBOM -Path release-notes.md -Value $notes
           Get-Content -Encoding utf8 release-notes.md
-          gh release create $tag $filename latest.json --verify-tag --latest --title $title --notes-file release-notes.md
-          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $filename latest.json --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub release asset upload failed' }
+            gh release edit $tag --latest --title $title --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
+          } else {
+            gh release create $tag $filename latest.json --verify-tag --latest --title $title --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload $tag $filename latest.json --clobber
+              if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }
+              gh release edit $tag --latest --title $title --notes-file release-notes.md
+              if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
+            }
+          }
       - name: Upload installer and update manifest to Aliyun OSS
         shell: pwsh
         env:

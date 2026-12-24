@@ -28,10 +28,10 @@ fn pick_skills_root(installed: &Path) -> PathBuf {
     if installed.is_dir() {
         return installed.to_path_buf();
     }
-    // 调试构建运行的是 target 目录里的程序，那里没有安装包写入的技能，用仓库里的同一目录。
+    // 调试构建运行的是 target 目录里的程序，那里没有安装包写入的技能，用桌面端仓库里的 skills 目录。
     #[cfg(debug_assertions)]
     {
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.agents/skills");
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
         if repository.is_dir() {
             return repository;
         }
@@ -169,7 +169,7 @@ mod tests {
     fn picks_the_installed_directory_and_the_repository_copy_in_debug_builds() {
         let dir = tempfile::tempdir().unwrap();
         let installed = dir.path().join(".agents").join("skills");
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.agents/skills");
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
         assert_eq!(pick_skills_root(&installed), repository);
         fs::create_dir_all(&installed).unwrap();
         assert_eq!(pick_skills_root(&installed), installed);

@@ -86,6 +86,45 @@
 
 ---
 
+## 独立命令行工具（poe2rf）
+
+面向外部 Agent 与自动化脚本提供独立无界面命令行工具 `poe2rf`，通过标准 JSON 输入输出直接操作方案、分享码、方案包、物品目录、双服行情、仓库搜索正则与官方集市搜索链接（桌面客户端内置的 `127.0.0.1:17432/mcp` 本地 MCP 服务则面向已启动客户端与实时编辑器交互）。
+
+| 命令组 | 主要能力 |
+| --- | --- |
+| `scheme` | 新建与校验方案、规则增删改排、设置跳过物品、检索基础规则、维护基础规则修改、生成预览与安全检查 |
+| `share` | 解码 `POE2F1` / `POE2F2` 分享码、编辑后重新编码为 `POE2F2` |
+| `package` | 检查、解包与打包 ZIP `FORMAT=1` 方案包（含 SHA-256 校验） |
+| `catalog` | 浏览分类树路径与搜索物品目录 |
+| `market` | 查询国际服与腾讯服赛季、刷新行情快照与查询汇率/单件价格 |
+| `regex` | 查询换界石/碑牌词缀、生成 250 字符以内的仓库搜索正则、管理常用条件 |
+| `trade` | 生成国际服与腾讯服官方集市搜索 URL、查询体 JSON 与 `skipped` 报告 |
+| `skills` | 列出、查看并安装 `poe2rf` 技能文档 |
+
+### 获取预编译二进制
+
+每个 `vX.Y.Z` 正式版本在 [GitHub Releases](https://github.com/graydovee/poe2-realtime-filter/releases/latest) 同步发布 6 平台预编译归档与 `SHA256SUMS.txt`：Windows（x64 / arm64）、macOS（arm64 / x64）与 Linux（x64 / arm64），压缩包内包含 `poe2rf` 可执行文件与 `skills/` 目录。
+
+### 从源码构建与安装技能
+
+```powershell
+# 使用 Makefile 构建并测试 CLI（需要先安装 Node.js 22 与 Rust stable）
+make build-cli
+make test-cli
+
+# 或直接运行命令
+npm run build:engine
+cargo build --release -p poe2rf --locked
+```
+
+将 `.agents/skills/poe2rf` 安装到外部 Agent 技能目录：
+
+```powershell
+target\release\poe2rf.exe skills install
+```
+
+---
+
 ## 本地开发与进阶文档
 
 <details>
@@ -104,11 +143,11 @@ npm run tauri -- dev
 # 测试与本地构建安装包
 npm test
 npm run build:engine
-cargo test --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+cargo test --locked -p poe2-realtime-filter -p poe2-filter-core --target x86_64-pc-windows-msvc
 npm run tauri -- build --ci --no-sign --target x86_64-pc-windows-msvc -- --locked
 ```
 
-安装包输出在 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。推送 `vX.Y.Z` 标签将触发 [Windows 发布工作流](.github/workflows/release.yml) 构建签名安装包、生成 `latest.json` 并同步上传至 GitHub Releases 与私有阿里云 OSS（发布前需在 [data/announcements.json](data/announcements.json) 顶部新增对应版本公告并运行 `npm run validate:data`）。
+安装包输出在 `target/x86_64-pc-windows-msvc/release/bundle/nsis/`。推送 `vX.Y.Z` 标签将触发 [Windows 发布工作流](.github/workflows/release.yml) 构建签名安装包、生成 `latest.json` 并同步上传至 GitHub Releases 与私有阿里云 OSS，同时触发 [CLI 发布工作流](.github/workflows/release-cli.yml) 构建 6 平台 `poe2rf` 归档与 `SHA256SUMS.txt`（发布前需在 [data/announcements.json](data/announcements.json) 顶部新增对应版本公告并运行 `npm run validate:data`）。
 
 - [术语表](docs/glossary.md)
 - [设计系统](docs/design-system.md)
