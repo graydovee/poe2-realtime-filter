@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run validate:data
+      - run: npm test
+      - run: npm run build:engine
+
+  cli-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:engine
+      - name: Install Rust stable toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cli-linux-x64
+      - name: Test core and CLI
+        run: cargo test --locked -p poe2-filter-core -p poe2rf --target x86_64-unknown-linux-gnu
+      - name: Build CLI release binary
+        run: cargo build --release --locked -p poe2rf --target x86_64-unknown-linux-gnu
+
+  windows-workspace:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:engine
+      - name: Install Rust stable toolchain
+        shell: pwsh
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-windows
+      - name: Test full workspace (desktop, core, CLI)
+        run: cargo test --workspace --locked --target x86_64-pc-windows-msvc
+      - name: Build CLI release binary
+        run: cargo build --release --locked -p poe2rf --target x86_64-pc-windows-msvc

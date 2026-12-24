@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Cursor, Read},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -26,7 +26,10 @@ const DOWNLOAD_SOURCES: &[DownloadSource] = &[DownloadSource {
     zipball: "https://api.github.com/repos/NeverSinkDev/NeverSink-Filter-for-PoE2/zipball/",
     asset: "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2/releases/download/",
 }];
-pub(crate) const MAX_FILTER: usize = 8 * 1024 * 1024;
+pub use poe2_filter_core::base_filter_types::{
+    audio_name, filter_text, safe_relative, valid_base_id, BaseOrigin, SubscriptionSource,
+    MAX_FILTER,
+};
 const MAX_ARCHIVE: usize = 32 * 1024 * 1024;
 const MAX_EXTRACTED: usize = 160 * 1024 * 1024;
 /// Upper bound for one archive request. A connection that stops sending is noticed earlier.
@@ -70,33 +73,6 @@ pub enum BaseFilter {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SubscriptionSource {
-    Online,
-    WeGame,
-}
-
-/// Where a base filter came from. It rides along in scheme packages for matching and for
-/// display; it never names a path on this machine.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub enum BaseOrigin {
-    Local {},
-    Subscribed { source: SubscriptionSource },
-    Downloaded { source: String, version: String },
-    Imported {},
-}
-
-impl SubscriptionSource {
-    fn cache_directory(self) -> &'static str {
-        match self {
-            Self::Online => "OnlineFilters",
-            Self::WeGame => "WeGameFilters",
-        }
-    }
-}
-
 pub struct Baseline {
     pub path: PathBuf,
     pub name: String,
@@ -109,12 +85,6 @@ fn filter_name(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("filter"))
-}
-
-pub fn audio_name(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "mp3" | "ogg" | "wav"))
 }
 
 pub fn read_limited(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
@@ -152,43 +122,6 @@ fn read_filter_text(path: &Path) -> Result<String> {
         format!("无法读取基础过滤器「{display}」，请检查文件或重新选择。{error}")
     })?;
     filter_text(&bytes, &display)
-}
-
-/// Accepts filter text from a file or from a scheme package.
-pub(crate) fn filter_text(bytes: &[u8], display: &str) -> Result<String> {
-    let text = String::from_utf8(bytes.to_vec())
-        .map_err(|_| format!("基础过滤器「{display}」不是 UTF-8 文本"))?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    if text.lines().any(|line| {
-        let line = line.trim().to_ascii_lowercase();
-        line.starts_with("# poe2-filter generated overlay")
-            || line.starts_with("# poe2-realtime-filter generated")
-            || line.starts_with("# poe2 realtime filter generated")
-            || line.starts_with("show # poe2-filter rule:")
-            || line.starts_with("hide # poe2-filter rule:")
-    }) {
-        return Err(
-            crate::i18n::err_cannot_use_generated_as_base(crate::i18n::current_locale()).into(),
-        );
-    }
-    if !text.lines().any(|line| {
-        matches!(
-            line.split_whitespace().next(),
-            Some("Show" | "Hide" | "Minimal" | "Import")
-        )
-    }) {
-        return Err(format!("基础过滤器「{display}」没有可识别的规则"));
-    }
-    Ok(text.to_owned())
-}
-
-pub(crate) fn safe_relative(path: &Path) -> bool {
-    let mut components = path.components().peekable();
-    components.peek().is_some()
-        && components.all(|component| match component {
-            Component::Normal(name) => name.to_str().is_some_and(valid_windows_name),
-            _ => false,
-        })
 }
 
 fn version_valid(version: &str) -> bool {
@@ -435,13 +368,6 @@ pub fn scan(directory: &Path) -> Result<Vec<BaseFilter>> {
 
 pub fn new_base_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
-}
-
-pub(crate) fn valid_base_id(id: &str) -> bool {
-    id.len() == 32
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 pub fn origin_of(base: &BaseFilter) -> BaseOrigin {

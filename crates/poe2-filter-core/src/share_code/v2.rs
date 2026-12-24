@@ -125,5 +125,59 @@ fn encode_shortest(bytes: &[u8], version: BodyVersion, catalog: u32) -> Result<S
     best.ok_or_else(|| "无法压缩分享码".into())
 }
 
-#[cfg(test)]
-pub(crate) use tests::{measure_body_sections, measure_compression_candidates};
+#[cfg(any(test, feature = "test-helpers"))]
+const BENCHMARK_CANDIDATES: &[(&str, Encoder)] = &[
+    ("raw", Encoder::Raw),
+    ("brotli q1 w12", Encoder::brotli(1, 12)),
+    ("brotli q1 w20", Encoder::brotli(1, 20)),
+    ("brotli q4 w12", Encoder::brotli(4, 12)),
+    ("brotli q4 w16", Encoder::brotli(4, 16)),
+    ("brotli q4 w20", Encoder::brotli(4, 20)),
+    ("brotli q6 w12", Encoder::brotli(6, 12)),
+    ("brotli q6 w16", Encoder::brotli(6, 16)),
+    ("brotli q6 w20", Encoder::brotli(6, 20)),
+    ("brotli q9 w12", Encoder::brotli(9, 12)),
+    ("brotli q9 w16", Encoder::brotli(9, 16)),
+    ("brotli q9 w20", Encoder::brotli(9, 20)),
+    ("brotli q10 w12", Encoder::brotli(10, 12)),
+    ("brotli q10 w20", Encoder::brotli(10, 20)),
+    ("brotli q11 w10", Encoder::brotli(11, 10)),
+    ("brotli q11 w12", Encoder::brotli(11, 12)),
+    ("brotli q11 w16", Encoder::brotli(11, 16)),
+    ("brotli q11 w20", Encoder::brotli(11, 20)),
+    ("brotli q11 w22", Encoder::brotli(11, 22)),
+    ("brotli q11 w24", Encoder::brotli(11, 24)),
+    ("deflate level 1", Encoder::Deflate(1)),
+    ("deflate level 3", Encoder::Deflate(3)),
+    ("deflate level 6", Encoder::Deflate(6)),
+    ("deflate level 9", Encoder::Deflate(9)),
+];
+
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn measure_body_sections(share: &Share) -> Result<(usize, usize)> {
+    positional::section_sizes(&pack_body(share)?.1)
+}
+
+/// Full share-code length and per-candidate encoding time for the same packed body.
+/// Packing and the shared CRC calculation happen once, outside the timed region.
+#[cfg(any(test, feature = "test-helpers"))]
+pub fn measure_compression_candidates(
+    share: &Share,
+) -> Result<Vec<(&'static str, usize, std::time::Duration)>> {
+    let (version, bytes) = pack_body(share)?;
+    let checksum = crc32fast::hash(&bytes);
+    BENCHMARK_CANDIDATES
+        .iter()
+        .map(|&(name, candidate)| {
+            let start = std::time::Instant::now();
+            let code = frame::encode(
+                &bytes,
+                version,
+                checksum,
+                candidate,
+                positional::catalog_version()?,
+            )?;
+            Ok((name, code.len(), start.elapsed()))
+        })
+        .collect()
+}

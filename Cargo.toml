@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/poe2-filter-core", "cli", "src-tauri"]
+resolver = "2"

@@ -163,5 +163,5 @@ fn validate_server(value: &Value) -> Result<()> {
     }
 }
 
-#[cfg(test)]
-pub(crate) use v2::{measure_body_sections, measure_compression_candidates};
+#[cfg(any(test, feature = "test-helpers"))]
+pub use v2::{measure_body_sections, measure_compression_candidates};

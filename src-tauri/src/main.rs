@@ -3,14 +3,10 @@
 mod ai;
 mod autostart;
 mod base_filter;
-mod engine;
-mod i18n;
-mod market;
-mod saved_conditions;
-mod scheme_package;
-mod share_code;
 mod store;
 mod updater;
+
+pub use poe2_filter_core::{engine, i18n, market, saved_conditions, scheme_package, share_code};
 
 use ai::{AiManager, UiContext};
 use base64::Engine as _;

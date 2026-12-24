@@ -1,6 +1,6 @@
 import { toExalted } from "../lib/pricing";
 import {
-  catalogCategories, catalogSearch, defaultProfile, expandCategoryPaths, expandRuleCategories, marketQuery, regexBuild, regexListMods,
+  catalogCategories, catalogSearch, defaultProfile, expandCategoryPaths, expandRuleCategories, marketQuery, regexBuild, regexListMods, tradeLink,
 } from "../lib/ai-engine";
 import { referenceLeague, tencentCatalog, tencentSnapshot } from "../worker/tencent-market";
 import { generateFilter } from "../lib/filter-engine";
@@ -67,6 +67,7 @@ const api = {
   marketQuery,
   regexListMods,
   regexBuild,
+  tradeLink,
   defaultProfile,
   requiresMarket: (input: unknown) => validateProfile(input, localeOf(input)).rules.some((rule) => rule.enabled && rule.target.priceEnabled !== false && Boolean(rule.target.range)),
   generate: ({ profile, baseline, baselineName, market, uiLocale: rawLocale }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot; uiLocale?: UiLocale }) => {

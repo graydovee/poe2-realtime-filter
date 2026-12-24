@@ -12,7 +12,6 @@ use base64::Engine;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -24,7 +23,10 @@ use uuid::Uuid;
 
 pub use import::{catalog_leagues, validate_replacement_league};
 pub use package::PackageDecisions;
-pub(crate) const AUDIO_MAX: usize = 8 * 1024 * 1024;
+pub use poe2_filter_core::common::{
+    digest, display_directory, scheme_description, scheme_name, valid_audio, valid_windows_name,
+    write_file, Server, AUDIO_MAX,
+};
 const AUDIO_TOTAL_MAX: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,26 +63,6 @@ pub struct Scheme {
     pub status_kind: Option<SchemeStatusKind>,
     #[serde(default)]
     sounds: BTreeMap<String, String>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Server {
-    #[default]
-    International,
-    Tencent,
-}
-
-impl Server {
-    pub const ALL: [Self; 2] = [Self::International, Self::Tencent];
-
-    pub fn from_profile(profile: &Value) -> Self {
-        if profile["server"] == "tencent" {
-            Self::Tencent
-        } else {
-            Self::International
-        }
-    }
 }
 
 impl Scheme {
@@ -213,27 +195,6 @@ pub struct Store {
     pub default_game: PathBuf,
 }
 
-pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-pub fn write_file(path: &Path, data: &[u8], replace: bool) -> Result<()> {
-    let parent = path.parent().ok_or("无效文件路径")?;
-    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    file.write_all(data)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|e| e.to_string())?;
-    let result = if replace {
-        file.persist(path)
-    } else {
-        file.persist_noclobber(path)
-    };
-    result
-        .map(|_| ())
-        .map_err(|e| format!("{}: {}", path.display(), e.error))
-}
-
 pub fn filter_zip(name: &str, filter: &str, sounds: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
     let name = scheme_name(name)?;
     let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -264,94 +225,6 @@ pub fn writable_directory(path: &Path) -> Result<PathBuf> {
     tempfile::NamedTempFile::new_in(&path)
         .map_err(|e| i18n::err_dir_not_writable(locale, &path.display().to_string(), &e.to_string()))?;
     Ok(path)
-}
-
-pub fn display_directory(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    #[cfg(windows)]
-    {
-        if let Some(network) = text.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{network}");
-        }
-        if let Some(local) = text.strip_prefix(r"\\?\") {
-            if local.as_bytes().get(1) == Some(&b':') {
-                return local.to_owned();
-            }
-        }
-    }
-    text.into_owned()
-}
-
-pub(crate) fn valid_windows_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.ends_with('.')
-        && !name.ends_with(' ')
-        && !name
-            .chars()
-            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
-        && !matches!(
-            name.split('.')
-                .next()
-                .unwrap_or_default()
-                .trim_end()
-                .to_ascii_uppercase()
-                .as_str(),
-            "CON"
-                | "PRN"
-                | "AUX"
-                | "NUL"
-                | "COM0"
-                | "COM1"
-                | "COM2"
-                | "COM3"
-                | "COM4"
-                | "COM5"
-                | "COM6"
-                | "COM7"
-                | "COM8"
-                | "COM9"
-                | "LPT0"
-                | "LPT1"
-                | "LPT2"
-                | "LPT3"
-                | "LPT4"
-                | "LPT5"
-                | "LPT6"
-                | "LPT7"
-                | "LPT8"
-                | "LPT9"
-                | "COM¹"
-                | "COM²"
-                | "COM³"
-                | "LPT¹"
-                | "LPT²"
-                | "LPT³"
-        )
-}
-
-pub(crate) fn scheme_name(name: &str) -> Result<String> {
-    let name = name.trim();
-    if name.encode_utf16().count() > 80 || !valid_windows_name(name) {
-        return Err(i18n::err_scheme_name_invalid(i18n::current_locale()).into());
-    }
-    Ok(name.to_owned())
-}
-
-/// One line of free text: runs of whitespace, including line breaks, become single spaces.
-pub(crate) fn scheme_description(raw: &str) -> Result<String> {
-    let description = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if description.chars().count() > 200 || description.chars().any(char::is_control) {
-        return Err(i18n::err_scheme_desc_invalid(i18n::current_locale()).into());
-    }
-    Ok(description)
-}
-
-pub(crate) fn valid_audio(name: &str) -> bool {
-    valid_windows_name(name)
-        && name.len() <= 150
-        && name.rsplit_once('.').is_some_and(|(stem, ext)| {
-            !stem.is_empty() && matches!(ext.to_ascii_lowercase().as_str(), "ogg" | "wav" | "mp3")
-        })
 }
 
 fn audio_pattern() -> &'static Regex {

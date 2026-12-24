@@ -299,6 +299,38 @@ export function regexBuild(input: {
   };
 }
 
+/** 根据换界石或碑牌条件生成官方集市搜索链接、查询 JSON 与无法表达的条件说明。 */
+export function tradeLink(input: {
+  item: RegexItem;
+  server?: GameServer;
+  conditions?: StoredConditions;
+  status?: TradeStatus;
+  league?: string;
+}) {
+  const item = resolveRegexItem(input.item);
+  const server = resolveServer(input.server);
+  const locale = regexLocale(server);
+  const { conditions, dropped } = restoreConditions(item, input.conditions ?? {});
+  const status: TradeStatus =
+    input.status === "available" || input.status === "onlineleague" || input.status === "online" || input.status === "any"
+      ? input.status
+      : "securable";
+  const trade = buildTradeQuery(item, server, conditions, status);
+  const league = input.league?.trim() || undefined;
+  const url = league ? tradeSearchUrl(server, league, trade.query) : undefined;
+  return {
+    item,
+    server,
+    locale,
+    league,
+    status,
+    dropped,
+    query: trade.query,
+    url,
+    skipped: trade.skipped.map((entry) => entry.label[locale]),
+  };
+}
+
 /** 生成一份新的默认过滤器方案配置。 */
 export function defaultProfile(input: {
   server?: GameServer;
