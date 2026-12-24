@@ -5,6 +5,7 @@ import type { ChangeEvent, ReactNode } from "react";
 import type { EnumSelection, RegexConditions, RegexRange } from "../../../lib/stash-regex";
 import { REGEX_ITEMS, type RegexEnum, type RegexItem, type RegexLocale, type RegexThreshold } from "../../../lib/stash-regex-data";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Checkbox } from "../ui/checkbox";
 import { Field } from "../ui/field";
@@ -41,6 +42,7 @@ function RangeField({ label, value, full, onChange, hint, className }: {
   hint?: string;
   className?: string;
 }) {
+  const { t, catalogLocale } = useI18n();
   const bound = (which: 0 | 1) => (next: number | undefined) => {
     const other = value?.[1 - which];
     if (next === undefined && other === undefined) onChange(undefined);
@@ -49,9 +51,9 @@ function RangeField({ label, value, full, onChange, hint, className }: {
   return (
     <Field label={label} hint={hint} className={className}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <Input type="number" className="min-w-0" min={full[0]} max={full[1]} step={1} placeholder={String(full[0])} aria-label={`${label}最小值`} {...number(value?.[0], bound(0))} />
+        <Input type="number" className="min-w-0" min={full[0]} max={full[1]} step={1} placeholder={String(full[0])} aria-label={t("regex.fixed.minAria", { label })} {...number(value?.[0], bound(0))} />
         <span className="shrink-0 text-ink-faint">–</span>
-        <Input type="number" className="min-w-0" min={full[0]} max={full[1]} step={1} placeholder={String(full[1])} aria-label={`${label}最大值`} {...number(value?.[1], bound(1))} />
+        <Input type="number" className="min-w-0" min={full[0]} max={full[1]} step={1} placeholder={String(full[1])} aria-label={t("regex.fixed.maxAria", { label })} {...number(value?.[1], bound(1))} />
       </div>
     </Field>
   );
@@ -59,6 +61,7 @@ function RangeField({ label, value, full, onChange, hint, className }: {
 
 /** 多选项：勾选若干项，再选是包括还是排除。一项都没勾时不生效。 */
 function EnumField({ prop, locale, value, onChange }: { prop: RegexEnum; locale: RegexLocale; value?: EnumSelection; onChange: (value?: EnumSelection) => void }) {
+  const { t, catalogLocale } = useI18n();
   const selected = value?.selected ?? [];
   const mode = value?.mode ?? "include";
   const toggle = (option: string) => {
@@ -66,20 +69,20 @@ function EnumField({ prop, locale, value, onChange }: { prop: RegexEnum; locale:
     onChange(next.length ? { selected: next, mode } : undefined);
   };
   return (
-    <Group label={prop.label[locale]}>
+    <Group label={prop.label[catalogLocale]}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         {prop.options.map((option) => (
           <label key={option} className="flex cursor-pointer items-center gap-1.5 text-sm text-ink select-none">
             <Checkbox checked={selected.includes(option)} onCheckedChange={() => toggle(option)} />
-            {prop.labels[locale][option]}
+            {prop.labels[catalogLocale][option]}
           </label>
         ))}
         {selected.length > 0 && (
           <SegmentedControl
-            ariaLabel={`${prop.label[locale]}是包括还是排除`}
+            ariaLabel={t("regex.fixed.includeExcludeAria", { label: prop.label[catalogLocale] })}
             value={mode}
             onValueChange={(next) => onChange({ selected, mode: next })}
-            options={[{ value: "include", label: "包括" }, { value: "exclude", label: "排除" }]}
+            options={[{ value: "include", label: t("regex.fixed.include") }, { value: "exclude", label: t("regex.fixed.exclude") }]}
           />
         )}
       </div>
@@ -88,10 +91,11 @@ function EnumField({ prop, locale, value, onChange }: { prop: RegexEnum; locale:
 }
 
 function ThresholdField({ threshold, locale, value, onChange }: { threshold: RegexThreshold; locale: RegexLocale; value?: number; onChange: (value?: number) => void }) {
+  const { t, catalogLocale } = useI18n();
   return (
-    <Field label={`${threshold.label[locale]} ≥`}>
+    <Field label={`${threshold.label[catalogLocale]} ≥`}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <Input type="number" className="min-w-0" min={1} step={1} placeholder="不限" {...number(value, onChange)} />
+        <Input type="number" className="min-w-0" min={1} step={1} placeholder={t("regex.fixed.unlimited")} {...number(value, onChange)} />
         <span className="shrink-0 text-sm text-ink-faint">%</span>
       </div>
     </Field>
@@ -100,33 +104,34 @@ function ThresholdField({ threshold, locale, value, onChange }: { threshold: Reg
 
 /** 换界石：五项数值门槛、阶级、复活次数、稀有度、腐化。 */
 function WaystoneConditions({ conditions, patch, locale }: Shared) {
+  const { t, catalogLocale } = useI18n();
   const { props } = REGEX_ITEMS.waystone;
   return (
     <>
-      <Group label="数值门槛">
+      <Group label={t("regex.fixed.thresholds")}>
         <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
           {props.thresholds.map((threshold) => (
             <ThresholdField key={threshold.key} threshold={threshold} locale={locale} value={conditions.thresholds[threshold.key]}
               onChange={(value) => patch({ thresholds: { ...conditions.thresholds, [threshold.key]: value } })} />
           ))}
         </div>
-        <Switch className="mt-1" checked={conditions.roundToTen} onCheckedChange={(roundToTen) => patch({ roundToTen })} label="门槛向下取整到十位" title="门槛向下取整到十位，正则更短" />
+        <Switch className="mt-1" checked={conditions.roundToTen} onCheckedChange={(roundToTen) => patch({ roundToTen })} label={t("regex.fixed.roundToTen")} title={t("regex.fixed.roundToTenTitle")} />
       </Group>
       <div className="grid gap-4 @xl:grid-cols-2">
-        <RangeField label={props.tier.label[locale]} value={conditions.tier} full={props.tier.full} onChange={(tier) => patch({ tier })} />
-        <RangeField label={props.revives.label[locale]} value={conditions.revives} full={props.revives.full} onChange={(revives) => patch({ revives })} />
+        <RangeField label={props.tier.label[catalogLocale]} value={conditions.tier} full={props.tier.full} onChange={(tier) => patch({ tier })} />
+        <RangeField label={props.revives.label[catalogLocale]} value={conditions.revives} full={props.revives.full} onChange={(revives) => patch({ revives })} />
       </div>
       <EnumField prop={props.rarity} locale={locale} value={conditions.rarity} onChange={(rarity) => patch({ rarity })} />
-      <Group label={props.corrupted.label[locale]}>
+      <Group label={props.corrupted.label[catalogLocale]}>
         <SegmentedControl
           className="self-start"
-          ariaLabel={props.corrupted.label[locale]}
+          ariaLabel={props.corrupted.label[catalogLocale]}
           value={conditions.corrupted ?? "any"}
           onValueChange={(next) => patch({ corrupted: next === "any" ? undefined : next })}
           options={[
-            { value: "any", label: "不限" },
-            { value: "include", label: `只要${props.corrupted.label[locale]}` },
-            { value: "exclude", label: `排除${props.corrupted.label[locale]}` },
+            { value: "any", label: t("regex.fixed.any") },
+            { value: "include", label: t("regex.fixed.onlyFlag", { label: props.corrupted.label[catalogLocale] }) },
+            { value: "exclude", label: t("regex.fixed.excludeFlag", { label: props.corrupted.label[catalogLocale] }) },
           ]}
         />
       </Group>
@@ -136,10 +141,11 @@ function WaystoneConditions({ conditions, patch, locale }: Shared) {
 
 /** 碑牌：剩余次数、稀有度、类型。 */
 function TabletConditions({ conditions, patch, locale }: Shared) {
+  const { catalogLocale } = useI18n();
   const { props } = REGEX_ITEMS.tablet;
   return (
     <>
-      <RangeField label={props.uses.label[locale]} value={conditions.uses} full={props.uses.full} onChange={(uses) => patch({ uses })} />
+      <RangeField label={props.uses.label[catalogLocale]} value={conditions.uses} full={props.uses.full} onChange={(uses) => patch({ uses })} />
       <EnumField prop={props.rarity} locale={locale} value={conditions.rarity} onChange={(rarity) => patch({ rarity })} />
       <EnumField prop={props.type} locale={locale} value={conditions.type} onChange={(type) => patch({ type })} />
     </>
@@ -148,17 +154,18 @@ function TabletConditions({ conditions, patch, locale }: Shared) {
 
 /** 价格备注：金额区间和通货，按公开仓库备注里的 `~b/o 价格 通货` 筛选。 */
 function PriceConditions({ item, conditions, patch, locale }: Shared & { item: RegexItem }) {
+  const { t, catalogLocale } = useI18n();
   const price = conditions.price ?? { currencies: [] };
   const { price: prop } = REGEX_ITEMS[item].props;
   const toggleCurrency = (value: string) =>
     patch({ price: { ...price, currencies: price.currencies.includes(value) ? price.currencies.filter((entry) => entry !== value) : [...price.currencies, value] } });
   return (
-    <Group label="价格备注">
+    <Group label={t("regex.fixed.priceNote")}>
       <div className="flex flex-col gap-3 @xl:flex-row @xl:items-start">
         <RangeField
           className="@xl:w-56 @xl:shrink-0"
-          label="金额"
-          hint="按仓库备注里的 ~b/o 价格筛选"
+          label={t("regex.fixed.amount")}
+          hint={t("regex.fixed.amountHint")}
           value={conditions.price && (conditions.price.min !== undefined || conditions.price.max !== undefined) ? [conditions.price.min, conditions.price.max] : undefined}
           full={prop.full}
           onChange={(range) => patch({ price: { min: range?.[0], max: range?.[1], currencies: price.currencies } })}
@@ -167,7 +174,7 @@ function PriceConditions({ item, conditions, patch, locale }: Shared & { item: R
           {prop.currencies.map((currency) => (
             <label key={currency.value} className="flex cursor-pointer items-center gap-1.5 text-sm text-ink select-none">
               <Checkbox checked={price.currencies.includes(currency.value)} onCheckedChange={() => toggleCurrency(currency.value)} />
-              {currency.label[locale]}
+              {currency.label[catalogLocale]}
             </label>
           ))}
         </div>
@@ -178,11 +185,12 @@ function PriceConditions({ item, conditions, patch, locale }: Shared & { item: R
 
 /** 固定条件：换界石有数值门槛、阶级、复活次数、稀有度、腐化和价格备注，碑牌有剩余次数、稀有度、类型和价格备注。 */
 export function FixedConditions({ item, locale }: { item: RegexItem; locale: RegexLocale }) {
+  const { t, catalogLocale } = useI18n();
   const conditions = useAppStore((state) => state.regexConditions[item]);
   const patch = useAppStore((state) => state.patchRegex);
   const shared = { conditions, patch, locale };
   return (
-    <Panel title="固定条件" bodyClassName="@container p-4">
+    <Panel title={t("regex.fixed.title")} bodyClassName="@container p-4">
       <div className="flex flex-col gap-4">
         {item === "waystone" ? <WaystoneConditions {...shared} /> : <TabletConditions {...shared} />}
         <PriceConditions item={item} {...shared} />

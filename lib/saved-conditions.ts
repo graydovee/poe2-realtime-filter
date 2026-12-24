@@ -1,3 +1,5 @@
+import { SAVED_CONDITIONS_TEXT } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { EMPTY_CONDITIONS, type ModGroup, type ModSelection, type RegexConditions, type RegexRange } from "./stash-regex";
 import { REGEX_ITEMS, type RegexItem } from "./stash-regex-data";
 
@@ -58,8 +60,8 @@ export function restoreConditions(item: RegexItem, stored: StoredConditions): { 
 }
 
 /** 条目在列表里的摘要：条件模式和词缀的数量。 */
-export function describeSaved(saved: Pick<SavedConditions, "conditions">): string {
+export function describeSaved(saved: Pick<SavedConditions, "conditions">, locale: UiLocale = DEFAULT_UI_LOCALE): string {
   const { conditions } = saved;
-  if (conditions.mode === "advanced") return `高级 · ${conditions.groups?.length ?? 0} 组`;
-  return `简单 · ${(conditions.included?.length ?? 0) + (conditions.excluded?.length ?? 0)} 条词缀`;
+  if (conditions.mode === "advanced") return SAVED_CONDITIONS_TEXT.advanced(conditions.groups?.length ?? 0, locale);
+  return SAVED_CONDITIONS_TEXT.simple((conditions.included?.length ?? 0) + (conditions.excluded?.length ?? 0), locale);
 }

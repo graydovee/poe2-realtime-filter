@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 
+import { useI18n } from "../../hooks/use-i18n";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/dialog";
 import { Field } from "../ui/field";
@@ -33,6 +34,7 @@ export function SchemeInfoDialog({
   onSubmit: (name: string, description: string) => Promise<void>;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useI18n();
   const formId = useId();
   const [name, setName] = useState(initialName);
   const [text, setText] = useState(initialDescription);
@@ -76,10 +78,10 @@ export function SchemeInfoDialog({
       footer={
         <>
           <Button disabled={busy} onClick={close}>
-            取消
+            {t("common.actions.cancel")}
           </Button>
           <Button variant="primary" type="submit" form={formId} disabled={busy || !name.trim()}>
-            {busy ? "保存中…" : submitLabel}
+            {busy ? t("common.actions.saving") : submitLabel}
           </Button>
         </>
       }
@@ -92,10 +94,10 @@ export function SchemeInfoDialog({
           void submit();
         }}
       >
-        <Field label="方案名称" hint="同时是游戏里的过滤器文件名。">
+        <Field label={t("manager.schemeInfo.nameLabel")} hint={t("manager.schemeInfo.nameHint")}>
           <Input required maxLength={80} autoFocus value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
         </Field>
-        <Field label="描述" hint="可选。显示在过滤器方案的卡片上。">
+        <Field label={t("manager.schemeInfo.descLabel")} hint={t("manager.schemeInfo.descHint")}>
           <Textarea
             rows={3}
             maxLength={SCHEME_DESCRIPTION_MAX}

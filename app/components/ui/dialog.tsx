@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -16,6 +17,7 @@ export const DialogContent = forwardRef<
   HTMLDivElement,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { hideClose?: boolean }
 >(function DialogContent({ className, children, hideClose, ...props }, ref) {
+  const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="dialog-overlay" />
@@ -23,7 +25,7 @@ export const DialogContent = forwardRef<
         {children}
         {!hideClose && (
           <DialogPrimitive.Close
-            aria-label="关闭"
+            aria-label={t("common.ui.close")}
             className="absolute right-3 top-3 grid size-7 cursor-pointer place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <X aria-hidden="true" className="size-4" />
@@ -107,6 +109,7 @@ export const SheetContent = forwardRef<
   HTMLDivElement,
   ComponentPropsWithRef<typeof DialogPrimitive.Content> & { hideClose?: boolean }
 >(function SheetContent({ className, children, hideClose, ...props }, ref) {
+  const { t } = useI18n();
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="dialog-overlay" />
@@ -114,7 +117,7 @@ export const SheetContent = forwardRef<
         {children}
         {!hideClose && (
           <DialogPrimitive.Close
-            aria-label="关闭"
+            aria-label={t("common.ui.close")}
             className="absolute right-3 top-3 grid size-7 cursor-pointer place-items-center rounded-md text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink"
           >
             <X aria-hidden="true" className="size-4" />

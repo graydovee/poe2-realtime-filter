@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { configuredModelFromOption, formatTokenCount, type ConfiguredModel } from "../../../lib/ai";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { AiModelDialog } from "./ai-model-dialog";
 import { Badge } from "../ui/badge";
@@ -18,6 +19,7 @@ import { Switch } from "../ui/switch";
 
 /** AI 设置：配置接口连接、模型列表管理（添加/编辑/从接口同步）、联网搜索与只读 MCP 信息。模型选择、思考强度与执行方式位于对话输入框下方。 */
 export function AiSettingsDialog() {
+  const { t } = useI18n();
   const open = useAppStore((state) => state.aiSettingsOpen);
   const setOpen = useAppStore((state) => state.setAiSettingsOpen);
   const config = useAppStore((state) => state.aiConfig);
@@ -72,7 +74,7 @@ export function AiSettingsDialog() {
   const syncFromApi = async () => {
     const trimmedKey = apiKey.trim();
     if (!trimmedKey && !(config?.hasApiKey && !clearKey && !config.keyDecryptError)) {
-      setFormError("请先填写 API 密钥再从接口同步模型");
+      setFormError(t("ai.settings.needApiKeyForSync"));
       return;
     }
     setFormError("");
@@ -90,7 +92,11 @@ export function AiSettingsDialog() {
       }
       return next;
     });
-    toast.success(added > 0 ? `已从接口新增 ${added} 个模型，保存设置后生效` : `接口返回的 ${fetched.length} 个模型均已在列表中`);
+    toast.success(
+      added > 0
+        ? t("ai.settings.syncAdded", { count: added })
+        : t("ai.settings.syncNoneAdded", { count: fetched.length }),
+    );
   };
 
   const handleSaveModel = (model: ConfiguredModel) => {
@@ -109,7 +115,7 @@ export function AiSettingsDialog() {
     if (!config) return;
     setFormError("");
     if (configuredModels.length === 0) {
-      setFormError("模型列表不能为空，请至少保留一个模型");
+      setFormError(t("ai.settings.modelListEmptyError"));
       return;
     }
     const ok = await save({
@@ -147,9 +153,12 @@ export function AiSettingsDialog() {
       setMcpCopied(kind);
       window.setTimeout(() => setMcpCopied((cur) => (cur === kind ? null : cur)), 1600);
     } catch {
-      setFormError("剪贴板不可用，请展开配置后手动复制");
+      setFormError(t("ai.settings.clipboardError"));
     }
   };
+
+  const isConnectionOk = Boolean(testResult && /^(连接正常|連接正常|Connection OK|Connected)/i.test(testResult));
+  const isWebOk = Boolean(webTestResult && /^(联网搜索|聯網搜尋|Web search)/i.test(webTestResult));
 
   return (
     <>
@@ -159,15 +168,15 @@ export function AiSettingsDialog() {
           if (!next) close();
         }}
         busy={saving}
-        title="AI 设置"
-        description="配置 OpenAI Responses API 连接、模型列表与联网搜索；当前使用的模型、思考强度与执行方式直接在对话输入框下方切换。"
+        title={t("ai.settings.title")}
+        description={t("ai.settings.description")}
         footer={
           <>
             <Button disabled={saving} onClick={close}>
-              取消
+              {t("ai.settings.cancel")}
             </Button>
             <Button variant="primary" disabled={saving} onClick={() => void submit()}>
-              {saving ? "保存中…" : "保存"}
+              {saving ? t("ai.settings.saving") : t("ai.settings.save")}
             </Button>
           </>
         }
@@ -175,13 +184,16 @@ export function AiSettingsDialog() {
         <div className="grid gap-4">
           {config?.keyDecryptError && (
             <p role="alert" className="rounded-md border border-ember/35 bg-ember/8 px-3 py-2 text-xs text-ember">
-              本地保存的密钥无法解密（可能更换了 Windows 账户），请重新填写。
+              {t("ai.settings.keyDecryptError")}
             </p>
           )}
-          <Field label="API 地址" hint="默认使用 DeepSeek 官方接口（https://api.deepseek.com），也兼容其他 OpenAI Responses API 地址。">
+          <Field label={t("ai.settings.apiBaseUrl")} hint={t("ai.settings.apiBaseUrlHint")}>
             <Input value={baseUrl} disabled={saving} onChange={(event) => setBaseUrl(event.target.value)} placeholder="https://api.deepseek.com" />
           </Field>
-          <Field label="API 密钥" hint={config?.hasApiKey && !apiKey && !clearKey ? `已保存：${config.apiKeyMask}。留空保持不变。` : "密钥按当前 Windows 账户 DPAPI 加密保存在本机。"}>
+          <Field
+            label={t("ai.settings.apiKey")}
+            hint={config?.hasApiKey && !apiKey && !clearKey ? t("ai.settings.apiKeySavedHint", { mask: config.apiKeyMask }) : t("ai.settings.apiKeyHint")}
+          >
             <Input
               type="password"
               value={apiKey}
@@ -197,18 +209,18 @@ export function AiSettingsDialog() {
                 checked={clearKey}
                 disabled={saving}
                 onCheckedChange={(checked) => setClearKey(checked === true)}
-                aria-label="清除已保存的密钥"
+                aria-label={t("ai.settings.clearApiKey")}
               />
-              <label className="text-xs text-ink-muted">清除已保存的密钥</label>
+              <label className="text-xs text-ink-muted">{t("ai.settings.clearApiKey")}</label>
             </div>
           )}
           <div className="flex items-center gap-2">
             <Button disabled={saving || testing} onClick={() => void test(baseUrl, apiKey || undefined, configuredModels[0]?.id)}>
-              {testing ? "测试中…" : "测试连接"}
+              {testing ? t("ai.settings.testing") : t("ai.settings.testConnection")}
               {!testing && <RefreshCw aria-hidden="true" className="text-ink-muted" />}
             </Button>
             {testResult && (
-              <span role="status" className={testResult.startsWith("连接正常") ? "text-xs text-sage" : "text-xs text-ember"}>
+              <span role="status" className={isConnectionOk ? "text-xs text-sage" : "text-xs text-ember"}>
                 {testResult}
               </span>
             )}
@@ -217,15 +229,15 @@ export function AiSettingsDialog() {
           {/* 模型列表管理：支持添加/编辑/删除与从接口同步元数据。 */}
           <div className="space-y-2.5 rounded-md border border-line bg-surface-2/50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-ink">模型列表（{configuredModels.length}）</span>
+              <span className="text-xs font-medium text-ink">{t("ai.settings.modelListHeading", { count: configuredModels.length })}</span>
               <div className="flex items-center gap-1.5">
                 <Button size="sm" variant="ghost" disabled={saving || modelsLoading || !hasAvailableKey} onClick={() => void syncFromApi()}>
                   <RefreshCw aria-hidden="true" className={cn(modelsLoading && "animate-spin")} />
-                  {modelsLoading ? "同步中…" : "从接口同步"}
+                  {modelsLoading ? t("ai.settings.syncing") : t("ai.settings.syncFromApi")}
                 </Button>
                 <Button size="sm" disabled={saving} onClick={() => setEditingModel({ open: true, target: null })}>
                   <Plus aria-hidden="true" />
-                  添加模型
+                  {t("ai.settings.addModel")}
                 </Button>
               </div>
             </div>
@@ -247,13 +259,13 @@ export function AiSettingsDialog() {
                         )}
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1">
-                        {ctx && <Badge tone="muted">{ctx} 上下文</Badge>}
-                        {entry.capabilities.nativeWebSearch && <Badge tone="sage">原生联网</Badge>}
-                        {entry.reasoningLevels.length > 0 && <Badge tone="muted">{entry.reasoningLevels.length} 档思考</Badge>}
+                        {ctx && <Badge tone="muted">{t("ai.settings.contextBadge", { ctx })}</Badge>}
+                        {entry.capabilities.nativeWebSearch && <Badge tone="sage">{t("ai.settings.nativeWebBadge")}</Badge>}
+                        {entry.reasoningLevels.length > 0 && <Badge tone="muted">{t("ai.settings.reasoningBadge", { count: entry.reasoningLevels.length })}</Badge>}
                       </div>
                     </div>
                     <IconButton
-                      label={`编辑模型 ${entry.name || entry.id}`}
+                      label={t("ai.settings.editModelAria", { name: entry.name || entry.id })}
                       size="icon-sm"
                       disabled={saving}
                       onClick={() => setEditingModel({ open: true, target: entry })}
@@ -262,7 +274,7 @@ export function AiSettingsDialog() {
                       <Pencil aria-hidden="true" />
                     </IconButton>
                     <IconButton
-                      label={`删除模型 ${entry.name || entry.id}`}
+                      label={t("ai.settings.deleteModelAria", { name: entry.name || entry.id })}
                       size="icon-sm"
                       disabled={saving || configuredModels.length <= 1}
                       onClick={() => setConfiguredModels((prev) => prev.filter((item) => item.id !== entry.id))}
@@ -279,25 +291,23 @@ export function AiSettingsDialog() {
           {/* 联网搜索：开关控制，模型声明「原生联网搜索」时优先使用内置检索，否则调用网络 API。 */}
           <div className="space-y-3 rounded-md border border-line bg-surface-2/50 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Switch checked={webSearchEnabled} disabled={saving} onCheckedChange={setWebSearchEnabled} label="启用联网搜索" />
+              <Switch checked={webSearchEnabled} disabled={saving} onCheckedChange={setWebSearchEnabled} label={t("ai.settings.enableWebSearch")} />
               {webSearchEnabled && (
                 <Badge tone="sage">
                   <Globe aria-hidden="true" className="mr-1 size-3" />
-                  优先模型原生联网
+                  {t("ai.settings.preferNativeWeb")}
                 </Badge>
               )}
             </div>
-            <p className="text-xs leading-relaxed text-ink-faint">
-              开启后助手可检索《流放之路 2》补丁、攻略与百科网页；当前模型勾选「原生联网搜索」时优先使用模型内置检索，否则调用下方网络 API。关闭后不提供任何联网工具。
-            </p>
+            <p className="text-xs leading-relaxed text-ink-faint">{t("ai.settings.webSearchDesc")}</p>
             {webSearchEnabled && (
               <div className="grid gap-3 border-t border-line pt-3">
                 {config?.webKeyDecryptError && (
                   <p role="alert" className="rounded-md border border-ember/35 bg-ember/8 px-3 py-2 text-xs text-ember">
-                    本地保存的网络 API 密钥无法解密，请重新填写。
+                    {t("ai.settings.webKeyDecryptError")}
                   </p>
                 )}
-                <Field label="网络 API 地址" hint="默认使用 DeepSeek Search / Fetch API（/v1/tools/search 与 /v1/tools/fetch）。">
+                <Field label={t("ai.settings.webApiBaseUrl")} hint={t("ai.settings.webApiBaseUrlHint")}>
                   <Input
                     value={webApiBaseUrl}
                     disabled={saving}
@@ -306,11 +316,11 @@ export function AiSettingsDialog() {
                   />
                 </Field>
                 <Field
-                  label="网络 API 密钥"
+                  label={t("ai.settings.webApiKey")}
                   hint={
                     config?.hasWebApiKey && !webApiKey && !clearWebKey
-                      ? `已单独保存：${config.webApiKeyMask}。留空保持不变。`
-                      : "留空且地址与上方模型接口同域时自动复用模型密钥；使用独立网络接口时请单独填写。"
+                      ? t("ai.settings.webApiKeySavedHint", { mask: config.webApiKeyMask })
+                      : t("ai.settings.webApiKeyHint")
                   }
                 >
                   <Input
@@ -319,7 +329,7 @@ export function AiSettingsDialog() {
                     disabled={saving || clearWebKey}
                     autoComplete="off"
                     onChange={(event) => setWebApiKey(event.target.value)}
-                    placeholder={config?.hasWebApiKey ? "••••••••" : "留空复用同域模型密钥，或填写独立密钥"}
+                    placeholder={config?.hasWebApiKey ? "••••••••" : t("ai.settings.webApiKeyPlaceholder")}
                   />
                 </Field>
                 {config?.hasWebApiKey && (
@@ -328,9 +338,9 @@ export function AiSettingsDialog() {
                       checked={clearWebKey}
                       disabled={saving}
                       onCheckedChange={(checked) => setClearWebKey(checked === true)}
-                      aria-label="清除已保存的网络 API 密钥"
+                      aria-label={t("ai.settings.clearWebApiKey")}
                     />
-                    <label className="text-xs text-ink-muted">清除已保存的网络 API 密钥</label>
+                    <label className="text-xs text-ink-muted">{t("ai.settings.clearWebApiKey")}</label>
                   </div>
                 )}
                 <div className="flex items-center gap-2">
@@ -339,11 +349,11 @@ export function AiSettingsDialog() {
                     disabled={saving || webTesting}
                     onClick={() => void testWeb(webApiBaseUrl, webApiKey || undefined, baseUrl, apiKey || undefined)}
                   >
-                    {webTesting ? "测试中…" : "测试联网 API"}
+                    {webTesting ? t("ai.settings.testing") : t("ai.settings.testWebApi")}
                     {!webTesting && <RefreshCw aria-hidden="true" className="text-ink-muted" />}
                   </Button>
                   {webTestResult && (
-                    <span role="status" className={webTestResult.startsWith("联网搜索") ? "text-xs text-sage" : "text-xs text-ember"}>
+                    <span role="status" className={isWebOk ? "text-xs text-sage" : "text-xs text-ember"}>
                       {webTestResult}
                     </span>
                   )}
@@ -357,21 +367,19 @@ export function AiSettingsDialog() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-ink">PoE2 Filter MCP</span>
-                <Badge tone={config?.mcpUrl ? "sage" : "muted"}>{config?.mcpUrl ? "运行中" : "启动中"}</Badge>
+                <Badge tone={config?.mcpUrl ? "sage" : "muted"}>{config?.mcpUrl ? t("ai.settings.mcpRunning") : t("ai.settings.mcpStarting")}</Badge>
               </div>
               <span className="font-mono text-xs text-ink-muted select-all">{mcpUrl}</span>
             </div>
-            <p className="text-xs leading-relaxed text-ink-faint">
-              随本工具自动开启，内置助手与本机其他外部 Agent 共用此接口；删除方案或改动游戏过滤器遵循输入框下方的执行方式。
-            </p>
+            <p className="text-xs leading-relaxed text-ink-faint">{t("ai.settings.mcpDesc")}</p>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={() => void copyMcp("json")}>
                 {mcpCopied === "json" ? <Check aria-hidden="true" className="text-sage" /> : <Copy aria-hidden="true" />}
-                {mcpCopied === "json" ? "已复制配置" : "复制 MCP 配置"}
+                {mcpCopied === "json" ? t("ai.settings.copiedConfig") : t("ai.settings.copyMcpConfig")}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => void copyMcp("url")}>
                 {mcpCopied === "url" ? <Check aria-hidden="true" className="text-sage" /> : <Copy aria-hidden="true" />}
-                {mcpCopied === "url" ? "已复制地址" : "复制地址"}
+                {mcpCopied === "url" ? t("ai.settings.copiedUrl") : t("ai.settings.copyUrl")}
               </Button>
               <button
                 type="button"
@@ -380,7 +388,7 @@ export function AiSettingsDialog() {
                 className="ml-auto inline-flex cursor-pointer items-center gap-1 text-xs text-ink-faint hover:text-gold-bright"
               >
                 {mcpPreviewOpen ? <ChevronDown aria-hidden="true" className="size-3.5" /> : <ChevronRight aria-hidden="true" className="size-3.5" />}
-                {mcpPreviewOpen ? "收起 JSON" : "查看 JSON"}
+                {mcpPreviewOpen ? t("ai.settings.hideJson") : t("ai.settings.viewJson")}
               </button>
             </div>
             {mcpPreviewOpen && (

@@ -4,223 +4,535 @@
       "id": "release-0.7.6",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "0.7.6",
       "publishedAt": "2026-12-20",
-      "title": "客户端 v0.7.6 更新：价格条件体验优化与通货边界修复",
-      "summary": "修复基准通货浮点换算边界和无报价物品的价格匹配语义；高价值物品隐藏改为保存前弹窗确认，补充保存生成失败的明确提示；规则编辑器改用通货图标选择价格单位，并强化条件卡片启用与关闭状态的明暗分层。",
+      "title": {
+        "zh-CN": "客户端 v0.7.6 更新：价格条件体验优化与通货边界修复",
+        "zh-TW": "用戶端 v0.7.6 更新：價格條件體驗最佳化與通貨邊界修復",
+        "en-US": "Client v0.7.6: Price Condition UX Polish & Currency Boundary Fixes"
+      },
+      "summary": {
+        "zh-CN": "修复基准通货浮点换算边界和无报价物品的价格匹配语义；高价值物品隐藏改为保存前弹窗确认，补充保存生成失败的明确提示；规则编辑器改用通货图标选择价格单位，并强化条件卡片启用与关闭状态的明暗分层。",
+        "zh-TW": "修復基準通貨浮點換算邊界與無報價物品的價格匹配語意；高價值物品隱藏改為儲存前彈窗確認，補充儲存生成失敗的明確提示；規則編輯器改用通貨圖示選擇價格單位，並強化條件卡片啟用與關閉狀態的明暗分層。",
+        "en-US": "Fixed floating-point conversion boundaries for base currencies and price-matching semantics for unpriced items; hiding high-value items now prompts a confirmation dialog before saving with clearer generation-failure notices; the rule editor now uses currency icons for price units with stronger visual contrast between enabled and disabled condition cards."
+      },
       "sections": [
         {
-          "title": "新功能与优化",
+          "title": {
+            "zh-CN": "新功能与优化",
+            "zh-TW": "新功能與最佳化",
+            "en-US": "New Features & Improvements"
+          },
           "items": [
             {
-              "label": "通货图标单位选择器与条件卡片明暗分层",
-              "text": "价格条件的单位下拉改为紧凑通货图标并附带悬停中文提示（崇高石 / 混沌石 / 剥离石 / 神圣石），展开菜单显示图标与完整中文名，数值输入框更宽敞；物品条件与价格条件卡片按启用/关闭状态区分整体明暗层级，未启用时自动下沉暗化。"
+              "label": {
+                "zh-CN": "通货图标单位选择器与条件卡片明暗分层",
+                "zh-TW": "通貨圖示單位選擇器與條件卡片明暗分層",
+                "en-US": "Currency Icon Unit Picker & Condition Card Contrast"
+              },
+              "text": {
+                "zh-CN": "价格条件的单位下拉改为紧凑通货图标并附带悬停中文提示（崇高石 / 混沌石 / 剥离石 / 神圣石），展开菜单显示图标与完整中文名，数值输入框更宽敞；物品条件与价格条件卡片按启用/关闭状态区分整体明暗层级，未启用时自动下沉暗化。",
+                "zh-TW": "價格條件的單位下拉改為緊湊通貨圖示並附帶懸停提示（崇高石 / 混沌石 / 剝離石 / 神聖石），展開選單顯示圖示與完整名稱，數值輸入框更寬敞；物品條件與價格條件卡片按啟用/關閉狀態區分整體明暗層級，未啟用時自動下沉暗化。",
+                "en-US": "The price-unit selector now displays compact currency icons with hover tooltips (Exalted / Chaos / Annulment / Divine), expanding to show icons with full names and giving numeric inputs more room. Item and price condition cards now dim clearly when disabled."
+              }
             },
             {
-              "label": "价格条件自动开关联动",
-              "text": "填写或修改价格区间上下限时自动开启价格条件开关，上下限全部清空时自动清理空区间。"
+              "label": {
+                "zh-CN": "价格条件自动开关联动",
+                "zh-TW": "價格條件自動開關聯動",
+                "en-US": "Automatic Price Condition Toggle"
+              },
+              "text": {
+                "zh-CN": "填写或修改价格区间上下限时自动开启价格条件开关，上下限全部清空时自动清理空区间。",
+                "zh-TW": "填寫或修改價格區間上下限時自動開啟價格條件開關，上下限全部清空時自動清理空區間。",
+                "en-US": "Entering or editing a min/max price bound automatically enables the price condition toggle, and clearing both bounds automatically cleans up the empty range."
+              }
             },
             {
-              "label": "高价值物品隐藏改为保存时弹窗确认",
-              "text": "隐藏市价不低于 1 神圣石的物品时支持正常生成过滤器，并在保存已安装方案前弹出确认框列出受影响物品，由用户选择「返回修改」或「确认保存」。"
+              "label": {
+                "zh-CN": "高价值物品隐藏改为保存时弹窗确认",
+                "zh-TW": "高價值物品隱藏改為儲存時彈窗確認",
+                "en-US": "Save-Time Confirmation for Hiding High-Value Items"
+              },
+              "text": {
+                "zh-CN": "隐藏市价不低于 1 神圣石的物品时支持正常生成过滤器，并在保存已安装方案前弹出确认框列出受影响物品，由用户选择「返回修改」或「确认保存」。",
+                "zh-TW": "隱藏市價不低於 1 神聖石的物品時支援正常生成過濾器，並在儲存已安裝方案前彈出確認框列出受影響物品，由使用者選擇「返回修改」或「確認儲存」。",
+                "en-US": "Filters that hide items worth at least 1 Divine Orb can now be generated normally; saving an installed scheme prompts a confirmation dialog listing affected items so you can review or confirm."
+              }
             },
             {
-              "label": "保存后生成失败提示优化",
-              "text": "保存方案后未能重新生成游戏过滤器时留在编辑器内，弹出错误 toast、顶栏显示「未更新到游戏」徽标，并在顶部展示可聚焦的错误摘要横幅及「查看预览报告」入口。"
+              "label": {
+                "zh-CN": "保存后生成失败提示优化",
+                "zh-TW": "儲存後生成失敗提示最佳化",
+                "en-US": "Clearer Generation-Failure Feedback on Save"
+              },
+              "text": {
+                "zh-CN": "保存方案后未能重新生成游戏过滤器时留在编辑器内，弹出错误 toast、顶栏显示「未更新到游戏」徽标，并在顶部展示可聚焦的错误摘要横幅及「查看预览报告」入口。",
+                "zh-TW": "儲存方案後未能重新生成遊戲過濾器時留在編輯器內，彈出錯誤提示、頂欄顯示「未更新到遊戲」徽章，並在頂部展示可聚焦的錯誤摘要橫幅及「檢視預覽報告」入口。",
+                "en-US": "If filter regeneration fails after saving a scheme, you stay in the editor with an error toast, a 'Not updated in game' badge in the header, and a focusable error banner linking to the preview report."
+              }
             }
           ]
         },
         {
-          "title": "问题修复",
+          "title": {
+            "zh-CN": "问题修复",
+            "zh-TW": "問題修復",
+            "en-US": "Bug Fixes"
+          },
           "items": [
             {
-              "label": "修复基准通货价格区间的浮点换算边界",
-              "text": "神圣石、混沌石、崇高石在行情快照中以各自原通货单位直接记录，区间下界判定增加浮点容差，修复如「≥ 1 崇高石」因汇率往返精度误差漏匹配崇高石的问题。"
+              "label": {
+                "zh-CN": "修复基准通货价格区间的浮点换算边界",
+                "zh-TW": "修復基準通貨價格區間的浮點換算邊界",
+                "en-US": "Fixed Base Currency Floating-Point Range Boundaries"
+              },
+              "text": {
+                "zh-CN": "神圣石、混沌石、崇高石在行情快照中以各自原通货单位直接记录，区间下界判定增加浮点容差，修复如「≥ 1 崇高石」因汇率往返精度误差漏匹配崇高石的问题。",
+                "zh-TW": "神聖石、混沌石、崇高石在行情快照中以各自原通貨單位直接記錄，區間下界判定增加浮點容差，修復如「≥ 1 崇高石」因匯率往返精度誤差漏匹配崇高石的問題。",
+                "en-US": "Divine, Chaos, and Exalted Orbs are now recorded directly in their native currency units with floating-point tolerance on lower bounds, preventing round-trip rate rounding from missing items like '≥ 1 Exalted Orb'."
+              }
             },
             {
-              "label": "明确无行情报价物品的价格条件判定",
-              "text": "启用价格条件的规则仅匹配有行情报价的物品；普通装备基底等无报价物品不会被带价格条件的规则命中，自动交由后续非价格规则或基础过滤器处理。"
+              "label": {
+                "zh-CN": "明确无行情报价物品的价格条件判定",
+                "zh-TW": "明確無行情報價物品的價格條件判定",
+                "en-US": "Clarified Price Condition Matching for Unpriced Items"
+              },
+              "text": {
+                "zh-CN": "启用价格条件的规则仅匹配有行情报价的物品；普通装备基底等无报价物品不会被带价格条件的规则命中，自动交由后续非价格规则或基础过滤器处理。",
+                "zh-TW": "啟用價格條件的規則僅匹配有行情報價的物品；普通裝備基底等無報價物品不會被帶價格條件的規則命中，自動交由後續非價格規則或基礎過濾器處理。",
+                "en-US": "Rules with an active price condition only match items that have market quotes; unpriced items such as normal equipment bases fall through to subsequent non-price rules or the base filter."
+              }
             }
           ]
         }
       ],
-      "note": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。"
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
     },
     {
       "id": "release-0.7.5",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "0.7.5",
       "publishedAt": "2026-12-18",
-      "title": "客户端 v0.7.5 更新：适配 1.0.0c 通货改名与行情旧名兼容",
-      "summary": "同步 1.0.0c 客户端三个征服者通货的新名称（血兽树脂 / 血兽丝线 / 血兽油脂）与 NeverSink 1.0.1a 参考过滤器；新增可扩展的物品改名演进机制，支持双服行情旧名定价兼容、旧方案与分享码无损迁移，以及旧基础过滤器失效 BaseType 的安装前拦截。",
+      "title": {
+        "zh-CN": "客户端 v0.7.5 更新：适配 1.0.0c 通货改名与行情旧名兼容",
+        "zh-TW": "用戶端 v0.7.5 更新：適配 1.0.0c 通貨改名與行情舊名相容",
+        "en-US": "Client v0.7.5: 1.0.0c Currency Renames & Legacy Market Name Compatibility"
+      },
+      "summary": {
+        "zh-CN": "同步 1.0.0c 客户端三个征服者通货的新名称（血兽树脂 / 血兽丝线 / 血兽油脂）与 NeverSink 1.0.1a 参考过滤器；新增可扩展的物品改名演进机制，支持双服行情旧名定价兼容、旧方案与分享码无损迁移，以及旧基础过滤器失效 BaseType 的安装前拦截。",
+        "zh-TW": "同步 1.0.0c 用戶端三個征服者通貨的新名稱（血獸樹脂 / 血獸絲線 / 血獸油脂）與 NeverSink 1.0.1a 參考過濾器；新增可擴展的物品改名演進機制，支援雙服行情舊名定價相容、舊方案與分享碼無損遷移，以及舊基礎過濾器失效 BaseType 的安裝前攔截。",
+        "en-US": "Synced the three renamed 1.0.0c currencies (Sanguar Resin / Sanguar Thread / Sanguar Oil) and NeverSink 1.0.1a reference filter; added extensible item-rename migration supporting legacy market pricing on both servers, lossless scheme/share-code migration, and pre-install blocking of obsolete BaseTypes in older base filters."
+      },
       "sections": [
         {
-          "title": "新功能与优化",
+          "title": {
+            "zh-CN": "新功能与优化",
+            "zh-TW": "新功能與最佳化",
+            "en-US": "New Features & Improvements"
+          },
           "items": [
             {
-              "label": "适配 1.0.0c 征服者通货新名称与 NeverSink 1.0.1a",
-              "text": "更新 1.0.0 物品目录为最新名称：Sanguar Resin（血兽树脂）、Sanguar Thread（血兽丝线）、Sanguar Oil（血兽油脂），内置 NeverSink 参考版本同步升级至 1.0.1a，并在搜索框支持按旧英文名查找对应物品。"
+              "label": {
+                "zh-CN": "适配 1.0.0c 征服者通货新名称与 NeverSink 1.0.1a",
+                "zh-TW": "適配 1.0.0c 征服者通貨新名稱與 NeverSink 1.0.1a",
+                "en-US": "1.0.0c Currency Names & NeverSink 1.0.1a Support"
+              },
+              "text": {
+                "zh-CN": "更新 1.0.0 物品目录为最新名称：Sanguar Resin（血兽树脂）、Sanguar Thread（血兽丝线）、Sanguar Oil（血兽油脂），内置 NeverSink 参考版本同步升级至 1.0.1a，并在搜索框支持按旧英文名查找对应物品。",
+                "zh-TW": "更新 1.0.0 物品目錄為最新名稱：Sanguar Resin（血獸樹脂）、Sanguar Thread（血獸絲線）、Sanguar Oil（血獸油脂），內建 NeverSink 參考版本同步升級至 1.0.1a，並在搜尋框支援按舊英文名尋找對應物品。",
+                "en-US": "Updated the 1.0.0 catalog with Sanguar Resin, Sanguar Thread, and Sanguar Oil, upgraded the bundled NeverSink reference to 1.0.1a, and enabled searching by legacy English names."
+              }
             },
             {
-              "label": "双服行情历史名称兼容",
-              "text": "国际服（poe.ninja）与腾讯服（poecurrency.top）接入统一的历史名称演进查询：行情接口仍返回旧名（如 Crimson Copper）时可正常为最新名称条目定价；新旧名称同时返回时严格优先采信最新名称的报价。"
+              "label": {
+                "zh-CN": "双服行情历史名称兼容",
+                "zh-TW": "雙服行情歷史名稱相容",
+                "en-US": "Legacy Name Pricing Compatibility on Both Servers"
+              },
+              "text": {
+                "zh-CN": "国际服（poe.ninja）与腾讯服（poecurrency.top）接入统一的历史名称演进查询：行情接口仍返回旧名（如 Crimson Copper）时可正常为最新名称条目定价；新旧名称同时返回时严格优先采信最新名称的报价。",
+                "zh-TW": "國際服（poe.ninja）與騰訊服（poecurrency.top）接入統一的歷史名稱演進查詢：行情介面仍回傳舊名（如 Crimson Copper）時可正常為最新名稱條目定價；新舊名稱同時回傳時嚴格優先採信最新名稱的報價。",
+                "en-US": "Both Global (poe.ninja) and Tencent (poecurrency.top) market adapters now resolve historical names (such as Crimson Copper) to current entries, strictly preferring the latest name when both are present."
+              }
             },
             {
-              "label": "旧方案与分享码自动迁移",
-              "text": "读取已有本地方案或导入旧分享码时，自动将改名前的旧物品 ID 无损迁移为现行物品并去重，无需重新勾选。"
+              "label": {
+                "zh-CN": "旧方案与分享码自动迁移",
+                "zh-TW": "舊方案與分享碼自動遷移",
+                "en-US": "Automatic Scheme & Share Code Migration"
+              },
+              "text": {
+                "zh-CN": "读取已有本地方案或导入旧分享码时，自动将改名前的旧物品 ID 无损迁移为现行物品并去重，无需重新勾选。",
+                "zh-TW": "讀取已有本地方案或匯入舊分享碼時，自動將改名前的舊物品 ID 無損遷移為現行物品並去重，無需重新勾選。",
+                "en-US": "Loading existing local schemes or importing older share codes automatically migrates renamed item IDs to current IDs and deduplicates them without re-selection."
+              }
             }
           ]
         },
         {
-          "title": "问题修复",
+          "title": {
+            "zh-CN": "问题修复",
+            "zh-TW": "問題修復",
+            "en-US": "Bug Fixes"
+          },
           "items": [
             {
-              "label": "拦截包含已改名 BaseType 的旧基础过滤器",
-              "text": "基础过滤器兼容性检查新增对已失效改名基底（如 Crimson Copper / Crimson Leather / Crimson Silver）的检测，安装前即报出与游戏一致的行号并阻止安装；同时修复 NeverSink 带字母后缀版本号（如 1.0.1a）的旧版比较提醒。"
+              "label": {
+                "zh-CN": "拦截包含已改名 BaseType 的旧基础过滤器",
+                "zh-TW": "攔截包含已改名 BaseType 的舊基礎過濾器",
+                "en-US": "Blocked Outdated Base Filters Using Renamed BaseTypes"
+              },
+              "text": {
+                "zh-CN": "基础过滤器兼容性检查新增对已失效改名基底（如 Crimson Copper / Crimson Leather / Crimson Silver）的检测，安装前即报出与游戏一致的行号并阻止安装；同时修复 NeverSink 带字母后缀版本号（如 1.0.1a）的旧版比较提醒。",
+                "zh-TW": "基礎過濾器相容性檢查新增對已失效改名基底（如 Crimson Copper / Crimson Leather / Crimson Silver）的偵測，安裝前即報出與遊戲一致的行號並阻止安裝；同時修復 NeverSink 帶字母尾碼版本號（如 1.0.1a）的舊版比較提醒。",
+                "en-US": "Base filter compatibility checks now detect obsolete BaseTypes (such as Crimson Copper / Crimson Leather / Crimson Silver), report exact line numbers before installation, and fix version comparisons for letter-suffixed NeverSink releases (e.g. 1.0.1a)."
+              }
             }
           ]
         }
       ],
-      "note": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。"
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
     },
     {
       "id": "release-0.7.4",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "0.7.4",
       "publishedAt": "2026-12-18",
-      "title": "客户端 v0.7.4 更新：自定义规则支持 Continue 与无报价物品条件修复",
-      "summary": "自定义规则新增「继续匹配（Continue）」开关，支持向后续规则继续匹配与叠加样式；修复同时开启物品条件与价格条件时，普通装备基底等无行情报价物品被跳过的问题。",
+      "title": {
+        "zh-CN": "客户端 v0.7.4 更新：自定义规则支持 Continue 与无报价物品条件修复",
+        "zh-TW": "用戶端 v0.7.4 更新：自訂規則支援 Continue 與無報價物品條件修復",
+        "en-US": "Client v0.7.4: Continue Support in Custom Rules & Unpriced Item Fixes"
+      },
+      "summary": {
+        "zh-CN": "自定义规则新增「继续匹配（Continue）」开关，支持向后续规则继续匹配与叠加样式；修复同时开启物品条件与价格条件时，普通装备基底等无行情报价物品被跳过的问题。",
+        "zh-TW": "自訂規則新增「繼續匹配（Continue）」開關，支援向後續規則繼續匹配與疊加樣式；修復同時開啟物品條件與價格條件時，普通裝備基底等無行情報價物品被跳過的問題。",
+        "en-US": "Added a Continue toggle to custom rules so matched items can cascade into later rules and layer styles; fixed an issue where unpriced items like normal equipment bases were skipped when both item and price conditions were enabled."
+      },
       "sections": [
         {
-          "title": "新功能与优化",
+          "title": {
+            "zh-CN": "新功能与优化",
+            "zh-TW": "新功能與最佳化",
+            "en-US": "New Features & Improvements"
+          },
           "items": [
             {
-              "label": "自定义规则支持 Continue（继续匹配）",
-              "text": "规则编辑器新增「继续匹配」开关，开启后生成的规则块末尾会写入 Continue，命中的物品在应用样式后继续向下匹配后续规则，且不会被覆盖去重逻辑截断；分享码与 AI 助手均已同步支持。"
+              "label": {
+                "zh-CN": "自定义规则支持 Continue（继续匹配）",
+                "zh-TW": "自訂規則支援 Continue（繼續匹配）",
+                "en-US": "Continue Support for Custom Rules"
+              },
+              "text": {
+                "zh-CN": "规则编辑器新增「继续匹配」开关，开启后生成的规则块末尾会写入 Continue，命中的物品在应用样式后继续向下匹配后续规则，且不会被覆盖去重逻辑截断；分享码与 AI 助手均已同步支持。",
+                "zh-TW": "規則編輯器新增「繼續匹配」開關，開啟後生成的規則區塊尾端會寫入 Continue，命中的物品在套用樣式後繼續向下匹配後續規則，且不會被覆蓋去重邏輯截斷；分享碼與 AI 助手均已同步支援。",
+                "en-US": "Added a Continue toggle to the rule editor that emits Continue at the end of generated blocks so matched items keep evaluating subsequent rules without being deduplicated away. Share codes and the AI assistant are updated accordingly."
+              }
             },
             {
-              "label": "规则开关布局优化",
-              "text": "将「隐藏物品」与「继续匹配」开关移至规则名称栏下方独立一行，避免顶部标题栏拥挤。"
+              "label": {
+                "zh-CN": "规则开关布局优化",
+                "zh-TW": "規則開關版面最佳化",
+                "en-US": "Rule Toggle Layout Polish"
+              },
+              "text": {
+                "zh-CN": "将「隐藏物品」与「继续匹配」开关移至规则名称栏下方独立一行，避免顶部标题栏拥挤。",
+                "zh-TW": "將「隱藏物品」與「繼續匹配」開關移至規則名稱欄下方獨立一行，避免頂部標題欄擁擠。",
+                "en-US": "Moved the 'Hide items' and 'Continue' toggles onto their own row below the rule name input to keep the header uncluttered."
+              }
             }
           ]
         },
         {
-          "title": "问题修复",
+          "title": {
+            "zh-CN": "问题修复",
+            "zh-TW": "問題修復",
+            "en-US": "Bug Fixes"
+          },
           "items": [
             {
-              "label": "无行情报价物品的价格条件判定",
-              "text": "开启价格条件时，对普通装备基底、换界石等没有行情报价的物品视为价格条件关闭：同时开启了物品条件时按基础物品条件与掉落条件正常生效（全选无报价装备类仍合并为 Class 规则）；未开启物品条件时则不命中。"
+              "label": {
+                "zh-CN": "无行情报价物品的价格条件判定",
+                "zh-TW": "無行情報價物品的價格條件判定",
+                "en-US": "Price Condition Handling for Unpriced Items"
+              },
+              "text": {
+                "zh-CN": "开启价格条件时，对普通装备基底、换界石等没有行情报价的物品视为价格条件关闭：同时开启了物品条件时按基础物品条件与掉落条件正常生效（全选无报价装备类仍合并为 Class 规则）；未开启物品条件时则不命中。",
+                "zh-TW": "開啟價格條件時，對普通裝備基底、換界石等沒有行情報價的物品視為價格條件關閉：同時開啟了物品條件時按基礎物品條件與掉落條件正常生效（全選無報價裝備類仍合併為 Class 規則）；未開啟物品條件時則不命中。",
+                "en-US": "When a price condition is enabled, items without market quotes (such as normal equipment bases and waystones) are handled cleanly alongside item and drop conditions."
+              }
             }
           ]
         }
       ],
-      "note": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。"
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
     },
     {
       "id": "release-0.7.3",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "0.7.3",
       "publishedAt": "2026-12-16",
-      "title": "客户端 v0.7.3 更新：自动更新（后台下载 + 重启安装）与分享码导入修复",
-      "summary": "新增默认开启的自动更新功能，检测到新版本后后台静默下载并在下次重启客户端时自动完成升级；修复导入分享码时误报「无效规则」的问题。",
+      "title": {
+        "zh-CN": "客户端 v0.7.3 更新：自动更新（后台下载 + 重启安装）与分享码导入修复",
+        "zh-TW": "用戶端 v0.7.3 更新：自動更新（背景下載 + 重啟安裝）與分享碼匯入修復",
+        "en-US": "Client v0.7.3: Background Auto-Update & Share Code Import Fix"
+      },
+      "summary": {
+        "zh-CN": "新增默认开启的自动更新功能，检测到新版本后后台静默下载并在下次重启客户端时自动完成升级；修复导入分享码时误报「无效规则」的问题。",
+        "zh-TW": "新增預設開啟的自動更新功能，偵測到新版本後於背景靜默下載並在下次重啟用戶端時自動完成升級；修復匯入分享碼時誤報「無效規則」的問題。",
+        "en-US": "Added background auto-update (enabled by default) that silently downloads new releases and installs them on next restart; fixed false 'invalid rule' errors when importing share codes."
+      },
       "sections": [
         {
-          "title": "新功能与优化",
+          "title": {
+            "zh-CN": "新功能与优化",
+            "zh-TW": "新功能與最佳化",
+            "en-US": "New Features & Improvements"
+          },
           "items": [
             {
-              "label": "自动更新（后台下载 + 下次重启安装）",
-              "text": "过滤器方案检查器新增「自动更新」开关（默认开启）。开启后检测到新版本会在后台自动下载并完成签名校验，下次重启客户端时自动完成更新；也可点击顶栏「重启完成更新」立即安装。关闭后恢复手动弹窗升级。"
+              "label": {
+                "zh-CN": "自动更新（后台下载 + 下次重启安装）",
+                "zh-TW": "自動更新（背景下載 + 下次重啟安裝）",
+                "en-US": "Auto-Update (Background Download + Install on Restart)"
+              },
+              "text": {
+                "zh-CN": "过滤器方案检查器新增「自动更新」开关（默认开启）。开启后检测到新版本会在后台自动下载并完成签名校验，下次重启客户端时自动完成更新；也可点击顶栏「重启完成更新」立即安装。关闭后恢复手动弹窗升级。",
+                "zh-TW": "過濾器方案檢查器新增「自動更新」開關（預設開啟）。開啟後偵測到新版本會在背景自動下載並完成簽章校驗，下次重啟用戶端時自動完成更新；亦可點擊頂欄「重啟完成更新」立即安裝。關閉後恢復手動彈窗升級。",
+                "en-US": "Added an 'Auto-update' switch (on by default) in the scheme inspector. New releases download and verify in the background, installing on next restart or immediately via the header button. Turning it off restores manual update prompts."
+              }
             }
           ]
         },
         {
-          "title": "问题修复",
+          "title": {
+            "zh-CN": "问题修复",
+            "zh-TW": "問題修復",
+            "en-US": "Bug Fixes"
+          },
           "items": [
             {
-              "label": "分享码导入校验修复",
-              "text": "修复导入包含自定义规则或基础规则修改的 POE2F2 分享码时，因预检阶段未先补齐规则 ID 而提示「无效规则」的问题，已导出的分享码升级后可直接导入。"
+              "label": {
+                "zh-CN": "分享码导入校验修复",
+                "zh-TW": "分享碼匯入校驗修復",
+                "en-US": "Share Code Import Validation Fix"
+              },
+              "text": {
+                "zh-CN": "修复导入包含自定义规则或基础规则修改的 POE2F2 分享码时，因预检阶段未先补齐规则 ID 而提示「无效规则」的问题，已导出的分享码升级后可直接导入。",
+                "zh-TW": "修復匯入包含自訂規則或基礎規則修改的 POE2F2 分享碼時，因預檢階段未先補齊規則 ID 而提示「無效規則」的問題，已匯出的分享碼升級後可直接匯入。",
+                "en-US": "Fixed an issue where importing POE2F2 share codes with custom rules or base-rule overlays failed validation with 'invalid rule' because rule IDs were not populated before pre-checks."
+              }
             }
           ]
         }
       ],
-      "note": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。"
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
     },
     {
       "id": "release-0.7.2",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "0.7.2",
       "publishedAt": "2026-12-13",
-      "title": "客户端 v0.7.2 更新：自动更新升级引导与无行情降级安装",
-      "summary": "新增运行时自动更新检测与推荐升级弹窗，接入国内加速更新源；开服初期缺少赛季行情时，方案可按普通规则与基础过滤器正常安装。",
+      "title": {
+        "zh-CN": "客户端 v0.7.2 更新：自动更新升级引导与无行情降级安装",
+        "zh-TW": "用戶端 v0.7.2 更新：自動更新升級引導與無行情降級安裝",
+        "en-US": "Client v0.7.2: Update Prompts & Graceful Install Without Market Data"
+      },
+      "summary": {
+        "zh-CN": "新增运行时自动更新检测与推荐升级弹窗，接入国内加速更新源；开服初期缺少赛季行情时，方案可按普通规则与基础过滤器正常安装。",
+        "zh-TW": "新增執行期自動更新偵測與推薦升級彈窗，接入國內加速更新來源；開服初期缺少賽季行情時，方案可按普通規則與基礎過濾器正常安裝。",
+        "en-US": "Added runtime update checks, upgrade prompt dialogs, and accelerated update mirrors; schemes now install cleanly using non-price rules and the base filter when league market data is not yet available."
+      },
       "sections": [
         {
-          "title": "新功能与优化",
+          "title": {
+            "zh-CN": "新功能与优化",
+            "zh-TW": "新功能與最佳化",
+            "en-US": "New Features & Improvements"
+          },
           "items": [
             {
-              "label": "运行时自动更新弹窗",
-              "text": "客户端除启动检查外，运行期间每小时自动检查一次更新（从托盘重新打开窗口超过 15 分钟也会补检）。发现新版本时自动弹出推荐升级窗口，支持「立即升级」「下次再说」与「忽略当前版本」。"
+              "label": {
+                "zh-CN": "运行时自动更新弹窗",
+                "zh-TW": "執行期自動更新彈窗",
+                "en-US": "Runtime Auto-Update Dialog"
+              },
+              "text": {
+                "zh-CN": "客户端除启动检查外，运行期间每小时自动检查一次更新（从托盘重新打开窗口超过 15 分钟也会补检）。发现新版本时自动弹出推荐升级窗口，支持「立即升级」「下次再说」与「忽略当前版本」。",
+                "zh-TW": "用戶端除啟動檢查外，執行期間每小時自動檢查一次更新（從系統匣重新開啟視窗超過 15 分鐘也會補檢）。發現新版本時自動彈出推薦升級視窗，支援「立即升級」「下次再說」與「略過目前版本」。",
+                "en-US": "In addition to startup checks, the client checks hourly while running (and when restored from the tray after 15 minutes), prompting with 'Update now', 'Later', or 'Skip this version'."
+              }
             },
             {
-              "label": "国内高速更新源",
-              "text": "客户端更新优先通过国内加速节点获取签名直链下载安装包，并保留官方源自动兜底。"
+              "label": {
+                "zh-CN": "国内高速更新源",
+                "zh-TW": "國內高速更新來源",
+                "en-US": "Accelerated Update Mirrors"
+              },
+              "text": {
+                "zh-CN": "客户端更新优先通过国内加速节点获取签名直链下载安装包，并保留官方源自动兜底。",
+                "zh-TW": "用戶端更新優先透過國內加速節點取得簽章直連下載安裝包，並保留官方來源自動備援。",
+                "en-US": "Updates prefer accelerated mirror nodes for signed installer downloads while automatically falling back to the official source."
+              }
             }
           ]
         },
         {
-          "title": "问题修复",
+          "title": {
+            "zh-CN": "问题修复",
+            "zh-TW": "問題修復",
+            "en-US": "Bug Fixes"
+          },
           "items": [
             {
-              "label": "缺行情降级正常使用",
-              "text": "新赛季开服初期暂无行情或缺少锚点报价时，自动跳过暂无法换算的价格规则，其余普通规则、基础规则修改与基础过滤器可正常安装到游戏，并在方案状态中提示原因。"
+              "label": {
+                "zh-CN": "缺行情降级正常使用",
+                "zh-TW": "缺行情降級正常使用",
+                "en-US": "Graceful Fallback Without Market Data"
+              },
+              "text": {
+                "zh-CN": "新赛季开服初期暂无行情或缺少锚点报价时，自动跳过暂无法换算的价格规则，其余普通规则、基础规则修改与基础过滤器可正常安装到游戏，并在方案状态中提示原因。",
+                "zh-TW": "新賽季開服初期暫無行情或缺少錨點報價時，自動跳過暫無法換算的價格規則，其餘普通規則、基礎規則修改與基礎過濾器可正常安裝到遊戲，並在方案狀態中提示原因。",
+                "en-US": "When a new league launches without market quotes or anchor prices, unconvertible price rules are skipped while non-price rules, base-rule overlays, and the base filter still install normally with a status note."
+              }
             }
           ]
         }
       ],
-      "note": "若此前已有过有效行情安装，后台临时刷新失败时仍会保留上一份带价格规则的过滤器，不会被空白覆盖。"
+      "note": {
+        "zh-CN": "若此前已有过有效行情安装，后台临时刷新失败时仍会保留上一份带价格规则的过滤器，不会被空白覆盖。",
+        "zh-TW": "若此前已有過有效行情安裝，背景臨時重新整理失敗時仍會保留上一份帶價格規則的過濾器，不會被空白覆蓋。",
+        "en-US": "If a previous install succeeded with valid market data, transient background refresh failures preserve your last generated filter rather than overwriting it."
+      }
     },
     {
       "id": "release-1.0.0",
       "enabled": true,
       "category": "version",
-      "badge": "版本更新",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
       "version": "1.0.0",
       "publishedAt": "2026-12-12",
-      "title": "已适配 1.0.0「Conquerors of Wraeclast」",
-      "summary": "客户端已完成 1.0.0 赛季物品目录、基础过滤器与方案列表适配，同时保留 0.5.5 历史方案兼容。",
+      "title": {
+        "zh-CN": "已适配 1.0.0「Conquerors of Wraeclast」",
+        "zh-TW": "已適配 1.0.0「Conquerors of Wraeclast」",
+        "en-US": "Adapted for 1.0.0 'Conquerors of Wraeclast'"
+      },
+      "summary": {
+        "zh-CN": "客户端已完成 1.0.0 赛季物品目录、基础过滤器与方案列表适配，同时保留 0.5.5 历史方案兼容。",
+        "zh-TW": "用戶端已完成 1.0.0 賽季物品目錄、基礎過濾器與方案列表適配，同時保留 0.5.5 歷史方案相容。",
+        "en-US": "Added full 1.0.0 item catalog, base filter, and scheme list support while preserving compatibility with 0.5.5 schemes."
+      },
       "sections": [
         {
-          "title": "1.0.0 物品目录与基础过滤器",
+          "title": {
+            "zh-CN": "1.0.0 物品目录与基础过滤器",
+            "zh-TW": "1.0.0 物品目錄與基礎過濾器",
+            "en-US": "1.0.0 Item Catalog & Base Filters"
+          },
           "items": [
             {
-              "label": "独立版本目录",
-              "text": "新增 1.0.0 物品目录（含匕首、单手剑、双手剑、陷阱、新通货与传奇装备），并内置 NeverSink 1.0.0 基础过滤器。"
+              "label": {
+                "zh-CN": "独立版本目录",
+                "zh-TW": "獨立版本目錄",
+                "en-US": "Versioned Item Catalog"
+              },
+              "text": {
+                "zh-CN": "新增 1.0.0 物品目录（含匕首、单手剑、双手剑、陷阱、新通货与传奇装备），并内置 NeverSink 1.0.0 基础过滤器。",
+                "zh-TW": "新增 1.0.0 物品目錄（含匕首、單手劍、雙手劍、陷阱、新通貨與傳奇裝備），並內建 NeverSink 1.0.0 基礎過濾器。",
+                "en-US": "Added the 1.0.0 item catalog (including Daggers, One Hand Swords, Two Hand Swords, Traps, new currencies, and uniques) and bundled the NeverSink 1.0.0 base filter."
+              }
             },
             {
-              "label": "历史方案兼容",
-              "text": "0.5.5 历史方案继续使用 0.5.5 目录与规则；分享码同时支持 0.5.5 与 1.0.0 两个目录版本。"
+              "label": {
+                "zh-CN": "历史方案兼容",
+                "zh-TW": "歷史方案相容",
+                "en-US": "Legacy Scheme Compatibility"
+              },
+              "text": {
+                "zh-CN": "0.5.5 历史方案继续使用 0.5.5 目录与规则；分享码同时支持 0.5.5 与 1.0.0 两个目录版本。",
+                "zh-TW": "0.5.5 歷史方案繼續使用 0.5.5 目錄與規則；分享碼同時支援 0.5.5 與 1.0.0 兩個目錄版本。",
+                "en-US": "0.5.5 schemes continue using the 0.5.5 catalog and rules; share codes support both 0.5.5 and 1.0.0 catalog versions."
+              }
             }
           ]
         },
         {
-          "title": "过滤器方案体验优化",
+          "title": {
+            "zh-CN": "过滤器方案体验优化",
+            "zh-TW": "過濾器方案體驗最佳化",
+            "en-US": "Scheme List Improvements"
+          },
           "items": [
             {
-              "label": "最新赛季置顶",
-              "text": "方案列表自动将当前最新赛季排在最上方并默认展开，其余历史赛季与永久服默认折叠；搜索方案时自动展开匹配分组。"
+              "label": {
+                "zh-CN": "最新赛季置顶",
+                "zh-TW": "最新賽季置頂",
+                "en-US": "Latest League Pinned First"
+              },
+              "text": {
+                "zh-CN": "方案列表自动将当前最新赛季排在最上方并默认展开，其余历史赛季与永久服默认折叠；搜索方案时自动展开匹配分组。",
+                "zh-TW": "方案列表自動將目前最新賽季排在最上方並預設展開，其餘歷史賽季與永久服預設摺疊；搜尋方案時自動展開匹配分組。",
+                "en-US": "The scheme list pins and expands the latest league at the top while collapsing older and permanent leagues by default; searching automatically expands matching groups."
+              }
             }
           ]
         }
       ],
-      "note": "1.0.0 已将旧的 Shields 类别拆分为塔盾、小盾与纹章盾。若旧基础过滤器仍引用 Shields，生成预览与安全检查会提示对应行号，请切换为 1.0.0 基础过滤器。"
+      "note": {
+        "zh-CN": "1.0.0 已将旧的 Shields 类别拆分为塔盾、小盾与纹章盾。若旧基础过滤器仍引用 Shields，生成预览与安全检查会提示对应行号，请切换为 1.0.0 基础过滤器。",
+        "zh-TW": "1.0.0 已將舊的 Shields 類別拆分為塔盾、小盾與紋章盾。若舊基礎過濾器仍引用 Shields，生成預覽與安全檢查會提示對應行號，請切換為 1.0.0 基礎過濾器。",
+        "en-US": "1.0.0 split the old Shields class into Tower Shields, Targes, and Crest Shields. If an older base filter still references Shields, preview and safety checks will report the exact line numbers—switch to a 1.0.0 base filter."
+      }
     }
   ]
 }

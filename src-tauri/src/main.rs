@@ -6,7 +6,7 @@ mod base_filter;
 mod store;
 mod updater;
 
-pub use poe2_filter_core::{engine, market, saved_conditions, scheme_package, share_code};
+pub use poe2_filter_core::{engine, i18n, market, saved_conditions, scheme_package, share_code};
 
 use ai::{AiManager, UiContext};
 use base64::Engine as _;
@@ -20,9 +20,10 @@ use std::{
     sync::{mpsc, Mutex},
     time::Duration,
 };
+use i18n::UiLocale;
 use store::{
     display_directory, digest, writable_directory, write_file, Edit, PackageDecisions,
-    RefreshSettings, Saved, Server, Store,
+    RefreshSettings, Saved, SchemeStatusKind, Server, Store,
 };
 use saved_conditions::{SavedConditions, SavedInput};
 use tauri::{tray::TrayIconBuilder, Emitter, Manager, State, WindowEvent};
@@ -41,6 +42,7 @@ struct Desktop {
     update: Mutex<UpdateStatus>,
 }
 
+const TRAY_ID: &str = "main-tray";
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const UPDATE_RECHECK_ON_OPEN_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 
@@ -176,11 +178,11 @@ impl Desktop {
                     Err(reason) => Err(reason.clone()),
                 };
                 if let Err(reason) = result {
-                    let status = format!("基础过滤器更新失败，沿用当前版本 · {reason}");
-                    if scheme.status == status {
+                    let status = i18n::status_base_update_failed(i18n::current_locale(), &reason);
+                    if scheme.status == status && scheme.status_kind == Some(SchemeStatusKind::Error) {
                         continue;
                     }
-                    scheme.status = status;
+                    scheme.set_status(Some(SchemeStatusKind::Error), status);
                 }
                 changed = true;
             }
@@ -227,7 +229,7 @@ impl Desktop {
                 data["defaultLeague"]
                     .as_str()
                     .filter(|id| !id.is_empty())
-                    .ok_or("暂未获取到赛季")?
+                    .ok_or_else(|| i18n::err_no_league_yet(i18n::current_locale()))?
                     .to_owned(),
             );
         }
@@ -266,7 +268,10 @@ impl Desktop {
                 };
                 changed |= install.is_ok();
                 if let Err(reason) = install {
-                    scheme.status = format!("刷新失败，已保留过滤器 · {reason}");
+                    scheme.set_status(
+                        Some(SchemeStatusKind::Error),
+                        i18n::status_refresh_failed_kept(i18n::current_locale(), &reason),
+                    );
                 }
                 changed |= scheme.status != previous_status;
             }
@@ -379,7 +384,35 @@ fn library(state: State<'_, Desktop>) -> Result<Value> {
         // Null when the startup entry cannot be read; the switch then stays unavailable.
         "autostart": autostart::enabled().ok(),
         "autoUpdate": library.settings.auto_update,
+        "locale": library.settings.locale,
     }))
+}
+
+fn build_tray_menu(
+    app: &tauri::AppHandle,
+    locale: UiLocale,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let open = tauri::menu::MenuItem::with_id(app, "open", i18n::tray_open(locale), true, None::<&str>)?;
+    let exit = tauri::menu::MenuItem::with_id(app, "exit", i18n::tray_exit(locale), true, None::<&str>)?;
+    tauri::menu::Menu::with_items(app, &[&open, &exit])
+}
+
+#[tauri::command]
+fn set_locale(app: tauri::AppHandle, locale: UiLocale) -> Result<()> {
+    let state = app.state::<Desktop>();
+    {
+        let _guard = state.changes.lock().map_err(|e| e.to_string())?;
+        let mut library = state.store.load()?;
+        library.settings.locale = locale;
+        state.store.persist(&library)?;
+    }
+    i18n::set_current_locale(locale);
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(&app, locale) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -442,7 +475,7 @@ async fn open_trade_market(app: tauri::AppHandle, url: String) -> Result<()> {
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned));
     if !matches!(host.as_deref(), Some("www.pathofexile.com") | Some("poe.game.qq.com")) {
-        return Err("只能打开集市的链接".into());
+        return Err(i18n::err_trade_link_only(i18n::current_locale()).into());
     }
     on_worker(move || app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()))
         .await
@@ -460,7 +493,8 @@ const AI_LINK_HOSTS: [&str; 6] = [
 
 /// 校验助手回复里的链接：只放行允许渲染成链接的站点，返回规范化后的地址。
 fn checked_ai_link(url: &str) -> Result<String> {
-    let parsed = reqwest::Url::parse(url).map_err(|_| "链接地址无效".to_owned())?;
+    let locale = i18n::current_locale();
+    let parsed = reqwest::Url::parse(url).map_err(|_| i18n::err_invalid_link(locale).to_owned())?;
     let allowed = matches!(parsed.scheme(), "http" | "https")
         && parsed.username().is_empty()
         && parsed.password().is_none()
@@ -468,7 +502,7 @@ fn checked_ai_link(url: &str) -> Result<String> {
             .host_str()
             .is_some_and(|host| AI_LINK_HOSTS.contains(&host.to_ascii_lowercase().as_str()));
     if !allowed {
-        return Err("只能打开集市和 PoE2 资料站的链接".into());
+        return Err(i18n::err_ai_link_only(locale).into());
     }
     Ok(parsed.to_string())
 }
@@ -538,7 +572,7 @@ async fn refresh_market(
     if league.as_ref().is_some_and(|id| {
         id.trim().is_empty() || id.len() > 480 || id.chars().any(char::is_control)
     }) {
-        return Err("无效赛季".into());
+        return Err(i18n::err_invalid_league(i18n::current_locale()).into());
     }
     on_worker(move || {
         let outcome = app.state::<Desktop>().refresh_leagues(server, true, league);
@@ -556,7 +590,7 @@ fn save_settings(
     paused: bool,
 ) -> Result<()> {
     if !(1..=1440).contains(&interval_minutes) {
-        return Err("刷新间隔应在 1–1440 分钟之间".into());
+        return Err(i18n::err_interval_range(i18n::current_locale()).into());
     }
     let _guard = state.changes.lock().map_err(|e| e.to_string())?;
     let mut library = state.store.load()?;
@@ -575,7 +609,10 @@ fn save_settings(
 #[tauri::command]
 async fn pick_filter_directory(app: tauri::AppHandle, current: String) -> Result<Option<String>> {
     on_worker(move || {
-        let mut dialog = app.dialog().file().set_title("选择游戏过滤器目录");
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title(i18n::dialog_pick_filter_dir(i18n::current_locale()));
         let path = PathBuf::from(current);
         if path.is_absolute() && path.is_dir() {
             dialog = dialog.set_directory(path);
@@ -641,11 +678,12 @@ async fn pick_base_filter(app: tauri::AppHandle) -> Result<Option<BaseFilter>> {
     on_worker(move || {
         let state = app.state::<Desktop>();
         let directory = state.store.base_directory(&state.store.load()?);
+        let locale = i18n::current_locale();
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("选择基础过滤器")
-            .add_filter("PoE2 过滤器", &["filter"]);
+            .set_title(i18n::dialog_pick_base_filter(locale))
+            .add_filter(i18n::dialog_poe2_filter_ext(locale), &["filter"]);
         if directory.is_dir() {
             dialog = dialog.set_directory(directory);
         }
@@ -870,7 +908,7 @@ async fn scheme_import(
             .ok_or("无效的方案内容")?;
         if let Some(target) = fields.get("server") {
             if target != &json!(server) {
-                return Err("分享码与目标服务器不一致".into());
+                return Err(i18n::err_share_server_mismatch(i18n::current_locale()).into());
             }
         }
         if let Some(league) = league {
@@ -915,7 +953,7 @@ async fn scheme_install(app: tauri::AppHandle, id: String) -> Result<()> {
         let snapshot = state.market(scheme.server()).snapshot(scheme.league());
         let result = state.store.install(scheme, snapshot, directory.as_deref());
         if let Err(reason) = &result {
-            scheme.status = reason.to_owned();
+            scheme.set_status(Some(SchemeStatusKind::Error), reason.to_owned());
         }
         state.store.persist(&library)?;
         result
@@ -965,7 +1003,7 @@ async fn scheme_download(app: tauri::AppHandle, id: String) -> Result<bool> {
         let (path, replace) = match path.extension() {
             Some(extension) if extension.eq_ignore_ascii_case("zip") => (path, true),
             None => (path.with_extension("zip"), false),
-            _ => return Err("请选择 .zip 文件名".into()),
+            _ => return Err(i18n::err_pick_zip_filename(i18n::current_locale()).into()),
         };
         let bytes = store::filter_zip(&scheme.name, &text, sounds)?;
         store::write_file(&path, &bytes, replace)?;
@@ -997,11 +1035,12 @@ async fn scheme_export_package(
             state.store.save_registry(&registry)?;
             planned
         };
+        let locale = i18n::current_locale();
         let Some(file) = app
             .dialog()
             .file()
             .set_file_name(planned.file_name())
-            .add_filter("方案包", &["zip"])
+            .add_filter(i18n::dialog_scheme_package_ext(locale), &["zip"])
             .blocking_save_file()
         else {
             return Ok(false);
@@ -1010,7 +1049,7 @@ async fn scheme_export_package(
         let (path, replace) = match path.extension() {
             Some(extension) if extension.eq_ignore_ascii_case("zip") => (path, true),
             None => (path.with_extension("zip"), false),
-            _ => return Err("请选择 .zip 文件名".into()),
+            _ => return Err(i18n::err_pick_zip_filename(locale).into()),
         };
         state.store.write_package_file(planned, &path, replace)?;
         Ok(true)
@@ -1022,12 +1061,13 @@ async fn scheme_export_package(
 async fn pick_scheme_package(app: tauri::AppHandle) -> Result<Option<Value>> {
     on_worker(move || {
         let state = app.state::<Desktop>();
+        let locale = i18n::current_locale();
         let Some(file) = app
             .dialog()
             .file()
-            .set_title("选择方案包")
-            .add_filter("方案包", &["zip"])
-            .add_filter("所有文件", &["*"])
+            .set_title(i18n::dialog_pick_scheme_package(locale))
+            .add_filter(i18n::dialog_scheme_package_ext(locale), &["zip"])
+            .add_filter(i18n::dialog_all_files(locale), &["*"])
             .blocking_pick_file()
         else {
             return Ok(None);
@@ -1240,7 +1280,10 @@ async fn check_update(app: tauri::AppHandle) -> Result<Value> {
                 } else {
                     "error"
                 };
-                update.error = Some(format!("无法检查客户端更新 · {error}"));
+                update.error = Some(i18n::err_update_check(
+                    i18n::current_locale(),
+                    &error.to_string(),
+                ));
             }
         }
         let trigger = auto_update && update.phase == "available";
@@ -1260,11 +1303,15 @@ async fn check_update(app: tauri::AppHandle) -> Result<Value> {
 async fn update_download(app: tauri::AppHandle) -> Result<Value> {
     let state = app.state::<Desktop>();
     let offer = {
+        let locale = i18n::current_locale();
         let mut update = state.update.lock().map_err(|e| e.to_string())?;
         if update.phase != "available" {
-            return Err("没有可下载的更新".into());
+            return Err(i18n::err_update_none_to_download(locale).into());
         }
-        let offer = update.offer.clone().ok_or("没有可下载的更新")?;
+        let offer = update
+            .offer
+            .clone()
+            .ok_or_else(|| i18n::err_update_none_to_download(locale))?;
         update.phase = "downloading";
         update.error = None;
         update.received_bytes = 0;
@@ -1311,7 +1358,10 @@ async fn update_download(app: tauri::AppHandle) -> Result<Value> {
             update.phase = "ready";
         }
         Err(error) => {
-            update.error = Some(format!("下载或签名校验失败 · {error}"));
+            update.error = Some(i18n::err_update_download_or_sig(
+                i18n::current_locale(),
+                &error.to_string(),
+            ));
             update.phase = "available";
         }
     }
@@ -1323,12 +1373,16 @@ async fn update_download(app: tauri::AppHandle) -> Result<Value> {
 async fn update_install(app: tauri::AppHandle) -> Result<Value> {
     on_worker(move || {
         let state = app.state::<Desktop>();
+        let locale = i18n::current_locale();
         let (offer, staged, bytes) = {
             let mut update = state.update.lock().map_err(|e| e.to_string())?;
             if update.offer.is_none() && update.staged.is_none() {
-                return Err("没有待安装的版本".into());
+                return Err(i18n::err_update_none_to_install(locale).into());
             }
-            let bytes = update.bytes.take().ok_or("请先下载并校验更新")?;
+            let bytes = update
+                .bytes
+                .take()
+                .ok_or_else(|| i18n::err_update_download_first(locale))?;
             let offer = update.offer.clone();
             let staged = update.staged.clone();
             update.phase = "installing";
@@ -1342,13 +1396,13 @@ async fn update_install(app: tauri::AppHandle) -> Result<Value> {
             updater::launch_staged_installer(&state.store.root, &staged, &bytes, &args)
                 .map(|()| std::process::exit(0))
         } else {
-            Err("没有待安装的版本".into())
+            Err(i18n::err_update_none_to_install(locale).into())
         };
         let mut update = state.update.lock().map_err(|e| e.to_string())?;
         if let Err(error) = install_result {
             update.bytes = Some(bytes);
             update.phase = "ready";
-            update.error = Some(format!("无法启动安装程序 · {error}"));
+            update.error = Some(i18n::err_update_launch_failed(locale, &error));
         }
         Ok(update.view())
     })
@@ -1387,7 +1441,7 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     };
     if let Err(reason) = prepare_data_directory() {
         app.dialog()
-            .message(format!("无法写入安装目录的数据。\n{reason}"))
+            .message(i18n::dialog_startup_data_error(i18n::current_locale(), &reason))
             .title("PoE2 Realtime Filter")
             .kind(tauri_plugin_dialog::MessageDialogKind::Error)
             .show(move |_| handle.exit(1));
@@ -1399,6 +1453,11 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
         .join("My Games")
         .join("Path of Exile 2");
     let store = Store::new(root.clone(), game);
+    let initial_locale = store
+        .load()
+        .map(|library| library.settings.locale)
+        .unwrap_or_default();
+    i18n::set_current_locale(initial_locale);
     let initial_update = if let Some(pubkey) = updater::updater_pubkey(app.config()) {
         let auto_update = store
             .load()
@@ -1491,16 +1550,18 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
     let webview = builder.build();
     if let Err(reason) = webview {
         app.dialog()
-            .message(format!("无法启动客户端。\n{}\n{reason}", root.display()))
+            .message(i18n::dialog_startup_window_error(
+                initial_locale,
+                &root.display().to_string(),
+                &reason.to_string(),
+            ))
             .title("PoE2 Realtime Filter")
             .kind(tauri_plugin_dialog::MessageDialogKind::Error)
             .show(move |_| handle.exit(1));
         return Ok(());
     }
-    let open = tauri::menu::MenuItem::with_id(app, "open", "打开过滤器编辑器", true, None::<&str>)?;
-    let exit = tauri::menu::MenuItem::with_id(app, "exit", "退出", true, None::<&str>)?;
-    let tray_menu = tauri::menu::Menu::with_items(app, &[&open, &exit])?;
-    let mut tray = TrayIconBuilder::new()
+    let tray_menu = build_tray_menu(app.handle(), initial_locale)?;
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("PoE2 Realtime Filter")
         .menu(&tray_menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -1600,6 +1661,7 @@ fn main() {
             save_settings,
             set_autostart,
             set_auto_update,
+            set_locale,
             pick_filter_directory,
             save_filter_directory,
             scan_base_filters,

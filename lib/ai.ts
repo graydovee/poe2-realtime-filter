@@ -1,3 +1,5 @@
+import { AI_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { RegexConditions } from "./stash-regex";
 import type { RegexItem } from "./stash-regex-data";
 import type { FilterProfile, GameServer } from "./types";
@@ -95,9 +97,22 @@ export const REASONING_EFFORT_LABELS: Record<string, string> = {
 
 export const STANDARD_REASONING_LEVELS = ["none", "low", "medium", "high", "max"] as const;
 
-export function modelDisplayName(model: ConfiguredModel | undefined, fallbackId: string): string {
+export function getModelInputLabel(input: ModelInputType, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(AI_LABELS_BY_LOCALE.modelInput, locale)[input] ?? input;
+}
+
+export function getReasoningEffortLabel(level: string, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  const table = pickLocale(AI_LABELS_BY_LOCALE.reasoningEffort, locale) as Record<string, string>;
+  return table[level] ?? level;
+}
+
+export function modelDisplayName(
+  model: ConfiguredModel | undefined,
+  fallbackId: string,
+  locale: UiLocale = DEFAULT_UI_LOCALE,
+): string {
   const name = model?.name?.trim();
-  return name || fallbackId || "未选择模型";
+  return name || fallbackId || pickLocale(AI_LABELS_BY_LOCALE.noModelSelected, locale);
 }
 
 export function formatTokenCount(count: number | null | undefined): string | null {
@@ -180,7 +195,7 @@ export type AiEvent =
   | { kind: "tool_updated"; runId: string; sessionId: string; messageId: string; trace: AiToolTrace }
   | { kind: "approval_required"; runId: string; sessionId: string; messageId: string; callId: string; name: string; title: string; detail: string; arguments: Record<string, unknown> }
   | { kind: "run_finished"; runId: string; sessionId: string; session: AiSession }
-  | { kind: "run_error"; runId: string; sessionId: string; error: string; session: AiSession };
+  | { kind: "run_error"; runId: string; sessionId: string; error: string; code?: string; session: AiSession };
 
 /** 工具写操作完成后后端推送的同步事件。 */
 export type AiDataChange =
@@ -191,7 +206,12 @@ export type AiDataChange =
 
 export const AI_APPROVAL_MODE_LABELS: Record<ApprovalMode, string> = { tiered: "手动确认", full: "自动执行" };
 
-export const aiServerLabel = (server: GameServer) => (server === "tencent" ? "腾讯服 POE2" : "国际服 POE2");
+export function getAiApprovalModeLabel(mode: ApprovalMode, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(AI_LABELS_BY_LOCALE.approvalMode, locale)[mode];
+}
+
+export const aiServerLabel = (server: GameServer, locale: UiLocale = DEFAULT_UI_LOCALE) =>
+  pickLocale(AI_LABELS_BY_LOCALE.server, locale)[server];
 
 /** 与后端同口径的模型内置网络检索支持判定。 */
 export function supportsNativeWebSearch(baseUrl: string, model: string, configured?: ConfiguredModel): boolean {

@@ -15,10 +15,38 @@ import { CURRENT_VERSION, versionNeversinkDir } from "./lib/item-data.mjs";
 
 const ROOT = versionNeversinkDir(CURRENT_VERSION);
 const DEFAULT_ANCHORS = [
-  { itemId: "exalted-orb", name: "Exalted Orb", unit: "exalted", ruleId: "default-exalted", label: "崇高石价格档" },
-  { itemId: "chaos-orb", name: "Chaos Orb", unit: "chaos", ruleId: "default-chaos", label: "混沌石价格档" },
-  { itemId: "orb-of-annulment", name: "Orb of Annulment", unit: "annulment", ruleId: "default-annulment", label: "剥离石价格档" },
-  { itemId: "divine-orb", name: "Divine Orb", unit: "divine", ruleId: "default-divine", label: "神圣石价格档" },
+  {
+    itemId: "exalted-orb",
+    name: "Exalted Orb",
+    unit: "exalted",
+    ruleId: "default-exalted",
+    label: "崇高石价格档",
+    localeNames: { "zh-CN": "崇高石价格档", "zh-TW": "崇高石價格檔", "en-US": "Exalted Tier" },
+  },
+  {
+    itemId: "chaos-orb",
+    name: "Chaos Orb",
+    unit: "chaos",
+    ruleId: "default-chaos",
+    label: "混沌石价格档",
+    localeNames: { "zh-CN": "混沌石价格档", "zh-TW": "混沌石價格檔", "en-US": "Chaos Tier" },
+  },
+  {
+    itemId: "orb-of-annulment",
+    name: "Orb of Annulment",
+    unit: "annulment",
+    ruleId: "default-annulment",
+    label: "剥离石价格档",
+    localeNames: { "zh-CN": "剥离石价格档", "zh-TW": "剝離石價格檔", "en-US": "Annulment Tier" },
+  },
+  {
+    itemId: "divine-orb",
+    name: "Divine Orb",
+    unit: "divine",
+    ruleId: "default-divine",
+    label: "神圣石价格档",
+    localeNames: { "zh-CN": "神圣石价格档", "zh-TW": "神聖石價格檔", "en-US": "Divine Tier" },
+  },
 ];
 
 const files = readdirSync(ROOT).filter((name) => name.endsWith(".filter")).sort();
@@ -93,6 +121,7 @@ const rules = DEFAULT_ANCHORS.map((anchor, index) => {
   return {
     id: anchor.ruleId,
     name: anchor.label,
+    localeNames: anchor.localeNames,
     enabled: true,
     hidden: false,
     effectPresetId: presetId,

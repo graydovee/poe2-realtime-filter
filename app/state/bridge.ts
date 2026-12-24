@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import type { AiDataChange, AiEvent } from "../../lib/ai";
 import { ANNOUNCEMENTS, unreadAnnouncements } from "../../lib/announcements";
-import { isDesktop, isTauri, mockEnabled } from "../../lib/desktop";
+import { isDesktop, isTauri, mockEnabled, setDesktopLocale } from "../../lib/desktop";
+import { DEFAULT_UI_LOCALE, isUiLocale } from "../../lib/i18n/locale";
+import { i18n, syncDocumentLocale } from "../i18n";
 import { useAppStore } from "./store";
 
 /** 订阅后端事件并解包 Tauri Event 的 payload；浏览器预览没有 Tauri 运行时，不订阅。 */
@@ -44,12 +46,20 @@ export function useAppBridge() {
   const baseRevision = useAppStore((state) => state.baseRevision);
   const server = useAppStore((state) => state.profile.server) ?? "international";
   const libraryServer = useAppStore((state) => state.library?.server);
+  const libraryLocale = useAppStore((state) => state.library?.locale ?? state.library?.settings.locale);
+  const hasLibrary = useAppStore((state) => Boolean(state.library));
+  const uiHydrated = useAppStore((state) => state.uiHydrated);
   const league = useAppStore((state) => state.profile.league);
+  const localeSyncedRef = useRef(false);
 
   useEffect(() => {
     void Promise.resolve(useAppStore.persist.rehydrate()).then(() => {
       // 启动默认只打开检查器，AI 助手默认收起，按需通过顶栏按钮或 Ctrl+Shift+A 展开。
-      useAppStore.setState({ inspectorOpen: true, aiOpen: false, uiHydrated: true });
+      const persistedLocale = useAppStore.getState().uiLocale;
+      const locale = isUiLocale(persistedLocale) ? persistedLocale : DEFAULT_UI_LOCALE;
+      useAppStore.setState({ inspectorOpen: true, aiOpen: false, uiHydrated: true, uiLocale: locale });
+      void i18n.changeLanguage(locale);
+      syncDocumentLocale(locale);
       // 恢复持久化状态后再检查未读公告，避免冷启动时读取本地记录前闪烁弹窗。
       const state = useAppStore.getState();
       if (unreadAnnouncements(ANNOUNCEMENTS, state.dismissedAnnouncementIds).length > 0) {
@@ -57,6 +67,21 @@ export function useAppBridge() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (!uiHydrated || !hasLibrary || localeSyncedRef.current) return;
+    localeSyncedRef.current = true;
+    const current = useAppStore.getState().uiLocale;
+    if (isUiLocale(libraryLocale)) {
+      if (libraryLocale !== current) {
+        useAppStore.setState({ uiLocale: libraryLocale });
+        void i18n.changeLanguage(libraryLocale);
+        syncDocumentLocale(libraryLocale);
+      }
+    } else {
+      void setDesktopLocale(current);
+    }
+  }, [uiHydrated, hasLibrary, libraryLocale]);
 
   useEffect(() => {
     void useAppStore.getState().loadBaseInspection();

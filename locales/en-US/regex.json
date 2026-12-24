@@ -1,0 +1,176 @@
+{
+  "toolbar": {
+    "itemAria": "Item type",
+    "items": {
+      "waystone": "Waystone",
+      "tablet": "Tablet"
+    },
+    "regexLang": {
+      "aria": "Regex game client language",
+      "tooltip": "Game client language used for generated stash search regex",
+      "followUi": "Follow UI ({{lang}})",
+      "followUiShort": "Follow UI",
+      "cn": "简体中文",
+      "tw": "繁體中文",
+      "us": "English",
+      "short": {
+        "cn": "CN",
+        "tw": "TW",
+        "us": "EN"
+      }
+    },
+    "charCountTooltip": "Current stash search regex character count",
+    "charCountOverTooltip": "Exceeds the {{limit}}-character in-game search limit and will be truncated",
+    "openTrade": "Open Trade",
+    "copyRegex": "Copy Regex",
+    "clearConditions": "Clear"
+  },
+  "saved": {
+    "title": "Saved Presets",
+    "saveButton": "Save Preset",
+    "loadFailed": "Failed to load saved presets.",
+    "empty": "No saved presets yet.",
+    "footerHint": "\"Save Preset\" saves all conditions for the current item ({{item}}); click an entry to restore it.",
+    "applyAria": "Restore saved preset {{name}}",
+    "moreAria": "More actions for preset {{name}}",
+    "updateToCurrent": "Update with Current",
+    "rename": "Rename",
+    "delete": "Delete",
+    "summaryAdvanced": "Advanced · {{count}} group(s)",
+    "summarySimple": "Simple · {{count}} mod(s)",
+    "dialog": {
+      "saveTitle": "Save Preset",
+      "saveDesc": "Save all current conditions for this item so you can restore them later.",
+      "renameTitle": "Rename Preset",
+      "removeTitle": "Delete saved preset \"{{name}}\"?",
+      "removeDesc": "This action cannot be undone.",
+      "nameLabel": "Name",
+      "overwrite": "Overwrite",
+      "overwriteWarning": "A preset named \"{{name}}\" already exists. Overwriting will replace its saved conditions."
+    }
+  },
+  "fixed": {
+    "title": "Fixed Conditions",
+    "thresholds": "Minimum Thresholds",
+    "unlimited": "Any",
+    "roundToTen": "Round thresholds down to tens",
+    "roundToTenTitle": "Rounds thresholds down to multiples of 10 for a shorter regex",
+    "minAria": "{{label}} minimum",
+    "maxAria": "{{label}} maximum",
+    "includeExcludeAria": "Include or exclude {{label}}",
+    "include": "Include",
+    "exclude": "Exclude",
+    "any": "Any",
+    "onlyFlag": "{{label}} Only",
+    "excludeFlag": "Exclude {{label}}",
+    "priceNote": "Price Note",
+    "amount": "Amount",
+    "amountHint": "Matches ~b/o price notes in public stash tabs"
+  },
+  "groups": {
+    "title": "Mod Groups",
+    "groupLabel": "Group {{index}}",
+    "groupTypeAria": "Combination logic for Group {{index}}",
+    "currentGroup": "Active",
+    "setCurrentGroup": "Set Active",
+    "deleteGroupAria": "Delete Group {{index}}",
+    "emptyActive": "Click a mod in the list below to add it to this group.",
+    "emptyInactive": "No mods in this group yet.",
+    "removeFromGroupAria": "Remove from Group {{index}}: {{label}}",
+    "addGroup": "Add Group",
+    "types": {
+      "all": "AND",
+      "any": "OR",
+      "not": "NOT"
+    }
+  },
+  "mods": {
+    "title": "Modifiers",
+    "modeLabel": "Mode",
+    "modeAria": "Condition mode",
+    "modes": {
+      "simple": "Simple",
+      "advanced": "Advanced"
+    },
+    "searchAria": "Search modifiers",
+    "searchPlaceholder": "Search mods (EN / CN / TW)",
+    "affix": {
+      "prefix": "Prefix",
+      "suffix": "Suffix"
+    },
+    "negative": "Negative",
+    "advancedHint": "Click a mod to add or remove it from the active group. Bounds apply to the active group; click group numbers on the right to remove.",
+    "selectedAria": "Selected modifiers",
+    "emptyTitle": "No matching modifiers",
+    "emptyDesc": "Try another keyword or clear filters.",
+    "valueLabel": "Value",
+    "minAria": "Minimum for {{text}}",
+    "maxAria": "Maximum for {{text}}",
+    "chipRemoveInclude": "Remove included: {{label}}",
+    "chipRemoveExclude": "Remove excluded: {{label}}",
+    "rowAction": {
+      "removeFromGroup": "Remove from active group: {{text}}",
+      "uninclude": "Remove included: {{text}}",
+      "addToGroup": "Add to active group: {{text}}",
+      "include": "Include: {{text}}"
+    },
+    "removeFromGroupBtnAria": "Remove from Group {{index}} ({{type}}): {{text}}",
+    "excludeBtnAria": "Exclude: {{text}}",
+    "unexcludeBtnAria": "Remove excluded: {{text}}"
+  },
+  "inspector": {
+    "regexTitle": "Regex",
+    "regexDesc": "Paste into the in-game stash search box.",
+    "regexAria": "Generated regex",
+    "regexPlaceholder": "Select conditions to generate a regex.",
+    "tooLongAlert": "Exceeds the in-game search limit and will be truncated when pasted.",
+    "copyRegex": "Copy Regex",
+    "tradeTitle": "Trade",
+    "leagueLabel": "League",
+    "leagueAria": "Trade league",
+    "loadingLeagues": "Loading…",
+    "tradeStatusLabel": "Trade Status",
+    "tradeStatusAria": "Trade status",
+    "openTrade": "Open Trade",
+    "tradeHint": "Opens the search in your default browser (requires being signed in to the trade site).",
+    "matchTitle": "Match Mode",
+    "matchAria": "Match mode for included modifiers",
+    "matchAll": "Match All",
+    "matchAny": "Match Any",
+    "matchHint": "Applies only to included mods; fixed conditions and excluded mods always apply.",
+    "tradeStatuses": {
+      "securable": "Instant Buyout",
+      "available": "Instant Buyout & In Person",
+      "onlineleague": "In Person (Online in League)",
+      "online": "In Person (Online)",
+      "any": "Any"
+    }
+  },
+  "toast": {
+    "copied": "Regex copied",
+    "copiedTooLong": "Regex copied (exceeds {{limit}}-character in-game limit)",
+    "copyFailed": "Copy failed. Please select and copy from the regex box manually.",
+    "tradeOpened": "Opened Trade in browser ({{server}}, {{league}})",
+    "tradeSkipped": "Omitted conditions: {{names}}",
+    "tradeLeaguesFallback": "Could not fetch trade leagues; used previously selected league",
+    "tradeOpenedWithNotes": "{{opened}}. {{notes}}.",
+    "tradeOpenedSimple": "{{opened}}.",
+    "tradeOpenFailed": "Failed to open Trade: {{error}}",
+    "savedFailed": "Failed to {{verb}} preset: {{error}}",
+    "savedOverwritten": "Overwrote preset \"{{name}}\"",
+    "savedCreated": "Saved preset \"{{name}}\"",
+    "applied": "Restored \"{{name}}\"",
+    "appliedDropped": "Restored \"{{name}}\" ({{count}} obsolete mod(s) skipped)",
+    "renamed": "Preset renamed",
+    "updated": "Updated \"{{name}}\" with current conditions",
+    "removed": "Deleted preset \"{{name}}\"",
+    "listJoiner": ", ",
+    "noteJoiner": "; "
+  },
+  "verbs": {
+    "overwrite": "overwrite",
+    "save": "save",
+    "update": "update",
+    "delete": "delete"
+  }
+}

@@ -113,7 +113,7 @@ pub fn valid_windows_name(name: &str) -> bool {
 pub fn scheme_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.encode_utf16().count() > 80 || !valid_windows_name(name) {
-        return Err("方案名需要 1–80 个字符，且能用作 Windows 文件名".into());
+        return Err(crate::i18n::err_scheme_name_invalid(crate::i18n::current_locale()).into());
     }
     Ok(name.to_owned())
 }
@@ -122,7 +122,7 @@ pub fn scheme_name(name: &str) -> Result<String> {
 pub fn scheme_description(raw: &str) -> Result<String> {
     let description = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if description.chars().count() > 200 || description.chars().any(char::is_control) {
-        return Err("描述最多 200 个字符，且不含控制字符".into());
+        return Err(crate::i18n::err_scheme_desc_invalid(crate::i18n::current_locale()).into());
     }
     Ok(description)
 }

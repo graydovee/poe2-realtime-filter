@@ -17,7 +17,8 @@ import {
   type Hsva,
   type NamedColor,
 } from "../../../lib/color";
-import { beamColors } from "../../../lib/effect-labels";
+import { getBeamColors } from "../../../lib/effect-labels";
+import { useI18n } from "../../hooks/use-i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { selectTriggerClass } from "./select";
 import { Tooltip } from "./tooltip";
@@ -26,8 +27,6 @@ import { Tooltip } from "./tooltip";
 const CHECKER = "repeating-conic-gradient(rgb(var(--color-line)) 0% 25%, transparent 0% 50%)";
 const CHECKER_SIZE = "8px 8px";
 const WHITE: FilterColor = { r: 255, g: 255, b: 255, a: 255, hasAlpha: false };
-/** 取色器里的预设颜色：光柱的 11 种颜色，加上黑色。 */
-const PRESETS: NamedColor[] = [...beamColors, { name: "Black", label: "黑色", value: "#000000" }];
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
 const thumbClass =
@@ -228,6 +227,8 @@ export function ColorPicker({
 
 /** 自由取色：在色面上选饱和度和明度，用滑块调色相和透明度，也可以直接点预设颜色。改动即时生效。 */
 function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChange: (value: string) => void }) {
+  const { t, locale } = useI18n();
+  const presets: NamedColor[] = [...getBeamColors(locale), { name: "Black", label: t("common.ui.color.black"), value: "#000000" }];
   const [hsva, setHsva] = useState<Hsva>(() => ({ ...rgbToHsv(initial ?? WHITE), a: (initial?.a ?? 255) / 255 }));
   const latest = useRef(hsva);
   const area = useRef<HTMLDivElement>(null);
@@ -253,7 +254,7 @@ function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChan
         ref={area}
         role="slider"
         tabIndex={0}
-        aria-label="饱和度和明度"
+        aria-label={t("common.ui.color.saturationBrightness")}
         aria-valuenow={Math.round(hsva.v * 100)}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -286,7 +287,7 @@ function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChan
           style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%` }}
         />
       </div>
-      <SliderRow label="色相" value={Math.round(hsva.h)}>
+      <SliderRow label={t("common.ui.color.hue")} value={Math.round(hsva.h)}>
         <SliderPrimitive.Root
           min={0}
           max={360}
@@ -301,10 +302,10 @@ function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChan
           >
             <SliderPrimitive.Range className="absolute h-full" />
           </SliderPrimitive.Track>
-          <SliderPrimitive.Thumb aria-label="色相" className={thumbClass} style={{ background: `hsl(${hsva.h} 100% 50%)` }} />
+          <SliderPrimitive.Thumb aria-label={t("common.ui.color.hue")} className={thumbClass} style={{ background: `hsl(${hsva.h} 100% 50%)` }} />
         </SliderPrimitive.Root>
       </SliderRow>
-      <SliderRow label="透明度" value={alpha}>
+      <SliderRow label={t("common.ui.color.alpha")} value={alpha}>
         <SliderPrimitive.Root
           min={0}
           max={255}
@@ -320,7 +321,7 @@ function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChan
             <SliderPrimitive.Range className="absolute h-full" />
           </SliderPrimitive.Track>
           <SliderPrimitive.Thumb
-            aria-label="透明度"
+            aria-label={t("common.ui.color.alpha")}
             className={thumbClass}
             style={{
               backgroundImage: `linear-gradient(${cssColor({ ...rgb, a: alpha })}, ${cssColor({ ...rgb, a: alpha })}), ${CHECKER}`,
@@ -329,9 +330,9 @@ function ColorPickerPanel({ initial, onChange }: { initial?: FilterColor; onChan
           />
         </SliderPrimitive.Root>
       </SliderRow>
-      <div className="text-xs text-ink-muted">预设</div>
+      <div className="text-xs text-ink-muted">{t("common.ui.color.presets")}</div>
       <ColorPalette
-        colors={PRESETS}
+        colors={presets}
         isSelected={(color) => color.value === rgbToHex(rgb)}
         onPick={(color) => {
           if (color) update({ ...rgbToHsv(hexToRgb(color.value) ?? WHITE), a: 1 });

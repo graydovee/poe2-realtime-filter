@@ -1,17 +1,19 @@
 "use client";
 
-import { SERVER_LABELS } from "../../../lib/desktop";
+import { getServerLabel } from "../../../lib/desktop";
 import type { GameServer, LeagueCatalog } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
 import { Field } from "../ui/field";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
 
 /** 跨服务器导入提示（分享码与方案包共用）。 */
 export function ImportServerNotice({ server, current }: { server: GameServer; current: GameServer }) {
+  const { t, locale } = useI18n();
   if (server === current) return null;
   return (
     <p className="text-sm leading-relaxed text-ink-muted">
-      将导入到{SERVER_LABELS[server]}，导入后切换到这个服务器。
+      {t("manager.importFields.serverNotice", { server: getServerLabel(server, locale) })}
     </p>
   );
 }
@@ -28,11 +30,12 @@ export function ImportLeagueField({
   hint: string;
   onChange: (league: string) => void;
 }) {
+  const { t } = useI18n();
   if (!catalog.leagues.length) return null;
   return (
-    <Field label="导入赛季" hint={hint}>
+    <Field label={t("manager.importFields.leagueLabel")} hint={hint}>
       <Select
-        ariaLabel="导入赛季"
+        ariaLabel={t("manager.importFields.leagueLabel")}
         value={value}
         onValueChange={onChange}
         options={catalog.leagues.map(({ id, label }) => ({ value: id, label }))}
@@ -51,8 +54,9 @@ export function ImportNameField({
   disabled?: boolean;
   onChange: (name: string) => void;
 }) {
+  const { t } = useI18n();
   return (
-    <Field label="本机已有同名方案，改用这个名称">
+    <Field label={t("manager.importFields.conflictNameLabel")}>
       <Input
         maxLength={80}
         value={value}

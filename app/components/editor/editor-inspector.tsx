@@ -2,6 +2,7 @@
 
 import { scrollToModule } from "../../hooks/navigation";
 import { blockKey } from "../../../lib/base-overlays";
+import { useI18n } from "../../hooks/use-i18n";
 import { useActiveEntry } from "../../state/active-entry";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
 import { ruleEffectsPending, shownRuleEffects } from "../../state/editor";
@@ -15,6 +16,7 @@ type SummaryRow = { label: string; value: string; warning?: boolean; jump: () =>
 
 /** 方案摘要：每一行都能跳到对应的模块。 */
 function Summary() {
+  const { t } = useI18n();
   const profile = useAppStore((state) => state.profile);
   const baseRules = useAppStore((state) => state.baseRules);
   const setBaseFilterOpen = useAppStore((state) => state.setBaseFilterOpen);
@@ -27,46 +29,49 @@ function Summary() {
   };
   const rows: SummaryRow[] = [
     {
-      label: "赛季",
-      value: profile.league || "待选择",
+      label: t("editor.inspector.season"),
+      value: profile.league || t("editor.inspector.pending"),
       warning: !profile.league,
       jump: () => scrollToModule("season"),
     },
     {
-      label: "基础过滤器",
-      value: profile.baseFilter?.name ?? (profile.baseFilterHint ? "待选择" : "仅自定义规则"),
+      label: t("editor.inspector.baseFilter"),
+      value: profile.baseFilter?.name ?? (profile.baseFilterHint ? t("editor.inspector.pending") : t("editor.inspector.customOnly")),
       warning: Boolean(profile.baseFilterHint) && !profile.baseFilter,
       jump: jumpToBase,
     },
     {
-      label: "自定义规则",
-      value: `${rules.length} 条 · 启用 ${rules.filter((rule) => rule.enabled).length}`,
+      label: t("editor.inspector.customRules"),
+      value: t("editor.inspector.rulesValue", { count: rules.length, enabled: rules.filter((rule) => rule.enabled).length }),
       jump: () => scrollToModule("rules"),
     },
     {
-      label: "隐藏规则",
-      value: `${rules.filter((rule) => rule.enabled && rule.hidden).length} 条`,
+      label: t("editor.inspector.hiddenRules"),
+      value: t("editor.inspector.hiddenValue", { count: rules.filter((rule) => rule.enabled && rule.hidden).length }),
       jump: () => scrollToModule("rules"),
     },
   ];
   if (edits.length) {
     const editsOn = profile.editsEnabled !== false;
+    const enabled = edits.filter((edit) => edit.enabled).length;
     rows.push({
-      label: "基础规则修改",
+      label: t("editor.inspector.baseEdits"),
       value: editsOn
-        ? `${edits.length} 处 · 启用 ${edits.filter((edit) => edit.enabled).length}` + (invalidEdits ? ` · ${invalidEdits} 处不生效` : "")
-        : `${edits.length} 处 · 已关闭`,
+        ? invalidEdits
+          ? t("editor.inspector.editsValueInvalid", { count: edits.length, enabled, invalid: invalidEdits })
+          : t("editor.inspector.editsValue", { count: edits.length, enabled })
+        : t("editor.inspector.editsOff", { count: edits.length }),
       warning: editsOn && invalidEdits > 0,
       jump: () => scrollToModule("rules"),
     });
   }
   if (profile.baseFilter) {
-    rows.push({ label: "跳过物品", value: `${profile.skippedItemIds.length} 项`, jump: jumpToBase });
+    rows.push({ label: t("editor.inspector.skipped"), value: t("editor.inspector.skippedValue", { count: profile.skippedItemIds.length }), jump: jumpToBase });
   }
 
   return (
-    <section aria-label="方案摘要">
-      <h3 className="mb-1.5 px-1 text-xs font-semibold text-ink-muted">方案摘要</h3>
+    <section aria-label={t("editor.inspector.summaryTitle")}>
+      <h3 className="mb-1.5 px-1 text-xs font-semibold text-ink-muted">{t("editor.inspector.summaryTitle")}</h3>
       <ul className="grid gap-0.5">
         {rows.map((row) => (
           <li key={row.label}>
@@ -89,6 +94,7 @@ function Summary() {
 
 /** 编辑器的检查器：当前选中条目在游戏里的实时效果和方案摘要。保存与预览在顶栏。 */
 export function EditorInspector() {
+  const { t, catalogLocale } = useI18n();
   const base = useAppStore((state) => state.profile.baseFilter);
   const baseInspection = useAppStore((state) => state.baseInspection);
   const customSounds = useAppStore((state) => state.customSounds);
@@ -112,34 +118,34 @@ export function EditorInspector() {
   return (
     <div className="flex h-full flex-col">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        <section aria-label="实时预览" className="space-y-3">
+        <section aria-label={t("editor.inspector.liveTitle")} className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-ink-muted">实时预览</h3>
+            <h3 className="text-xs font-semibold text-ink-muted">{t("editor.inspector.liveTitle")}</h3>
             {(active || baseView) && <SoundPreviewButton sound={sound} file={customFile} base={base} />}
           </div>
           {baseSelected ? (
             activeBase?.kind === "edit" ? (
-              <p className="text-sm text-ink-muted">选中的是一处失效的修改，它不生效。</p>
+              <p className="text-sm text-ink-muted">{t("editor.inspector.staleEdit")}</p>
             ) : baseView ? (
               <>
                 <LootScene effects={baseView.effects} label={baseRule?.label ?? ""} hidden={baseView.hidden} />
                 <EffectSummary effects={baseView.effects} base={editsOn && edit ? base : undefined} />
               </>
             ) : (
-              <p role="status" className="text-sm text-ink-muted">正在读取基础过滤器的规则…</p>
+              <p role="status" className="text-sm text-ink-muted">{t("editor.inspector.readingBase")}</p>
             )
           ) : (
             <>
-              {sourceId && <p className="text-xs text-ink-muted [overflow-wrap:anywhere]">特效来源 · {effectSourceLabel(sourceId)}</p>}
+              {sourceId && <p className="text-xs text-ink-muted [overflow-wrap:anywhere]">{t("editor.inspector.effectSource", { name: effectSourceLabel(sourceId, catalogLocale) })}</p>}
               {awaitingEffects ? (
-                <p role="status" className="text-sm text-ink-muted">正在读取基础过滤器特效…</p>
+                <p role="status" className="text-sm text-ink-muted">{t("editor.inspector.readingEffects")}</p>
               ) : active ? (
                 <>
-                  <LootScene effects={shownEffects} label={active.name || "示例物品"} hidden={active.hidden} />
+                  <LootScene effects={shownEffects} label={active.name || t("editor.inspector.sampleItem")} hidden={active.hidden} />
                   <EffectSummary effects={shownEffects} base={previewBase} />
                 </>
               ) : (
-                <EmptyState compact title="还没有规则" description="新增一条规则后，这里会显示它在游戏里的掉落效果。" />
+                <EmptyState compact title={t("editor.inspector.noRules")} description={t("editor.inspector.noRulesDesc")} />
               )}
             </>
           )}

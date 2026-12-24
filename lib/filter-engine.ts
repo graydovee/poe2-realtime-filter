@@ -4,6 +4,8 @@ import { FALLBACK_SNAPSHOT, getCatalog, marketItemId, type CatalogBundle, type C
 import { CURRENT_GAME_VERSION, VERSION_META, profileGameVersion } from "./versions";
 import { DROP_KEYS, dropInterval, dropLines, rarityInterval, type Interval } from "./drop-conditions";
 import { parseFilterBlocks, soundLine } from "./filter-blocks";
+import { FILTER_ENGINE_TEXT as T } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { marketSource, toExalted } from "./pricing";
 import type {
   BaseOverlay,
@@ -255,6 +257,7 @@ function renamedConditionIssues(
   keyword: "Class" | "BaseType",
   label: string,
   renamed: Record<string, string>,
+  uiLocale: UiLocale = DEFAULT_UI_LOCALE,
 ): string[] {
   const entries = Object.entries(renamed);
   if (!entries.length) return [];
@@ -262,9 +265,7 @@ function renamedConditionIssues(
   return entries.flatMap(([previous, current]) => {
     const found = used.get(previous);
     if (!found) return [];
-    const action = current.includes(" / ") ? `已被游戏拆分为 "${current}"` : `已被游戏改名为 "${current}"`;
-    return [`第 ${found[0]} 行：${label} "${previous}" ${action}，游戏会拒绝加载整份过滤器。基础过滤器需要更新到当前游戏版本。`
-      + (found.length > 1 ? `（共 ${found.length} 行用了旧名字）` : "")];
+    return [T.renamedConditionIssue(found[0], label, previous, current, current.includes(" / "), found.length, uiLocale)];
   });
 }
 
@@ -336,7 +337,8 @@ function validateSafety(
   };
 }
 
-export function generateFilter(profile: FilterProfile, baseline: string | null, inputSnapshot?: MarketSnapshot, options: { includeMarketTimestamp?: boolean; baselineName?: string; distinguishCustom?: boolean } = {}): GeneratedBundle {
+export function generateFilter(profile: FilterProfile, baseline: string | null, inputSnapshot?: MarketSnapshot, options: { includeMarketTimestamp?: boolean; baselineName?: string; distinguishCustom?: boolean; uiLocale?: UiLocale } = {}): GeneratedBundle {
+  const uiLocale = options.uiLocale ?? DEFAULT_UI_LOCALE;
   const standalone = baseline === null;
   const baselineFile = standalone ? "" : options.baselineName ?? baselineFileFor(profile);
   const league = profile.league ?? "Standard";
@@ -353,9 +355,9 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const matched = new Set<string>();
   const applied = new Map<string, { rule: FilterRule; count: number }>();
   const baselineEffectItemIds = new Set(rules.flatMap(({ baselineEffectItemId }) => baselineEffectItemId === undefined ? [] : [baselineEffectItemId]));
-  const inherited = baseline !== null && baselineEffectItemIds.size ? inspectBaseStyles(baseline, baselineEffectItemIds, catalog.version) : {};
+  const inherited = baseline !== null && baselineEffectItemIds.size ? inspectBaseStyles(baseline, baselineEffectItemIds, catalog.version, uiLocale) : {};
   const warnings = Object.values(inherited).flatMap(({ warning }) => warning ? [warning] : []);
-  if (standalone && baselineEffectItemIds.size) warnings.push("跟随基础过滤器的规则使用游戏默认样式。");
+  if (standalone && baselineEffectItemIds.size) warnings.push(T.standaloneFollowBaseline(uiLocale));
   const soundFiles = new Set<string>();
   // 传奇条目是从基底派生的，不在原始目录里；价格表和「整个目录」的价格规则都把它们算上。
   const pricedItems = [...catalog.itemCatalog, ...catalog.uniques];
@@ -427,22 +429,22 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     }
   }
 
-  const defaultDisplay = standalone ? "使用游戏默认显示" : "沿用基础过滤器规则";
-  if (!rawRules.some(inEffect)) warnings.push("当前未启用规则，所有物品" + defaultDisplay + "。");
+  const defaultDisplay = standalone ? T.defaultDisplayStandalone(uiLocale) : T.defaultDisplayBase(uiLocale);
+  if (!rawRules.some(inEffect)) warnings.push(T.noEnabledRules(defaultDisplay, uiLocale));
   const unused = rules.filter((rule) => !applied.has(rule.id) && !coveredRules.some((entry) => entry.ruleId === rule.id)).map((rule) => rule.name);
-  if (unused.length) warnings.push(unused.join("、") + " 没有命中任何物品（价格区间或物品选择可能为空）。");
+  if (unused.length) warnings.push(T.unusedRules(unused, uiLocale));
   if (!snapshot.rates || snapshot.source === FALLBACK_SNAPSHOT.source) {
-    warnings.push("当前赛季缺少有效报价或汇率，带价格条件的规则不会生效，未匹配的物品" + defaultDisplay + "。");
+    warnings.push(T.noMarketRates(defaultDisplay, uiLocale));
   }
-  if (unpriced > 0) warnings.push(unpriced + " 个可匹配物品没有可靠当日价格，不会被价格条件命中。");
-  if (ambiguous > 0) warnings.push(ambiguous + " 个类别/歧义匹配项" + defaultDisplay + "。");
-  if (skipped.size) warnings.push("跳过物品里的 " + skipped.size + " 件物品不参与自定义规则，保持基础过滤器效果。");
+  if (unpriced > 0) warnings.push(T.unpricedItems(unpriced, uiLocale));
+  if (ambiguous > 0) warnings.push(T.ambiguousItems(ambiguous, defaultDisplay, uiLocale));
+  if (skipped.size) warnings.push(T.skippedItems(skipped.size, uiLocale));
   if (baseline !== null) {
     const version = neversinkVersion(baseline);
     const refVersion = catalog.neversinkReferenceVersion;
     const refParsed = parseVersion(refVersion);
     if (version && refParsed && olderVersion(version, refParsed)) {
-      warnings.push("基础过滤器是 NeverSink " + version.raw + "，比应用内置的参考版本 " + refVersion + " 旧。游戏更新后，旧版里可能有已经改名或删除的类别和物品。");
+      warnings.push(T.olderNeversink(version.raw, refVersion, uiLocale));
     }
   }
 
@@ -475,7 +477,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     }
   }
   const baseText = parsed && byBlock.size ? applyOverlays(parsed, byBlock) : baseline;
-  warnings.push(...overlayWarnings(overlays, states, baseName));
+  warnings.push(...overlayWarnings(overlays, states, baseName, uiLocale));
   // 改成隐藏的规则会命中高价值物品时，按隐藏了这些物品处理。在替换后的文本上模拟，改过条件的修改也算得准。
   const editedHidden: Array<{ item: ItemDefinition; exaltedValue?: number }> = [];
   if (baseline !== null && hiddenBlocks.size && snapshot.rates) {
@@ -506,8 +508,8 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const baselineIssues = baseline === null
     ? []
     : [
-        ...renamedConditionIssues(filterFile, "Class", "物品类别", catalog.renamedItemClasses),
-        ...renamedConditionIssues(filterFile, "BaseType", "物品基底", catalog.renamedBaseTypes),
+        ...renamedConditionIssues(filterFile, "Class", T.renamedClassLabel(uiLocale), catalog.renamedItemClasses, uiLocale),
+        ...renamedConditionIssues(filterFile, "BaseType", T.renamedBaseTypeLabel(uiLocale), catalog.renamedBaseTypes, uiLocale),
       ];
   const safetyReport = validateSafety(catalog, baselineFile, baseText ?? "", hidden, skipped, warnings, coveredRules, snapshot.rates?.divineToExalted, baselineIssues, editedHidden);
   return {

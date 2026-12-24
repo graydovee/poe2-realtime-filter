@@ -1,0 +1,176 @@
+{
+  "toolbar": {
+    "itemAria": "物品",
+    "items": {
+      "waystone": "换界石",
+      "tablet": "碑牌"
+    },
+    "regexLang": {
+      "aria": "正则语言",
+      "tooltip": "选择游戏客户端语言（决定生成的仓库搜索正则文本）",
+      "followUi": "跟随界面（{{lang}}）",
+      "followUiShort": "跟随界面",
+      "cn": "简体中文",
+      "tw": "繁體中文",
+      "us": "English",
+      "short": {
+        "cn": "简中",
+        "tw": "繁中",
+        "us": "EN"
+      }
+    },
+    "charCountTooltip": "当前生成的仓库搜索正则字数",
+    "charCountOverTooltip": "超出游戏搜索框 {{limit}} 字上限，粘贴后会被截断",
+    "openTrade": "打开集市",
+    "copyRegex": "复制正则",
+    "clearConditions": "清空条件"
+  },
+  "saved": {
+    "title": "常用条件",
+    "saveButton": "保存条件",
+    "loadFailed": "常用条件读取失败。",
+    "empty": "还没有保存的条件。",
+    "footerHint": "「保存条件」保存当前物品（{{item}}）的全部条件；点击条目即复原为该组条件。",
+    "applyAria": "复原常用条件 {{name}}",
+    "moreAria": "常用条件 {{name}} 的更多操作",
+    "updateToCurrent": "更新为当前条件",
+    "rename": "重命名",
+    "delete": "删除",
+    "summaryAdvanced": "高级 · {{count}} 组",
+    "summarySimple": "简单 · {{count}} 条词缀",
+    "dialog": {
+      "saveTitle": "保存条件",
+      "saveDesc": "保存当前物品的全部条件，之后可在「常用条件」面板中复原。",
+      "renameTitle": "重命名条件",
+      "removeTitle": "删除常用条件「{{name}}」？",
+      "removeDesc": "删除后无法恢复。",
+      "nameLabel": "名称",
+      "overwrite": "覆盖",
+      "overwriteWarning": "已经有同名的常用条件「{{name}}」，覆盖会替换它保存的条件。"
+    }
+  },
+  "fixed": {
+    "title": "固定条件",
+    "thresholds": "数值门槛",
+    "unlimited": "不限",
+    "roundToTen": "门槛向下取整到十位",
+    "roundToTenTitle": "门槛向下取整到十位，正则更短",
+    "minAria": "{{label}}最小值",
+    "maxAria": "{{label}}最大值",
+    "includeExcludeAria": "{{label}}是包括还是排除",
+    "include": "包括",
+    "exclude": "排除",
+    "any": "不限",
+    "onlyFlag": "只要{{label}}",
+    "excludeFlag": "排除{{label}}",
+    "priceNote": "价格备注",
+    "amount": "金额",
+    "amountHint": "按仓库备注里的 ~b/o 价格筛选"
+  },
+  "groups": {
+    "title": "词缀组合",
+    "groupLabel": "第 {{index}} 组",
+    "groupTypeAria": "第 {{index}} 组词缀之间的组合方式",
+    "currentGroup": "当前组",
+    "setCurrentGroup": "设为当前组",
+    "deleteGroupAria": "删除第 {{index}} 组",
+    "emptyActive": "在词缀列表里点词缀文字，加入这一组。",
+    "emptyInactive": "这一组还没有词缀。",
+    "removeFromGroupAria": "从第 {{index}} 组移出：{{label}}",
+    "addGroup": "添加一组",
+    "types": {
+      "all": "且",
+      "any": "或",
+      "not": "非"
+    }
+  },
+  "mods": {
+    "title": "词缀",
+    "modeLabel": "条件模式",
+    "modeAria": "条件模式",
+    "modes": {
+      "simple": "简单",
+      "advanced": "高级"
+    },
+    "searchAria": "搜索词缀",
+    "searchPlaceholder": "搜索简中、繁中或英文词缀",
+    "affix": {
+      "prefix": "前缀",
+      "suffix": "后缀"
+    },
+    "negative": "负面",
+    "advancedHint": "点词缀文字加入或移出当前组，数值行限的是它在当前组里的数值；右侧的数字是它所在的组，点数字移出。",
+    "selectedAria": "已选词缀",
+    "emptyTitle": "没有匹配的词缀",
+    "emptyDesc": "换一个关键词，或减少筛选条件。",
+    "valueLabel": "数值",
+    "minAria": "{{text}}的最小值",
+    "maxAria": "{{text}}的最大值",
+    "chipRemoveInclude": "取消包含：{{label}}",
+    "chipRemoveExclude": "取消排除：{{label}}",
+    "rowAction": {
+      "removeFromGroup": "从当前组移出：{{text}}",
+      "uninclude": "取消包含：{{text}}",
+      "addToGroup": "加入当前组：{{text}}",
+      "include": "包含：{{text}}"
+    },
+    "removeFromGroupBtnAria": "从第 {{index}} 组（{{type}}）移出：{{text}}",
+    "excludeBtnAria": "排除：{{text}}",
+    "unexcludeBtnAria": "取消排除：{{text}}"
+  },
+  "inspector": {
+    "regexTitle": "正则",
+    "regexDesc": "复制到游戏仓库的搜索框。",
+    "regexAria": "正则",
+    "regexPlaceholder": "选择条件后生成正则。",
+    "tooLongAlert": "超出游戏搜索框上限，粘贴后会被截断。",
+    "copyRegex": "复制正则",
+    "tradeTitle": "集市",
+    "leagueLabel": "赛季",
+    "leagueAria": "集市赛季",
+    "loadingLeagues": "读取中…",
+    "tradeStatusLabel": "交易方式",
+    "tradeStatusAria": "交易方式",
+    "openTrade": "打开集市",
+    "tradeHint": "在系统默认的浏览器里按当前条件搜索，需在浏览器里登录过集市。",
+    "matchTitle": "匹配方式",
+    "matchAria": "包含的词缀之间的匹配方式",
+    "matchAll": "全部满足",
+    "matchAny": "任一满足",
+    "matchHint": "匹配方式仅作用于包含的词缀；固定条件和排除的词缀始终生效。",
+    "tradeStatuses": {
+      "securable": "即时买断",
+      "available": "即时买断或当面交易",
+      "onlineleague": "当面交易（联赛内在线）",
+      "online": "当面交易（在线）",
+      "any": "不限"
+    }
+  },
+  "toast": {
+    "copied": "正则已复制",
+    "copiedTooLong": "正则已复制，超出游戏搜索框上限 {{limit}} 个字符",
+    "copyFailed": "复制失败，请在正则里手动选择复制",
+    "tradeOpened": "已在浏览器打开集市（{{server}}，{{league}}）",
+    "tradeSkipped": "未带上的条件：{{names}}",
+    "tradeLeaguesFallback": "集市的赛季表暂时读不到，按选过的赛季打开",
+    "tradeOpenedWithNotes": "{{opened}}。{{notes}}。",
+    "tradeOpenedSimple": "{{opened}}。",
+    "tradeOpenFailed": "无法打开集市：{{error}}",
+    "savedFailed": "{{verb}}常用条件失败：{{error}}",
+    "savedOverwritten": "已覆盖常用条件「{{name}}」",
+    "savedCreated": "已保存常用条件「{{name}}」",
+    "applied": "已复原「{{name}}」",
+    "appliedDropped": "已复原「{{name}}」，{{count}} 条词缀表里已经没有的词缀没有带上",
+    "renamed": "名称已更新",
+    "updated": "「{{name}}」已更新为当前条件",
+    "removed": "已删除常用条件「{{name}}」",
+    "listJoiner": "、",
+    "noteJoiner": "；"
+  },
+  "verbs": {
+    "overwrite": "覆盖",
+    "save": "保存",
+    "update": "更新",
+    "delete": "删除"
+  }
+}

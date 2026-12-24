@@ -4,6 +4,7 @@ import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "reac
 import { PanelRightClose, PanelRightOpen, X } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { toggleInspectorForViewport, useAppStore, useDockedInspector, useDualRightDock } from "../../state/store";
 import { EditorInspector } from "../editor/editor-inspector";
 import { ManagerInspector } from "../manager/manager-inspector";
@@ -24,6 +25,7 @@ function InspectorBody() {
 
 /** 停靠在右侧的检查器：拖动左侧分隔条或在其上按左右方向键调整宽度。 */
 function DockedInspector({ rightOffset }: { rightOffset: number }) {
+  const { t } = useI18n();
   const width = useAppStore((state) => state.inspectorWidth);
   const setWidth = useAppStore((state) => state.setInspectorWidth);
   const [dragging, setDragging] = useState(false);
@@ -64,11 +66,11 @@ function DockedInspector({ rightOffset }: { rightOffset: number }) {
   };
 
   return (
-    <aside aria-label="检查器" className="relative flex shrink-0 flex-col border-l border-line bg-surface" style={{ width }}>
+    <aside aria-label={t("common.inspector.title")} className="relative flex shrink-0 flex-col border-l border-line bg-surface" style={{ width }}>
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="调整检查器宽度"
+        aria-label={t("common.inspector.resizeAria")}
         aria-valuenow={width}
         aria-valuemin={MIN_WIDTH}
         aria-valuemax={MAX_WIDTH}
@@ -78,7 +80,7 @@ function DockedInspector({ rightOffset }: { rightOffset: number }) {
         onKeyDown={onKeyDown}
         className="absolute inset-y-0 -left-1.5 z-sticky w-3 cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-transparent after:transition-colors hover:after:bg-gold/60 focus-visible:after:bg-gold"
       />
-      <InspectorHeader title="检查器" onClose={() => useAppStore.getState().setInspectorOpen(false)} />
+      <InspectorHeader title={t("common.inspector.title")} onClose={() => useAppStore.getState().setInspectorOpen(false)} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <InspectorBody />
       </div>
@@ -88,6 +90,7 @@ function DockedInspector({ rightOffset }: { rightOffset: number }) {
 
 /** 宽窗口停靠在右侧；窄窗口默认收起，点按钮后从侧边滑出。 */
 export function InspectorDock() {
+  const { t } = useI18n();
   const docked = useDockedInspector();
   const dual = useDualRightDock();
   const open = useAppStore((state) => state.inspectorOpen);
@@ -102,8 +105,8 @@ export function InspectorDock() {
   if (!peek) return null;
   return (
     <Dialog open onOpenChange={setPeek}>
-      <SheetContent aria-label="检查器" hideClose>
-        <InspectorHeader title="检查器" onClose={() => setPeek(false)} />
+      <SheetContent aria-label={t("common.inspector.title")} hideClose>
+        <InspectorHeader title={t("common.inspector.title")} onClose={() => setPeek(false)} />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <InspectorBody />
         </div>
@@ -113,16 +116,17 @@ export function InspectorDock() {
 }
 
 export function InspectorToggleButton() {
+  const { t } = useI18n();
   const docked = useDockedInspector();
   const open = useAppStore((state) => state.inspectorOpen);
   const peek = useAppStore((state) => state.inspectorPeek);
   const shown = docked ? open : peek;
   return (
-    <Tooltip label={shown ? "收起检查器（Ctrl+\\）" : "展开检查器（Ctrl+\\）"}>
+    <Tooltip label={shown ? t("common.inspector.collapseTooltip") : t("common.inspector.expandTooltip")}>
       <Button
         variant="ghost"
         size="icon"
-        aria-label={shown ? "收起检查器" : "展开检查器"}
+        aria-label={shown ? t("common.inspector.collapse") : t("common.inspector.expand")}
         aria-pressed={shown}
         onClick={toggleInspectorForViewport}
         className={cn(shown ? "bg-surface-3/80 text-gold-bright hover:text-gold-bright" : "text-ink-muted")}
@@ -134,11 +138,12 @@ export function InspectorToggleButton() {
 }
 
 export function InspectorHeader({ title, onClose }: { title: string; onClose?: () => void }) {
+  const { t } = useI18n();
   return (
     <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line pr-2 pl-4">
       <h2 className="text-sm font-semibold text-ink">{title}</h2>
       {onClose && (
-        <IconButton label="收起检查器" size="icon-sm" onClick={onClose}>
+        <IconButton label={t("common.inspector.collapse")} size="icon-sm" onClick={onClose}>
           <X aria-hidden="true" />
         </IconButton>
       )}

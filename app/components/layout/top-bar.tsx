@@ -1,16 +1,19 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowLeft, Megaphone, Pencil, Search } from "lucide-react";
+import { ArrowLeft, Check, Globe, Megaphone, Pencil, Search } from "lucide-react";
 
 import { ANNOUNCEMENTS, activeAnnouncements, unreadAnnouncements } from "../../../lib/announcements";
-import { requestLeaveEditor } from "../../hooks/use-shortcuts";
-import { SERVER_LABELS } from "../../../lib/desktop";
+import { getServerLabel } from "../../../lib/desktop";
+import { UI_LOCALES, UI_LOCALE_AUTONYMS } from "../../../lib/i18n/locale";
 import type { GameServer } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
+import { requestLeaveEditor } from "../../hooks/use-shortcuts";
 import { useAppStore } from "../../state/store";
 import { DesktopUpdate } from "../desktop-update";
 import { Badge, StatusDot } from "../ui/badge";
 import { Button } from "../ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Kbd } from "../ui/kbd";
 import { SegmentedControl } from "../ui/segmented";
 import { Separator } from "../ui/separator";
@@ -18,48 +21,80 @@ import { Tooltip } from "../ui/tooltip";
 import { AiToggleButton } from "./ai-dock";
 import { InspectorToggleButton } from "./inspector";
 
-const SERVERS = Object.entries(SERVER_LABELS).map(([value, label]) => ({ value: value as GameServer, label }));
+const SERVER_KEYS: readonly GameServer[] = ["international", "tencent"];
 
 /** 服务器属于过滤器方案设置：在过滤器方案和地图碑牌工具里可切换，编辑中只读，避免编辑途中换环境。 */
 function ServerControl() {
+  const { t, locale } = useI18n();
   const view = useAppStore((state) => state.view);
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);
   const profileServer = useAppStore((state) => state.profile.server) ?? "international";
   const selectServer = useAppStore((state) => state.selectServer);
+  const servers = SERVER_KEYS.map((value) => ({ value, label: getServerLabel(value, locale) }));
 
   if (view === "editor") {
     return (
-      <Tooltip label="服务器在过滤器方案里切换，编辑中不可更改">
+      <Tooltip label={t("common.topBar.serverEditorTooltip")}>
         <Badge tone="muted" className="h-7 px-2 text-xs">
-          {SERVER_LABELS[profileServer]}
+          {getServerLabel(profileServer, locale)}
         </Badge>
       </Tooltip>
     );
   }
   return (
     <SegmentedControl
-      ariaLabel="游戏服务器"
+      ariaLabel={t("common.topBar.serverAria")}
       value={library?.server ?? "international"}
       onValueChange={(server) => void selectServer(server)}
-      options={SERVERS}
+      options={servers}
       disabled={busy || !library}
     />
   );
 }
 
-/** 顶栏里平级的两个界面。当前界面的名字是标题，另一个是切换过去的按钮。 */
-const TOP_LEVEL_VIEWS = [
-  { id: "manager", label: "过滤器方案" },
-  { id: "regex", label: "地图碑牌工具" },
-] as const;
+function LanguageMenu() {
+  const { t, locale, setUiLocale } = useI18n();
+  return (
+    <DropdownMenu>
+      <Tooltip label={t("common.topBar.language")}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-ink-muted"
+            aria-label={t("common.topBar.language")}
+          >
+            <Globe aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end">
+        {UI_LOCALES.map((entry) => (
+          <DropdownMenuItem key={entry} onSelect={() => setUiLocale(entry)}>
+            <span className="flex w-4 shrink-0 items-center justify-center">
+              {locale === entry && <Check aria-hidden="true" className="size-3.5 text-gold-bright" />}
+            </span>
+            <span>{UI_LOCALE_AUTONYMS[entry]}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
+/** 顶栏里平级的两个界面。当前界面的名字是标题，另一个是切换过去的按钮。 */
 function TopLevelNavigation() {
+  const { t } = useI18n();
   const view = useAppStore((state) => state.view);
   const setView = useAppStore((state) => state.setView);
+  const topLevelViews = [
+    { id: "manager", label: t("common.nav.manager") },
+    { id: "regex", label: t("common.nav.regex") },
+  ] as const;
   return (
-    <nav aria-label="界面" className="flex min-w-0 items-center gap-0.5">
-      {TOP_LEVEL_VIEWS.map((entry) =>
+    <nav aria-label={t("common.nav.ariaLabel")} className="flex min-w-0 items-center gap-0.5">
+      {topLevelViews.map((entry) =>
         entry.id === view ? (
           <h1 key={entry.id} aria-current="page" className="truncate whitespace-nowrap px-2.5 text-sm font-semibold text-ink">
             {entry.label}
@@ -76,6 +111,7 @@ function TopLevelNavigation() {
 
 /** 编辑器里的顶栏上下文：返回过滤器方案的按钮和方案名。 */
 function EditorContext() {
+  const { t } = useI18n();
   const schemeName = useAppStore((state) => state.schemeName);
   const schemeId = useAppStore((state) => state.schemeId);
   const dirty = useAppStore((state) => state.dirty);
@@ -89,11 +125,11 @@ function EditorContext() {
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <Button variant="ghost" size="sm" className="-ml-1.5 shrink-0 text-ink-muted" onClick={requestLeaveEditor}>
         <ArrowLeft aria-hidden="true" />
-        过滤器方案
+        {t("common.nav.manager")}
       </Button>
       <Separator />
       {/* 点方案名修改名称和描述；未保存的新方案还没有这两项，点了直接去保存。 */}
-      <Tooltip label={schemeId ? "修改名称和描述" : "保存新方案"}>
+      <Tooltip label={schemeId ? t("common.topBar.editSchemeInfo") : t("common.topBar.saveNewScheme")}>
         <Button
           variant="ghost"
           disabled={schemeBusy}
@@ -101,23 +137,23 @@ function EditorContext() {
           className="h-auto min-w-0 max-w-full shrink gap-1.5 px-1.5 py-1 font-semibold text-ink"
         >
           <Pencil aria-hidden="true" className="text-ink-faint" />
-          <span className="min-w-0 truncate">{schemeName || "未命名方案"}</span>
+          <span className="min-w-0 truncate">{schemeName || t("common.topBar.unnamedScheme")}</span>
         </Button>
       </Tooltip>
       {!schemeId ? (
         <Badge tone="muted" className={badgeClassName}>
           <StatusDot tone="muted" />
-          新方案
+          {t("common.topBar.statusNew")}
         </Badge>
       ) : dirty ? (
         <Badge tone="gold" className={badgeClassName}>
           <StatusDot tone="gold" />
-          未保存
+          {t("common.topBar.statusUnsaved")}
         </Badge>
       ) : (
         <Badge tone="muted" className={badgeClassName}>
           <StatusDot tone="sage" />
-          已保存
+          {t("common.topBar.statusSaved")}
         </Badge>
       )}
     </div>
@@ -125,6 +161,7 @@ function EditorContext() {
 }
 
 export function TopBar() {
+  const { t } = useI18n();
   const view = useAppStore((state) => state.view);
   const setPaletteOpen = useAppStore((state) => state.setPaletteOpen);
   const dismissedAnnouncementIds = useAppStore((state) => state.dismissedAnnouncementIds);
@@ -144,12 +181,12 @@ export function TopBar() {
         <Separator />
         <DesktopUpdate />
         {hasAnnouncements && (
-          <Tooltip label={hasUnreadAnnouncement ? "查看公告（有未读）" : "查看公告"}>
+          <Tooltip label={hasUnreadAnnouncement ? t("common.topBar.announcementsUnread") : t("common.topBar.announcements")}>
             <Button
               variant="ghost"
               size="icon-sm"
               className="relative text-ink-muted"
-              aria-label="查看公告"
+              aria-label={t("common.topBar.announcements")}
               onClick={() => openAnnouncements("all")}
             >
               <Megaphone aria-hidden="true" />
@@ -159,16 +196,17 @@ export function TopBar() {
             </Button>
           </Tooltip>
         )}
-        <Tooltip label="命令面板">
+        <LanguageMenu />
+        <Tooltip label={t("common.topBar.commandPalette")}>
           <Button
             variant="ghost"
             size="sm"
             className="text-ink-muted"
-            aria-label="打开命令面板"
+            aria-label={t("common.topBar.openCommandPalette")}
             onClick={() => setPaletteOpen(true)}
           >
             <Search aria-hidden="true" />
-            <span className="hidden md:inline">搜索</span>
+            <span className="hidden md:inline">{t("common.topBar.search")}</span>
             <span className="hidden items-center gap-1 lg:flex">
               <Kbd>Ctrl</Kbd>
               <Kbd>K</Kbd>

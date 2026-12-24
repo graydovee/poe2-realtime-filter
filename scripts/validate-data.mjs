@@ -128,7 +128,7 @@ for (const version of SUPPORTED_VERSIONS) {
   }
 
   const stashRegex = JSON.parse(fs.readFileSync(path.join(dir, "stash-regex.json"), "utf8"));
-  const LOCALES = ["tw", "cn"];
+  const LOCALES = ["cn", "tw", "us"];
   const isText = (value) => typeof value === "string" && value.length > 0;
   if (!isText(stashRegex.version)) problems.push(tag + "stash regex: version must be a non-empty string");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(stashRegex.captured ?? "")) problems.push(tag + "stash regex: captured must be a date YYYY-MM-DD");
@@ -136,7 +136,7 @@ for (const version of SUPPORTED_VERSIONS) {
     if (Array.isArray(value)) return value.forEach((entry, index) => walkLocales(entry, where + "[" + index + "]"));
     if (!value || typeof value !== "object") return;
     const keys = Object.keys(value);
-    if (keys.length === 2 && LOCALES.every((locale) => keys.includes(locale))) {
+    if (keys.length === LOCALES.length && LOCALES.every((locale) => keys.includes(locale))) {
       for (const locale of LOCALES) {
         if (isText(value[locale])) continue;
         for (const [option, text] of Object.entries(value[locale] ?? {})) if (!isText(text)) problems.push(tag + "stash regex: " + where + "." + locale + "." + option + " must be a non-empty string");
@@ -166,7 +166,16 @@ for (const version of SUPPORTED_VERSIONS) {
         for (const locale of LOCALES) if (!prop.template?.[locale]?.includes("##")) problems.push(tag + "stash regex: " + item + "." + key + " template." + locale + " needs a ## placeholder");
       }
     }
-    const domains = new Set((table.domains ?? []).map((domain) => domain.key));
+    const domains = new Set();
+    for (const domain of table.domains ?? []) {
+      if (!isText(domain?.key)) problems.push(tag + "stash regex: " + item + " domain key must be a non-empty string");
+      else domains.add(domain.key);
+      for (const locale of LOCALES) {
+        if (!isText(domain?.label?.[locale])) {
+          problems.push(tag + "stash regex: " + item + " domain " + domain?.key + " label." + locale + " must be a non-empty string");
+        }
+      }
+    }
     const ids = new Set();
     if (!Array.isArray(table.mods) || !table.mods.length) problems.push(tag + "stash regex: " + item + " needs mods");
     for (const mod of table.mods ?? []) {
@@ -199,6 +208,19 @@ for (const version of SUPPORTED_VERSIONS) {
   summaries.push(version + ": " + catalog.items.length + " items, " + (stashRegex.items?.waystone?.mods.length ?? 0) + " ws / " + (stashRegex.items?.tablet?.mods.length ?? 0) + " tab mods");
 }
 
+const UI_LOCALES = ["zh-CN", "zh-TW", "en-US"];
+const checkLocalizedString = (value, label) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    problems.push(label + " must be a localized object { zh-CN, zh-TW, en-US }");
+    return;
+  }
+  for (const locale of UI_LOCALES) {
+    if (typeof value[locale] !== "string" || value[locale].trim().length === 0) {
+      problems.push(label + "." + locale + " must be a non-empty string");
+    }
+  }
+};
+
 const defaultRules = JSON.parse(fs.readFileSync(path.join(root, "data", "default-rules.json"), "utf8")).rules || [];
 if (defaultRules.length !== 4) problems.push("default rules: expected 4 price tiers, found " + defaultRules.length);
 const tiers = [["default-exalted", "exalted"], ["default-chaos", "chaos"], ["default-annulment", "annulment"], ["default-divine", "divine"]];
@@ -207,6 +229,7 @@ defaultRules.forEach((rule, index) => {
   if (!rule.id || ruleIds.has(rule.id)) problems.push("default rules: duplicate id " + rule.id);
   ruleIds.add(rule.id);
   if (!rule.name || typeof rule.enabled !== "boolean" || typeof rule.hidden !== "boolean") problems.push("default rules: incomplete " + rule.id);
+  checkLocalizedString(rule.localeNames, "default rules: " + rule.id + ".localeNames");
   if (!Array.isArray(rule.target?.itemIds) || rule.target.itemIds.length !== 0) problems.push("default rules: price tier must not select items " + rule.id);
   if (rule.autoRange !== undefined) problems.push("default rules: price tiers are ordinary ranges, no autoRange " + rule.id);
   const [expectedId, unit] = tiers[index] ?? [];
@@ -230,8 +253,10 @@ if (!Array.isArray(announcements)) {
       problems.push("announcements: duplicate or empty id " + String(entry?.id));
     }
     if (entry?.id) announcementIds.add(entry.id);
-    if (!entry?.title || typeof entry.title !== "string") problems.push("announcements: missing title " + entry?.id);
-    if (!entry?.summary || typeof entry.summary !== "string") problems.push("announcements: missing summary " + entry?.id);
+    if (entry?.badge !== undefined) checkLocalizedString(entry.badge, "announcements: " + entry?.id + ".badge");
+    checkLocalizedString(entry?.title, "announcements: " + entry?.id + ".title");
+    checkLocalizedString(entry?.summary, "announcements: " + entry?.id + ".summary");
+    if (entry?.note !== undefined) checkLocalizedString(entry.note, "announcements: " + entry?.id + ".note");
     if (!entry?.publishedAt || typeof entry.publishedAt !== "string") problems.push("announcements: missing publishedAt " + entry?.id);
     if (entry?.startsAt !== undefined && Number.isNaN(Date.parse(entry.startsAt))) {
       problems.push("announcements: invalid startsAt " + entry?.id);
@@ -242,14 +267,89 @@ if (!Array.isArray(announcements)) {
     if (!Array.isArray(entry?.sections) || entry.sections.length === 0) {
       problems.push("announcements: missing sections " + entry?.id);
     } else {
-      for (const section of entry.sections) {
-        if (!section?.title || !Array.isArray(section.items) || section.items.length === 0) {
+      entry.sections.forEach((section, sIdx) => {
+        checkLocalizedString(section?.title, "announcements: " + entry?.id + ".sections[" + sIdx + "].title");
+        if (!Array.isArray(section?.items) || section.items.length === 0) {
           problems.push("announcements: incomplete section in " + entry?.id);
         }
-        for (const item of section?.items ?? []) {
-          if (!item?.text || typeof item.text !== "string") {
-            problems.push("announcements: empty section item text in " + entry?.id);
+        (section?.items ?? []).forEach((item, iIdx) => {
+          if (item?.label !== undefined) {
+            checkLocalizedString(item.label, "announcements: " + entry?.id + ".sections[" + sIdx + "].items[" + iIdx + "].label");
           }
+          checkLocalizedString(item?.text, "announcements: " + entry?.id + ".sections[" + sIdx + "].items[" + iIdx + "].text");
+        });
+      });
+    }
+  }
+}
+
+const LOCALE_NAMESPACES = ["common", "manager", "regex", "editor", "ai"];
+const localesDir = path.join(root, "locales");
+const extractPlaceholders = (text) => [...new Set([...text.matchAll(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g)].map((m) => m[1]))].sort();
+const flattenLocaleTree = (node, prefix, out, label) => {
+  if (!node || typeof node !== "object" || Array.isArray(node)) {
+    problems.push(label + ": expected object at " + (prefix || "<root>"));
+    return;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    const fullKey = prefix ? prefix + "." + key : key;
+    if (typeof value === "string") {
+      if (value.trim().length === 0) problems.push(label + ": empty string at " + fullKey);
+      out.set(fullKey, value);
+    } else if (value && typeof value === "object" && !Array.isArray(value)) {
+      flattenLocaleTree(value, fullKey, out, label);
+    } else {
+      problems.push(label + ": unsupported value type at " + fullKey);
+    }
+  }
+};
+let localeNamespacesChecked = 0;
+if (fs.existsSync(localesDir)) {
+  for (const ns of LOCALE_NAMESPACES) {
+    const files = UI_LOCALES.map((locale) => ({
+      locale,
+      file: path.join(localesDir, locale, ns + ".json"),
+    }));
+    const existing = files.filter((entry) => fs.existsSync(entry.file));
+    if (existing.length === 0) continue;
+    localeNamespacesChecked += 1;
+    if (existing.length !== UI_LOCALES.length) {
+      const missing = files.filter((entry) => !fs.existsSync(entry.file)).map((entry) => entry.locale);
+      problems.push("locales/" + ns + ".json: missing locale files for " + missing.join(", "));
+      continue;
+    }
+    const maps = new Map();
+    for (const { locale, file } of files) {
+      let parsed;
+      try {
+        parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch (error) {
+        problems.push("locales/" + locale + "/" + ns + ".json: invalid JSON (" + error.message + ")");
+        continue;
+      }
+      const flat = new Map();
+      flattenLocaleTree(parsed, "", flat, "locales/" + locale + "/" + ns + ".json");
+      maps.set(locale, flat);
+    }
+    if (maps.size !== UI_LOCALES.length) continue;
+    const baseLocale = UI_LOCALES[0];
+    const baseMap = maps.get(baseLocale);
+    for (const locale of UI_LOCALES.slice(1)) {
+      const otherMap = maps.get(locale);
+      for (const [key, baseValue] of baseMap) {
+        if (!otherMap.has(key)) {
+          problems.push("locales/" + locale + "/" + ns + ".json: missing key " + key);
+          continue;
+        }
+        const baseVars = extractPlaceholders(baseValue);
+        const otherVars = extractPlaceholders(otherMap.get(key));
+        if (baseVars.join(",") !== otherVars.join(",")) {
+          problems.push("locales/" + locale + "/" + ns + ".json: placeholder mismatch at " + key + " (expected [" + baseVars.join(", ") + "], found [" + otherVars.join(", ") + "])");
+        }
+      }
+      for (const key of otherMap.keys()) {
+        if (!baseMap.has(key)) {
+          problems.push("locales/" + locale + "/" + ns + ".json: extra key " + key + " not present in " + baseLocale);
         }
       }
     }
@@ -260,4 +360,4 @@ if (problems.length) {
   for (const problem of problems) console.error("FAIL: " + problem);
   process.exit(1);
 }
-console.log("data validation: ok (" + summaries.join(" | ") + ", " + defaultRules.length + " default rules, " + (Array.isArray(announcements) ? announcements.length : 0) + " announcements)");
+console.log("data validation: ok (" + summaries.join(" | ") + ", " + defaultRules.length + " default rules, " + (Array.isArray(announcements) ? announcements.length : 0) + " announcements" + (localeNamespacesChecked ? ", " + localeNamespacesChecked + " locale namespaces" : "") + ")");

@@ -6,11 +6,13 @@ import {
   DROP_KEYS,
   DROP_OPERATORS,
   RARITIES,
-  RARITY_LABELS,
   dropConditionsIssue,
+  getDropFieldLabel,
+  getRarityLabel,
   supportsDropField,
 } from "../../lib/drop-conditions";
 import type { DropConditions, DropField, DropNumber, DropOperator, FilterRule, ItemRarity } from "../../lib/types";
+import { useI18n } from "../hooks/use-i18n";
 import { useAppStore } from "../state/store";
 import { CopyPasteButtons } from "./editor/copy-paste-buttons";
 import { Button } from "./ui/button";
@@ -27,10 +29,11 @@ export function DropConditionsEditor({
   rule: FilterRule;
   onChange: (patch: Partial<FilterRule["target"]>) => void;
 }) {
+  const { t, locale } = useI18n();
   const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
   const catalog = getCatalog(gameVersion);
   const drop = rule.target.dropConditions ?? {};
-  const issue = dropConditionsIssue(rule, gameVersion);
+  const issue = dropConditionsIssue(rule, gameVersion, locale);
   const invalidStackIds = drop.stackSize?.enabled
     ? rule.target.itemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
     : [];
@@ -40,7 +43,7 @@ export function DropConditionsEditor({
   }
 
   function numberControl(field: DropField) {
-    const label = DROP_FIELDS[field].label;
+    const label = getDropFieldLabel(field, locale);
     const setting = drop[field];
     const enabled = setting?.enabled ?? false;
     const bounds = setting?.bounds.length ? setting.bounds : [{ op: ">=" as const, value: 1 }];
@@ -60,14 +63,14 @@ export function DropConditionsEditor({
               <div key={index} className="grid grid-cols-[minmax(4rem,0.7fr)_minmax(0,1fr)_auto] items-center gap-2">
                 <Select
                   value={bound.op}
-                  ariaLabel={`${label}比较方式 ${index + 1}`}
+                  ariaLabel={t("editor.drop.compareAria", { label, index: index + 1 })}
                   options={DROP_OPERATORS.map((op) => ({ value: op, label: op }))}
                   onValueChange={(op) =>
                     setNumber({ enabled, bounds: bounds.map((entry, i) => (i === index ? { ...entry, op: op as DropOperator } : entry)) })
                   }
                 />
                 <Input
-                  aria-label={`${label}数值 ${index + 1}`}
+                  aria-label={t("editor.drop.valueAria", { label, index: index + 1 })}
                   type="number"
                   min={0}
                   max={2147483647}
@@ -78,8 +81,8 @@ export function DropConditionsEditor({
                   }
                 />
                 {index === 1 && (
-                  <Button variant="ghost" size="sm" aria-label={`移除${label}区间边界`} onClick={() => setNumber({ enabled, bounds: bounds.slice(0, 1) })}>
-                    移除
+                  <Button variant="ghost" size="sm" aria-label={t("editor.drop.removeBoundAria", { label })} onClick={() => setNumber({ enabled, bounds: bounds.slice(0, 1) })}>
+                    {t("editor.drop.remove")}
                   </Button>
                 )}
               </div>
@@ -93,11 +96,11 @@ export function DropConditionsEditor({
                   setNumber({ enabled, bounds: [...bounds, { op: bounds[0].op.startsWith("<") ? ">=" : "<=", value: bounds[0].value }] })
                 }
               >
-                添加区间边界
+                {t("editor.drop.addBound")}
               </Button>
             )}
             {field === "stackSize" && allSupported && (
-              <span className="text-xs text-ink-muted">所选 {rule.target.itemIds.length} 项共用此数量条件</span>
+              <span className="text-xs text-ink-muted">{t("editor.drop.sharedStack", { count: rule.target.itemIds.length })}</span>
             )}
           </div>
         )}
@@ -108,10 +111,10 @@ export function DropConditionsEditor({
   return (
     <div className="space-y-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold text-ink">掉落条件</h4>
+        <h4 className="text-sm font-semibold text-ink">{t("editor.drop.title")}</h4>
         <div className="flex items-center gap-2">
-          <CopyPasteButtons ruleId={rule.id} module="drop" title="掉落条件" />
-          <span className="text-xs text-ink-faint">可选。按堆叠数量、物品等级等进一步筛选。</span>
+          <CopyPasteButtons ruleId={rule.id} module="drop" title={t("editor.drop.title")} />
+          <span className="text-xs text-ink-faint">{t("editor.drop.optional")}</span>
         </div>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -119,22 +122,22 @@ export function DropConditionsEditor({
         {numberControl("itemLevel")}
       </div>
       <Disclosure
-        summary="高级匹配条件"
+        summary={t("editor.drop.advanced")}
         defaultOpen={DROP_KEYS.slice(2).some((field) => drop[field]?.enabled) || drop.rarity?.enabled}
         contentClassName="pt-2"
       >
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="space-y-2 rounded-md border border-line bg-surface p-2.5">
             <Switch
-              label="稀有度"
+              label={t("editor.drop.rarity")}
               checked={drop.rarity?.enabled ?? false}
               onCheckedChange={(enabled) => update({ rarity: { enabled, value: drop.rarity?.value ?? "Rare" } })}
             />
             {drop.rarity?.enabled && (
               <Select
                 value={drop.rarity.value}
-                ariaLabel="物品稀有度"
-                options={RARITIES.map((value) => ({ value, label: RARITY_LABELS[value] }))}
+                ariaLabel={t("editor.drop.rarityAria")}
+                options={RARITIES.map((value) => ({ value, label: getRarityLabel(value, locale) }))}
                 onValueChange={(value) => update({ rarity: { enabled: true, value: value as ItemRarity } })}
               />
             )}
@@ -153,7 +156,7 @@ export function DropConditionsEditor({
           size="sm"
           onClick={() => onChange({ itemIds: rule.target.itemIds.filter((id) => !invalidStackIds.includes(id)) })}
         >
-          移除 {invalidStackIds.length} 项不可堆叠物品
+          {t("editor.drop.removeNonStackable", { count: invalidStackIds.length })}
         </Button>
       )}
     </div>

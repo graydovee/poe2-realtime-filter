@@ -18,9 +18,10 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { local, SERVER_LABELS, type Library, type LocalScheme } from "../../../lib/desktop";
+import { getServerLabel, local, type Library, type LocalScheme } from "../../../lib/desktop";
 import { formatMarketTimeFull } from "../../../lib/time";
 import type { GameServer } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import type { DownloadOffer } from "../../state/types";
 import { Alert } from "../ui/alert";
@@ -35,8 +36,9 @@ import { Tooltip } from "../ui/tooltip";
 import { baseLabel, missingBaseHint, schemeIssue, schemeTone } from "./scheme-meta";
 
 function SchemeRules({ scheme }: { scheme: LocalScheme }) {
+  const { t } = useI18n();
   const rules = scheme.profile.rules ?? [];
-  if (!rules.length) return <p className="text-sm text-ink-muted">没有自定义规则。</p>;
+  if (!rules.length) return <p className="text-sm text-ink-muted">{t("manager.inspector.noCustomRules")}</p>;
   return (
     <ol className="space-y-1">
       {rules.map((rule, index) => (
@@ -49,7 +51,7 @@ function SchemeRules({ scheme }: { scheme: LocalScheme }) {
             {rule.name}
           </span>
           {rule.hidden ? (
-            <EyeOff aria-label="隐藏命中的物品" className="size-3.5 shrink-0 text-ember" />
+            <EyeOff aria-label={t("manager.inspector.hideMatchedAria")} className="size-3.5 shrink-0 text-ember" />
           ) : (
             rule.enabled && <Eye aria-hidden="true" className="size-3.5 shrink-0 text-ink-faint" />
           )}
@@ -65,6 +67,7 @@ function SchemeDetail({ scheme, server, busy, offers }: {
   busy: boolean;
   offers?: DownloadOffer[];
 }) {
+  const { t, locale } = useI18n();
   const installScheme = useAppStore((state) => state.installScheme);
   const openManagerDialog = useAppStore((state) => state.openManagerDialog);
   const openDraft = useAppStore((state) => state.openDraft);
@@ -75,16 +78,16 @@ function SchemeDetail({ scheme, server, busy, offers }: {
   const runManager = useAppStore((state) => state.runManager);
   const exportPackage = useAppStore((state) => state.exportPackage);
 
-  const issue = schemeIssue(scheme.status);
+  const issue = schemeIssue(scheme.status, scheme.statusKind, locale);
   const missingBase = missingBaseHint(scheme);
   const rules = scheme.profile.rules ?? [];
-  const marketTime = formatMarketTimeFull(scheme.installed?.marketCapturedAt);
+  const marketTime = formatMarketTimeFull(scheme.installed?.marketCapturedAt, locale);
   // 文件路径一律不显示：它们对判断方案状态没有帮助，还会把版面撑坏。
   const rows: Array<[string, string]> = [
-    ["赛季", scheme.profile.league || "待选赛季"],
-    ["基础过滤器", baseLabel(scheme.profile.baseFilter, scheme.profile.baseFilterHint)],
-    ["规则", `${rules.length} 条 · 启用 ${rules.filter((rule) => rule.enabled).length} · 隐藏 ${rules.filter((rule) => rule.hidden).length}`],
-    ...(marketTime ? [["行情时间", marketTime] as [string, string]] : []),
+    [t("manager.inspector.detail.league"), scheme.profile.league || t("manager.list.pendingLeague")],
+    [t("manager.inspector.detail.baseFilter"), baseLabel(scheme.profile.baseFilter, scheme.profile.baseFilterHint, locale)],
+    [t("manager.inspector.detail.rules"), t("manager.inspector.detail.rulesSummary", { total: rules.length, enabled: rules.filter((rule) => rule.enabled).length, hidden: rules.filter((rule) => rule.hidden).length })],
+    ...(marketTime ? [[t("manager.inspector.detail.marketTime"), marketTime] as [string, string]] : []),
   ];
 
   return (
@@ -97,12 +100,12 @@ function SchemeDetail({ scheme, server, busy, offers }: {
         <p className="mt-2 pl-3.5 text-sm leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{scheme.description}</p>
       )}
       <div className="mt-2 flex flex-wrap gap-1.5 pl-3.5">
-        <Badge>{SERVER_LABELS[server]}</Badge>
-        <Badge tone={scheme.installed ? "sage" : "muted"}>{scheme.installed ? "已安装" : "未安装"}</Badge>
+        <Badge>{getServerLabel(server, locale)}</Badge>
+        <Badge tone={scheme.installed ? "sage" : "muted"}>{scheme.installed ? t("manager.row.installed") : t("manager.row.notInstalled")}</Badge>
       </div>
 
       {missingBase && (
-        <Alert tone="ember" title={`未能匹配基础过滤器「${missingBase}」`} className="mt-4">
+        <Alert tone="ember" title={t("manager.inspector.detail.missingBaseTitle", { hint: missingBase })} className="mt-4">
           {offers?.length
             ? offers.map((offer) => (
                 <button
@@ -112,10 +115,10 @@ function SchemeDetail({ scheme, server, busy, offers }: {
                   onClick={() => void downloadBase(scheme, missingBase, offer.source, offer.label)}
                   className="mr-3 cursor-pointer text-gold-bright underline underline-offset-4 hover:text-gold-press disabled:opacity-50"
                 >
-                  从 {offer.label} 下载
+                  {t("manager.row.downloadFrom", { label: offer.label })}
                 </button>
               ))
-            : "打开方案后可以重新选择，或清除基础过滤器。"}
+            : t("manager.inspector.detail.missingBaseFallback")}
         </Alert>
       )}
       {issue && (
@@ -134,31 +137,31 @@ function SchemeDetail({ scheme, server, busy, offers }: {
       </dl>
 
       <div className="mt-4 border-t border-line pt-4">
-        <h4 className="mb-2 text-xs font-medium text-ink-muted">规则顺序</h4>
+        <h4 className="mb-2 text-xs font-medium text-ink-muted">{t("manager.inspector.detail.ruleOrder")}</h4>
         <SchemeRules scheme={scheme} />
       </div>
 
       {/* 分享以方案包为主：它带上基础过滤器和音效，对方导入后能直接编辑。 */}
       <div className="mt-4 space-y-2 border-t border-line pt-4">
-        <h4 className="text-xs font-medium text-ink-muted">分享</h4>
+        <h4 className="text-xs font-medium text-ink-muted">{t("manager.inspector.detail.share")}</h4>
         <Button size="lg" className="w-full" disabled={busy} onClick={() => void exportPackage(scheme)}>
           <FileArchive aria-hidden="true" />
-          导出方案包
+          {t("manager.inspector.detail.exportPackage")}
         </Button>
         <p className="text-xs leading-relaxed text-ink-muted">
-          规则、基础过滤器和音效打成一个包，对方导入后可以直接编辑和安装。
+          {t("manager.inspector.detail.exportPackageHint")}
         </p>
         <div className="grid grid-cols-2 gap-2">
-          <Tooltip label="带规则、方案设置、名称和描述。基础过滤器和音效需要对方自己已经有。">
+          <Tooltip label={t("manager.inspector.detail.shareCodeTooltip")}>
             <Button className="w-full" disabled={busy} onClick={() => void shareScheme(scheme)}>
               <Share2 aria-hidden="true" />
-              分享码
+              {t("manager.inspector.detail.shareCode")}
             </Button>
           </Tooltip>
-          <Tooltip label="生成可以直接放进游戏的过滤器，不能再编辑。">
+          <Tooltip label={t("manager.inspector.detail.downloadZipTooltip")}>
             <Button className="w-full" disabled={busy} onClick={() => void downloadZip(scheme)}>
               <Download aria-hidden="true" />
-              下载 ZIP
+              {t("manager.inspector.detail.downloadZip")}
             </Button>
           </Tooltip>
         </div>
@@ -167,30 +170,30 @@ function SchemeDetail({ scheme, server, busy, offers }: {
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button variant="primary" className="col-span-2" disabled={busy} onClick={() => void openDraft(scheme, server)}>
           <FilePen aria-hidden="true" />
-          编辑方案
+          {t("manager.inspector.detail.editScheme")}
         </Button>
         {scheme.installed ? (
           <Button className="col-span-2" disabled={busy} onClick={() => openManagerDialog("uninstall", scheme)}>
-            卸载过滤器
+            {t("manager.inspector.detail.uninstallFilter")}
           </Button>
         ) : (
           <Button className="col-span-2" disabled={busy} onClick={() => void installScheme(scheme)}>
-            安装到游戏
+            {t("manager.inspector.detail.installToGame")}
           </Button>
         )}
         <Button disabled={busy} onClick={() => openManagerDialog("nameDescription", scheme)}>
           <Pencil aria-hidden="true" />
-          名称和描述
+          {t("manager.inspector.detail.nameAndDesc")}
         </Button>
         <Button disabled={busy} onClick={() => void copyScheme(scheme.id)}>
           <Copy aria-hidden="true" />
-          复制
+          {t("manager.inspector.detail.copy")}
         </Button>
         {scheme.installed && (
           <>
             <div className="flex items-center">
               <Switch
-                label="自动刷新"
+                label={t("manager.inspector.detail.autoRefresh")}
                 checked={scheme.autoRefresh}
                 disabled={busy}
                 onCheckedChange={(enabled) => void runManager(() => local("scheme_auto", { id: scheme.id, enabled }))}
@@ -198,13 +201,13 @@ function SchemeDetail({ scheme, server, busy, offers }: {
             </div>
             <Button variant="ghost" disabled={busy} onClick={() => void installScheme(scheme)}>
               <RefreshCw aria-hidden="true" />
-              重新生成
+              {t("manager.inspector.detail.regenerate")}
             </Button>
           </>
         )}
         <Button variant="danger" className="col-span-2" disabled={busy} onClick={() => openManagerDialog("remove", scheme)}>
           <Trash2 aria-hidden="true" />
-          删除方案
+          {t("manager.inspector.detail.deleteScheme")}
         </Button>
       </div>
     </div>
@@ -212,6 +215,7 @@ function SchemeDetail({ scheme, server, busy, offers }: {
 }
 
 function Overview({ library, busy, server }: { library: Library; busy: boolean; server: GameServer }) {
+  const { t } = useI18n();
   const openDraft = useAppStore((state) => state.openDraft);
   const setSelectedSchemeId = useAppStore((state) => state.setSelectedSchemeId);
   const patch = useAppStore((state) => state.patchManager);
@@ -221,13 +225,13 @@ function Overview({ library, busy, server }: { library: Library; busy: boolean; 
   const attention = library.schemes.filter((scheme) => schemeTone(scheme) === "ember").length;
   return (
     <div>
-      <h3 className="text-sm font-semibold text-ink">过滤器方案概览</h3>
-      <p className="mt-1 text-sm leading-relaxed text-ink-muted">点击左侧的方案查看详情和更多操作。</p>
+      <h3 className="text-sm font-semibold text-ink">{t("manager.inspector.overview.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-ink-muted">{t("manager.inspector.overview.desc")}</p>
       <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
         {([
-          ["全部", library.schemes.length],
-          ["已安装", installed],
-          ["需处理", attention],
+          [t("manager.inspector.overview.total"), library.schemes.length],
+          [t("manager.inspector.overview.installed"), installed],
+          [t("manager.inspector.overview.attention"), attention],
         ] as Array<[string, number]>).map(([label, value]) => (
           <div key={label} className="rounded-md border border-line bg-surface-2 px-2 py-2.5">
             <dt className="text-xs text-ink-muted">{label}</dt>
@@ -238,19 +242,19 @@ function Overview({ library, busy, server }: { library: Library; busy: boolean; 
       <div className="mt-4 grid gap-2">
         <Button variant="primary" disabled={busy} onClick={() => void openDraft(null, server)}>
           <Plus aria-hidden="true" />
-          新建方案
+          {t("manager.toolbar.newScheme")}
         </Button>
         <Button disabled={busy} onClick={() => void pickPackage()}>
           <PackagePlus aria-hidden="true" />
-          导入方案包
+          {t("manager.toolbar.importPackage")}
         </Button>
         <Button disabled={busy} onClick={() => patch({ importOpen: true })}>
           <PackageOpen aria-hidden="true" />
-          导入分享码
+          {t("manager.toolbar.importShare")}
         </Button>
         <Button disabled={busy} onClick={() => openExport()}>
           <FileArchive aria-hidden="true" />
-          导出方案包
+          {t("manager.toolbar.exportPackage")}
         </Button>
       </div>
       {library.schemes.length > 0 && (
@@ -259,7 +263,7 @@ function Overview({ library, busy, server }: { library: Library; busy: boolean; 
           onClick={() => setSelectedSchemeId(library.schemes[0].id)}
           className="mt-3 w-full cursor-pointer rounded-sm py-1 text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
         >
-          查看第一个方案
+          {t("manager.inspector.overview.viewFirst")}
         </button>
       )}
     </div>
@@ -267,14 +271,15 @@ function Overview({ library, busy, server }: { library: Library; busy: boolean; 
 }
 
 function RefreshSettings({ library, busy }: { library: Library; busy: boolean }) {
+  const { t } = useI18n();
   const intervalDraft = useAppStore((state) => state.intervalDraft);
   const patch = useAppStore((state) => state.patchManager);
   const updateSettings = useAppStore((state) => state.updateSettings);
   return (
     <Panel className="border-line/80 bg-surface-2/60" bodyClassName="p-4">
-      <h3 className="text-sm font-semibold text-ink">刷新设置</h3>
+      <h3 className="text-sm font-semibold text-ink">{t("manager.inspector.refresh.title")}</h3>
       <p className="mt-1 text-sm leading-relaxed text-ink-muted">
-        托盘会定时检查下载的基础过滤器和行情。已安装且开启自动刷新的方案会自动更新游戏里的过滤器。
+        {t("manager.inspector.refresh.desc")}
       </p>
       <form
         className="mt-3 flex items-end gap-2"
@@ -283,7 +288,7 @@ function RefreshSettings({ library, busy }: { library: Library; busy: boolean })
           if (!busy) void updateSettings(Number(intervalDraft ?? library.settings.intervalMinutes), library.settings.paused);
         }}
       >
-        <Field label="刷新间隔（分钟）" className="min-w-0 flex-1">
+        <Field label={t("manager.inspector.refresh.intervalLabel")} className="min-w-0 flex-1">
           <Input
             type="number"
             min={1}
@@ -295,11 +300,11 @@ function RefreshSettings({ library, busy }: { library: Library; busy: boolean })
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          应用
+          {t("common.actions.apply")}
         </Button>
       </form>
       <Switch
-        label="暂停后台刷新"
+        label={t("manager.inspector.refresh.pause")}
         className="mt-3"
         checked={library.settings.paused}
         disabled={busy}
@@ -311,21 +316,20 @@ function RefreshSettings({ library, busy }: { library: Library; busy: boolean })
 
 /** 开机启动与刷新无关，单独一张卡片，结构和另外两张设置卡片一致。 */
 function StartupSettings({ library, busy }: { library: Library; busy: boolean }) {
+  const { t } = useI18n();
   const setAutostart = useAppStore((state) => state.setAutostart);
   const description = useId();
   // 读不到启动项时开关不可用，说明文字换成原因。
   const unavailable = library.autostart === null;
   return (
     <Panel className="border-line/80 bg-surface-2/60" bodyClassName="p-4">
-      <h3 className="text-sm font-semibold text-ink">启动</h3>
+      <h3 className="text-sm font-semibold text-ink">{t("manager.inspector.startup.title")}</h3>
       <p id={description} className="mt-1 text-sm leading-relaxed text-ink-muted">
-        {unavailable
-          ? "无法读取当前用户的启动项，暂时不能切换。"
-          : "开启后，登录 Windows 时本工具直接在托盘中运行，不打开窗口。双击托盘图标或选择「打开过滤器编辑器」即可打开。"}
+        {unavailable ? t("manager.inspector.startup.unavailable") : t("manager.inspector.startup.desc")}
       </p>
       <Switch
         className="mt-3"
-        label="开机启动"
+        label={t("manager.inspector.startup.autostart")}
         describedBy={description}
         checked={library.autostart === true}
         disabled={busy || unavailable}
@@ -337,17 +341,18 @@ function StartupSettings({ library, busy }: { library: Library; busy: boolean })
 
 /** 自动更新设置卡片：默认开启，检测到新版本后后台下载并在下次重启时自动安装。 */
 function AutoUpdateSettings({ library, busy }: { library: Library; busy: boolean }) {
+  const { t } = useI18n();
   const setAutoUpdate = useAppStore((state) => state.setAutoUpdate);
   const description = useId();
   return (
     <Panel className="border-line/80 bg-surface-2/60" bodyClassName="p-4">
-      <h3 className="text-sm font-semibold text-ink">自动更新</h3>
+      <h3 className="text-sm font-semibold text-ink">{t("manager.inspector.autoUpdate.title")}</h3>
       <p id={description} className="mt-1 text-sm leading-relaxed text-ink-muted">
-        开启后，检测到新版本会在后台自动下载并校验，下次重启客户端时自动完成更新。关闭后改为手动确认升级。
+        {t("manager.inspector.autoUpdate.desc")}
       </p>
       <Switch
         className="mt-3"
-        label="自动更新"
+        label={t("manager.inspector.autoUpdate.label")}
         describedBy={description}
         checked={library.autoUpdate !== false}
         disabled={busy}
@@ -358,6 +363,7 @@ function AutoUpdateSettings({ library, busy }: { library: Library; busy: boolean
 }
 
 function FilterDirectory({ library, busy }: { library: Library; busy: boolean }) {
+  const { t } = useI18n();
   const draft = useAppStore((state) => state.directoryDraft);
   const error = useAppStore((state) => state.directoryError);
   const patch = useAppStore((state) => state.patchManager);
@@ -368,8 +374,8 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
 
   return (
     <Panel className="border-line/80 bg-surface-2/60" bodyClassName="p-4">
-      <h3 className="text-sm font-semibold text-ink">过滤器目录</h3>
-      <p className="mt-1 text-sm leading-relaxed text-ink-muted">两服共用过滤器目录。此设置用于新安装。</p>
+      <h3 className="text-sm font-semibold text-ink">{t("manager.inspector.directory.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-ink-muted">{t("manager.inspector.directory.desc")}</p>
       <form
         className="mt-3 grid gap-3"
         onSubmit={(event) => {
@@ -377,7 +383,7 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
           if (!busy) void saveDirectory(value);
         }}
       >
-        <Field label="新安装目录" error={error}>
+        <Field label={t("manager.inspector.directory.fieldLabel")} error={error}>
           <Input
             disabled={busy}
             aria-invalid={Boolean(error)}
@@ -387,10 +393,10 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
         </Field>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy} onClick={() => void pickFilterDirectory(value)}>
-            浏览
+            {t("common.actions.browse")}
           </Button>
           <Button type="submit" size="sm" variant="primary" disabled={busy || !value.trim() || value === effective}>
-            保存目录
+            {t("manager.inspector.directory.saveDirectory")}
           </Button>
           <Button
             size="sm"
@@ -398,7 +404,7 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
             disabled={busy || (!library.customDirectory && draft === undefined)}
             onClick={() => void saveDirectory(null)}
           >
-            恢复默认
+            {t("common.actions.resetDefault")}
           </Button>
         </div>
       </form>
@@ -408,13 +414,14 @@ function FilterDirectory({ library, busy }: { library: Library; busy: boolean })
 
 /** 过滤器方案的检查器：选中方案的详情与操作；下方常驻刷新、启动和过滤器目录三张设置卡片。 */
 export function ManagerInspector() {
+  const { t } = useI18n();
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);
   const selectedSchemeId = useAppStore((state) => state.selectedSchemeId);
   const setSelectedSchemeId = useAppStore((state) => state.setSelectedSchemeId);
   const baseOffers = useAppStore((state) => state.baseOffers);
 
-  if (!library) return <EmptyState compact title="正在读取过滤器方案…" className="py-10" />;
+  if (!library) return <EmptyState compact title={t("manager.list.loadingInspector")} className="py-10" />;
   const scheme = library.schemes.find((entry) => entry.id === selectedSchemeId);
   const hint = scheme ? missingBaseHint(scheme) : undefined;
 
@@ -425,7 +432,7 @@ export function ManagerInspector() {
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1 text-ink-muted" onClick={() => setSelectedSchemeId(null)}>
             <ArrowLeft aria-hidden="true" />
-            过滤器方案概览
+            {t("manager.inspector.backToOverview")}
           </Button>
           <SchemeDetail scheme={scheme} server={library.server} busy={busy} offers={hint ? baseOffers[hint] : undefined} />
         </div>

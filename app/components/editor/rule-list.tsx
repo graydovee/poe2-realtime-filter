@@ -22,15 +22,16 @@ import { ArrowDown, ArrowUp, CornerDownRight, EyeOff, GripVertical, PauseCircle,
 
 import { cn } from "../../../lib/cn";
 import type { FilterRule } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Button, IconButton } from "../ui/button";
 import { Tooltip } from "../ui/tooltip";
 import { BaseRuleList } from "./base-rule-list";
 import { ruleSummary } from "./rule-summary";
 
-const indexLabel = (rules: FilterRule[], id: string | number) => {
+const indexLabel = (format: (index: number) => string, rules: FilterRule[], id: string | number) => {
   const index = rules.findIndex((rule) => rule.id === id);
-  return index < 0 ? "" : `第 ${index + 1} 位`;
+  return index < 0 ? "" : format(index + 1);
 };
 
 function SortableRule({ rule, index, selected, onSelect }: {
@@ -39,6 +40,7 @@ function SortableRule({ rule, index, selected, onSelect }: {
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useI18n();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: rule.id });
   return (
     <li
@@ -56,7 +58,7 @@ function SortableRule({ rule, index, selected, onSelect }: {
         ref={setActivatorNodeRef}
         {...attributes}
         {...listeners}
-        aria-label={`调整规则「${rule.name}」的顺序`}
+        aria-label={t("editor.ruleList.reorderAria", { name: rule.name })}
         className="grid w-7 shrink-0 cursor-grab place-items-center rounded-md text-ink-faint transition-colors hover:text-ink active:cursor-grabbing"
       >
         <GripVertical aria-hidden="true" className="size-4" />
@@ -70,20 +72,20 @@ function SortableRule({ rule, index, selected, onSelect }: {
         <span className="flex items-center gap-2 text-sm">
           <span className="font-mono text-xs text-gold">{index + 1}</span>
           <span className={cn("min-w-0 flex-1 truncate font-medium", rule.enabled ? "text-ink" : "text-ink-faint line-through")}>
-            {rule.name || "规则名称"}
+            {rule.name || t("editor.ruleList.namePlaceholder")}
           </span>
           {rule.continue && (
-            <Tooltip label="继续匹配（Continue）">
+            <Tooltip label={t("editor.ruleList.continueTip")}>
               <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0 text-gold" />
             </Tooltip>
           )}
           {rule.hidden && (
-            <Tooltip label="隐藏物品">
+            <Tooltip label={t("editor.ruleList.hiddenTip")}>
               <EyeOff aria-hidden="true" className="size-3.5 shrink-0 text-ember" />
             </Tooltip>
           )}
           {!rule.enabled && (
-            <Tooltip label="已停用">
+            <Tooltip label={t("editor.ruleList.disabledTip")}>
               <PauseCircle aria-hidden="true" className="size-3.5 shrink-0 text-ink-faint" />
             </Tooltip>
           )}
@@ -96,6 +98,7 @@ function SortableRule({ rule, index, selected, onSelect }: {
 
 /** 宽布局下的规则列表：拖动左侧手柄排序（键盘：空格拿起，上下键移动），上下按钮是等价的替代操作。 */
 export function RuleList() {
+  const { t } = useI18n();
   const rules = useAppStore((state) => state.profile.rules);
   const activeRuleId = useAppStore((state) => state.activeRuleId);
   const setActiveRuleId = useAppStore((state) => state.setActiveRuleId);
@@ -110,11 +113,12 @@ export function RuleList() {
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const positionOf = (index: number) => t("editor.ruleList.positionLabel", { index });
   const announcements: Announcements = {
-    onDragStart: ({ active: dragged }) => `拿起规则，${indexLabel(rules, dragged.id)}`,
-    onDragOver: ({ active: dragged, over }) => (over ? `移动到第 ${rules.findIndex((rule) => rule.id === over.id) + 1} 位` : indexLabel(rules, dragged.id)),
-    onDragEnd: ({ over }) => (over ? `规则现在排在第 ${rules.findIndex((rule) => rule.id === over.id) + 1} 位` : "顺序未改变"),
-    onDragCancel: () => "已取消排序",
+    onDragStart: ({ active: dragged }) => t("editor.ruleList.dragPick", { position: indexLabel(positionOf, rules, dragged.id) }),
+    onDragOver: ({ active: dragged, over }) => (over ? t("editor.ruleList.dragOver", { index: rules.findIndex((rule) => rule.id === over.id) + 1 }) : indexLabel(positionOf, rules, dragged.id)),
+    onDragEnd: ({ over }) => (over ? t("editor.ruleList.dragEnd", { index: rules.findIndex((rule) => rule.id === over.id) + 1 }) : t("editor.ruleList.dragNoChange")),
+    onDragCancel: () => t("editor.ruleList.dragCancel"),
   };
 
   function onDragEnd({ active: dragged, over }: DragEndEvent) {
@@ -131,13 +135,13 @@ export function RuleList() {
         collisionDetection={closestCenter}
         modifiers={[restrictToVerticalAxis]}
         accessibility={{
-          screenReaderInstructions: { draggable: "按空格或回车拿起规则，用上下方向键移动，再按一次放下；Esc 取消。" },
+          screenReaderInstructions: { draggable: t("editor.ruleList.dragInstructions") },
           announcements,
         }}
         onDragEnd={onDragEnd}
       >
         <SortableContext items={rules.map((rule) => rule.id)} strategy={verticalListSortingStrategy}>
-          <ol className="space-y-1" aria-label="规则顺序">
+          <ol className="space-y-1" aria-label={t("editor.ruleList.orderAria")}>
             {rules.map((rule, position) => (
               <SortableRule
                 key={rule.id}
@@ -151,11 +155,11 @@ export function RuleList() {
         </SortableContext>
       </DndContext>
       <div className="flex items-center gap-1 border-t border-line pt-2">
-        <IconButton label="上移当前规则" size="icon-sm" disabled={index <= 0} onClick={() => active && moveRule(active.id, -1)}>
+        <IconButton label={t("editor.ruleList.moveUp")} size="icon-sm" disabled={index <= 0} onClick={() => active && moveRule(active.id, -1)}>
           <ArrowUp aria-hidden="true" />
         </IconButton>
         <IconButton
-          label="下移当前规则"
+          label={t("editor.ruleList.moveDown")}
           size="icon-sm"
           disabled={index < 0 || index >= rules.length - 1}
           onClick={() => active && moveRule(active.id, 1)}
@@ -169,7 +173,7 @@ export function RuleList() {
           onClick={addRule}
         >
           <Plus aria-hidden="true" />
-          新增规则
+          {t("editor.ruleList.addRule")}
         </Button>
       </div>
       {showBaseRules && <BaseRuleList />}
@@ -179,6 +183,7 @@ export function RuleList() {
 
 /** 窄布局下的规则列表：一行可横向滚动的标签。 */
 export function RuleStrip() {
+  const { t } = useI18n();
   const rules = useAppStore((state) => state.profile.rules);
   const activeRuleId = useAppStore((state) => state.activeRuleId);
   const setActiveRuleId = useAppStore((state) => state.setActiveRuleId);
@@ -186,7 +191,7 @@ export function RuleStrip() {
   const baseSelected = useAppStore((state) => state.activeBase !== null);
   const active = baseSelected ? undefined : rules.find((rule) => rule.id === activeRuleId) ?? rules[0];
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-1" aria-label="规则列表">
+    <div className="flex items-center gap-1.5 overflow-x-auto pb-1" aria-label={t("editor.ruleList.listAria")}>
       {rules.map((rule, index) => (
         <button
           key={rule.id}
@@ -199,14 +204,14 @@ export function RuleStrip() {
           )}
         >
           <span className="font-mono text-gold">{index + 1}</span>
-          <span className="max-w-40 truncate">{rule.name || "规则名称"}</span>
+          <span className="max-w-40 truncate">{rule.name || t("editor.ruleList.namePlaceholder")}</span>
           {rule.continue && <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-gold" />}
           {rule.hidden && <EyeOff aria-hidden="true" className="size-3 shrink-0 text-ember" />}
           {!rule.enabled && <PauseCircle aria-hidden="true" className="size-3 shrink-0 text-ink-faint" />}
         </button>
       ))}
       <IconButton
-        label="新增规则"
+        label={t("editor.ruleList.addRule")}
         variant="secondary"
         className="ml-1 border-dashed text-ink-muted"
         disabled={rules.length >= 100}

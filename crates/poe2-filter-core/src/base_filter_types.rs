@@ -50,7 +50,9 @@ pub fn filter_text(bytes: &[u8], display: &str) -> Result<String> {
             || line.starts_with("show # poe2-filter rule:")
             || line.starts_with("hide # poe2-filter rule:")
     }) {
-        return Err("不能将 PoE2 Realtime Filter 生成的文件用作基础过滤器".into());
+        return Err(
+            crate::i18n::err_cannot_use_generated_as_base(crate::i18n::current_locale()).into(),
+        );
     }
     if !text.lines().any(|line| {
         matches!(

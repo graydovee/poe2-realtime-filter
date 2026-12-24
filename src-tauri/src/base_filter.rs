@@ -91,7 +91,7 @@ pub fn read_limited(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "路径不是普通文件",
+            crate::i18n::err_not_regular_file(crate::i18n::current_locale()),
         ));
     }
     read_bounded(fs::File::open(path)?, limit)
@@ -103,7 +103,7 @@ fn read_bounded(file: impl Read, limit: usize) -> io::Result<Vec<u8>> {
     if bytes.len() > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "文件超过大小限制",
+            crate::i18n::err_file_too_large(crate::i18n::current_locale()),
         ));
     }
     Ok(bytes)
@@ -111,7 +111,7 @@ fn read_bounded(file: impl Read, limit: usize) -> io::Result<Vec<u8>> {
 
 pub(crate) fn read_filter(path: &Path) -> Result<String> {
     if !filter_name(path) {
-        return Err("请选择 .filter 文件".into());
+        return Err(crate::i18n::err_pick_filter_file(crate::i18n::current_locale()).into());
     }
     read_filter_text(path)
 }
@@ -396,12 +396,15 @@ pub struct ScannedFilter {
 /// A short source description for messages. Never a path.
 pub fn source_label(base: &BaseFilter) -> String {
     match base {
-        BaseFilter::Local { .. } => "本地文件".into(),
-        BaseFilter::Subscribed { source, .. } => match source {
-            SubscriptionSource::Online => "国际服订阅",
-            SubscriptionSource::WeGame => "WeGame 订阅",
+        BaseFilter::Local { .. } => crate::i18n::source_local(crate::i18n::current_locale()).into(),
+        BaseFilter::Subscribed { source, .. } => {
+            let locale = crate::i18n::current_locale();
+            match source {
+                SubscriptionSource::Online => crate::i18n::source_online(locale),
+                SubscriptionSource::WeGame => crate::i18n::source_wegame(locale),
+            }
+            .into()
         }
-        .into(),
         BaseFilter::Downloaded {
             source, version, ..
         } => format!(
@@ -410,7 +413,9 @@ pub fn source_label(base: &BaseFilter) -> String {
                 .map(|known| known.label)
                 .unwrap_or(source.as_str())
         ),
-        BaseFilter::Imported { .. } => "方案包导入的副本".into(),
+        BaseFilter::Imported { .. } => {
+            crate::i18n::source_imported(crate::i18n::current_locale()).into()
+        }
     }
 }
 
@@ -652,7 +657,7 @@ impl DownloadControl {
 
     fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Relaxed) {
-            Err(DOWNLOAD_CANCELLED.into())
+            Err(crate::i18n::download_cancelled(crate::i18n::current_locale()).into())
         } else {
             Ok(())
         }

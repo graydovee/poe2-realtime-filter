@@ -34,11 +34,11 @@ struct PlannedBase {
 impl PlannedPackage {
     /// The suggested file name of the archive.
     pub fn file_name(&self) -> String {
-        match (&self.title, self.schemes.as_slice()) {
-            (Some(title), _) => format!("{title} 方案包.zip"),
-            (None, [only]) => format!("{} 方案包.zip", only.name),
-            (None, _) => "方案包.zip".into(),
-        }
+        let single = match self.schemes.as_slice() {
+            [only] => Some(only.name.as_str()),
+            _ => None,
+        };
+        i18n::package_zip_name(i18n::current_locale(), self.title.as_deref(), single)
     }
 }
 
@@ -1072,7 +1072,10 @@ impl Store {
         scheme.profile = updated.profile;
         scheme.sounds = updated.sounds;
         if scheme.installed.is_some() {
-            scheme.status = "方案已更新，请重新生成".into();
+            scheme.set_status(
+                Some(SchemeStatusKind::Stale),
+                i18n::status_scheme_updated_regen(i18n::current_locale()),
+            );
         }
         Ok(())
     }

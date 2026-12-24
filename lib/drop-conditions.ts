@@ -1,4 +1,6 @@
 import { getCatalog } from "./data";
+import { DROP_CONDITION_ERRORS, DROP_FIELD_LABELS_BY_LOCALE, RARITY_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { DropBound, DropConditions, DropField, DropNumber, FilterRule, ItemDefinition, ItemRarity } from "./types";
 
 export const DROP_FIELDS = {
@@ -12,6 +14,11 @@ export const DROP_KEYS = Object.keys(DROP_FIELDS) as DropField[];
 export const DROP_OPERATORS = [">=", ">", "=", "<", "<="] as const;
 export const RARITIES: ItemRarity[] = ["Normal", "Magic", "Rare", "Unique"];
 export const RARITY_LABELS = { Normal: "普通", Magic: "魔法", Rare: "稀有", Unique: "传奇" };
+
+export const getDropFieldLabel = (field: DropField, locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+  pickLocale(DROP_FIELD_LABELS_BY_LOCALE, locale)[field];
+export const getRarityLabel = (rarity: ItemRarity, locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+  pickLocale(RARITY_LABELS_BY_LOCALE, locale)[rarity];
 
 export type Interval = [min: number, max: number];
 
@@ -51,36 +58,36 @@ export function supportsDropField(
   }
 }
 
-export function dropConditionsIssue(rule: FilterRule, versionOrLeague?: string | null): string | undefined {
+export function dropConditionsIssue(rule: FilterRule, versionOrLeague?: string | null, locale: UiLocale = DEFAULT_UI_LOCALE): string | undefined {
   const drop = rule.target.dropConditions;
   if (drop === undefined) return;
-  if (!drop || typeof drop !== "object" || Array.isArray(drop)) return "掉落条件格式无效";
+  if (!drop || typeof drop !== "object" || Array.isArray(drop)) return DROP_CONDITION_ERRORS.invalidFormat(locale);
   const catalog = getCatalog(versionOrLeague);
   const items = rule.target.itemIds.map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item));
   const active = Object.entries(drop).some(([, entry]) => entry?.enabled === true);
-  if (active && (rule.target.itemEnabled === false || !items.length)) return "请为掉落条件选择物品或分类";
+  if (active && (rule.target.itemEnabled === false || !items.length)) return DROP_CONDITION_ERRORS.selectItemsOrCategory(locale);
   for (const [key, entry] of Object.entries(drop)) {
-    if (!entry || typeof entry !== "object" || typeof entry.enabled !== "boolean") return "掉落条件格式无效";
+    if (!entry || typeof entry !== "object" || typeof entry.enabled !== "boolean") return DROP_CONDITION_ERRORS.invalidFormat(locale);
     if (key === "rarity") {
       const rarity = drop.rarity!.value;
-      if (!RARITIES.includes(rarity)) return "请选择有效的稀有度";
+      if (!RARITIES.includes(rarity)) return DROP_CONDITION_ERRORS.invalidRarity(locale);
       if (entry.enabled) {
         const conflict = items.find((item) => { const [lo, hi] = rarityInterval(item, rarity); return lo > hi; });
-        if (conflict) return `${conflict.name}与所选稀有度不匹配`;
+        if (conflict) return DROP_CONDITION_ERRORS.rarityMismatch(conflict.name, locale);
       }
       continue;
     }
-    if (!Object.prototype.hasOwnProperty.call(DROP_FIELDS, key)) return "无法识别的掉落条件";
+    if (!Object.prototype.hasOwnProperty.call(DROP_FIELDS, key)) return DROP_CONDITION_ERRORS.unknownCondition(locale);
     const field = key as DropField;
-    const { label } = DROP_FIELDS[field];
+    const label = getDropFieldLabel(field, locale);
     const bounds = (entry as DropNumber).bounds;
-    if (!Array.isArray(bounds) || bounds.length > 2 || (entry.enabled && !bounds.length) || bounds.some((bound) => !bound || !DROP_OPERATORS.includes(bound.op) || !Number.isInteger(bound.value) || bound.value < 0 || bound.value > 2147483647)) return `${label}需要有效的整数和比较方式`;
+    if (!Array.isArray(bounds) || bounds.length > 2 || (entry.enabled && !bounds.length) || bounds.some((bound) => !bound || !DROP_OPERATORS.includes(bound.op) || !Number.isInteger(bound.value) || bound.value < 0 || bound.value > 2147483647)) return DROP_CONDITION_ERRORS.invalidBounds(label, locale);
     if (entry.enabled) {
       const [lo, hi] = dropInterval(field, bounds);
-      if (lo > hi) return `${label}区间需要至少包含一个有效数值`;
+      if (lo > hi) return DROP_CONDITION_ERRORS.emptyRange(label, locale);
       const unsupported = items.filter((item) => !supportsDropField(item, field, catalog.equipmentClasses));
-      if (unsupported.length) return `${label}不适用于 ${unsupported.slice(0, 3).map((item) => item.name).join("、")}${unsupported.length > 3 ? `等 ${unsupported.length} 项` : ""}`;
-      if (field === "unidentifiedTier" && drop.rarity?.enabled && drop.rarity.value !== "Rare") return "未鉴定阶级适用于稀有装备";
+      if (unsupported.length) return DROP_CONDITION_ERRORS.unsupportedItems(label, unsupported.slice(0, 3).map((item) => item.name), unsupported.length, locale);
+      if (field === "unidentifiedTier" && drop.rarity?.enabled && drop.rarity.value !== "Rare") return DROP_CONDITION_ERRORS.unidentifiedTierRequiresRare(locale);
     }
   }
 }
@@ -97,10 +104,10 @@ export function dropLines(conditions?: DropConditions): string[] {
   return lines;
 }
 
-export function summarizeDrop(conditions?: DropConditions): string[] {
+export function summarizeDrop(conditions?: DropConditions, locale: UiLocale = DEFAULT_UI_LOCALE): string[] {
   if (!conditions) return [];
   const labels = DROP_KEYS.flatMap((field) => conditions[field]?.enabled
-    ? [`${DROP_FIELDS[field].label} ${conditions[field]!.bounds.map(({ op, value }) => `${op} ${value}`).join(" / ")}`] : []);
-  if (conditions.rarity?.enabled) labels.push(RARITY_LABELS[conditions.rarity.value]);
+    ? [`${getDropFieldLabel(field, locale)} ${conditions[field]!.bounds.map(({ op, value }) => `${op} ${value}`).join(" / ")}`] : []);
+  if (conditions.rarity?.enabled) labels.push(getRarityLabel(conditions.rarity.value, locale));
   return labels;
 }

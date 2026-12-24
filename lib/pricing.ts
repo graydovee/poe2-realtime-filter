@@ -1,3 +1,5 @@
+import { PRICE_UNIT_FALLBACKS_BY_LOCALE, PRICE_UNIT_LABELS_BY_LOCALE, PRICE_UNIT_NAMES_BY_LOCALE, PRICING_TEXT, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { Currency, MarketRates, MarketSnapshot, PriceCurrency, PricePoint } from "./types";
 
 /** 剥离石没有汇率，只能按它自己的行情报价换算；它只作为规则价格区间的单位出现。 */
@@ -29,6 +31,11 @@ export const PRICE_UNITS: Array<{ value: PriceCurrency; label: string }> = [
   { value: "annulment", label: "剥离石" },
   { value: "divine", label: "D · 神圣石" },
 ];
+
+export const getPriceUnitName = (unit: PriceCurrency, locale: UiLocale = DEFAULT_UI_LOCALE): string => pickLocale(PRICE_UNIT_NAMES_BY_LOCALE, locale)[unit];
+export const getPriceUnitFallback = (unit: PriceCurrency, locale: UiLocale = DEFAULT_UI_LOCALE): string => pickLocale(PRICE_UNIT_FALLBACKS_BY_LOCALE, locale)[unit];
+export const getPriceUnits = (locale: UiLocale = DEFAULT_UI_LOCALE): Array<{ value: PriceCurrency; label: string }> =>
+  PRICE_UNITS.map(({ value }) => ({ value, label: pickLocale(PRICE_UNIT_LABELS_BY_LOCALE, locale)[value] }));
 
 export function toDivines(point: PricePoint, rates?: MarketRates, prices?: MarketSnapshot["prices"]): number | undefined {
   if (!Number.isFinite(point.amount) || point.amount < 0) return undefined;
@@ -86,8 +93,8 @@ export function itemPrice(itemId: string, snapshot: MarketSnapshot): CurrencyPoi
 }
 
 /** 行情来源的显示文字。传奇的报价来自国际服的赛季时写明赛季。 */
-export function marketSource(snapshot: MarketSnapshot): string {
-  return snapshot.uniqueLeague ? `${snapshot.source}，传奇报价来自 poe.ninja ${snapshot.uniqueLeague}` : snapshot.source;
+export function marketSource(snapshot: MarketSnapshot, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return snapshot.uniqueLeague ? PRICING_TEXT.uniqueMarketSource(snapshot.source, snapshot.uniqueLeague, locale) : snapshot.source;
 }
 
 /** 区间端点里用到的锚点通货（没有汇率、需要行情报价才能换算的单位）。 */
@@ -96,14 +103,14 @@ export function anchorItemIds(point?: PricePoint): string[] {
 }
 
 /** 只写数值和单位，不做行情折算。 */
-export function formatUnit(point: PricePoint): string {
+export function formatUnit(point: PricePoint, locale: UiLocale = DEFAULT_UI_LOCALE): string {
   return point.currency === "annulment"
-    ? point.amount + " 剥离石"
+    ? point.amount + " " + getPriceUnitName("annulment", locale)
     : Number(point.amount.toPrecision(6)) + " " + CURRENCY_SYMBOLS[point.currency];
 }
 
-export function formatPrice(point: PricePoint, snapshot?: MarketSnapshot): string {
-  if (point.currency !== "annulment") return formatUnit(point);
+export function formatPrice(point: PricePoint, snapshot?: MarketSnapshot, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  if (point.currency !== "annulment") return formatUnit(point, locale);
   const value = snapshot ? toExalted(point, snapshot.rates, snapshot.prices) : undefined;
-  return formatUnit(point) + (value === undefined ? "（等待行情）" : " ≈ " + formatPrice({ amount: value, currency: "exalted" }));
+  return formatUnit(point, locale) + (value === undefined ? PRICING_TEXT.waitingForMarket(locale) : " ≈ " + formatPrice({ amount: value, currency: "exalted" }, undefined, locale));
 }

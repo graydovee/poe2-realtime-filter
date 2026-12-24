@@ -5,6 +5,7 @@ import { Sparkles } from "lucide-react";
 import { describeEffects, pickEffects } from "../../../lib/effect-labels";
 import { customSoundOptions } from "../../../lib/sound-library";
 import type { BaseFilter, EffectPreset, FilterRule, RuleEffects, RuleFont } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
 import { ruleEffectsPending, shownRuleEffects } from "../../state/editor";
 import { useAppStore } from "../../state/store";
 import { Button } from "../ui/button";
@@ -25,6 +26,7 @@ export function EffectSection({
   presets: EffectPreset[];
   base?: BaseFilter;
 }) {
+  const { t, locale, catalogLocale } = useI18n();
   const baseInspection = useAppStore((state) => state.baseInspection);
   const awaitingEffects = useAppStore((state) => ruleEffectsPending(rule, state));
   const rules = useAppStore((state) => state.profile.rules);
@@ -43,12 +45,12 @@ export function EffectSection({
   const shownEffects = shownRuleEffects(rule, baseInspection);
   const font = shownEffects.font ?? {};
   const useBaseDefaults = base && (!sourceId || (inherited && !inherited.warning));
-  const defaultStyleLabel = useBaseDefaults ? "沿用基础" : "游戏默认";
+  const defaultStyleLabel = useBaseDefaults ? t("editor.effect.defaultInherit") : t("editor.effect.defaultGame");
   const selected = sourceId
     ? presets.find((preset) => preset.sourceItemIds?.includes(sourceId))
     : presets.find((preset) => preset.id === rule.effectPresetId && !preset.sourceItemIds?.length &&
         JSON.stringify(pickEffects(preset)) === JSON.stringify(pickEffects({ id: "", ...shownEffects })));
-  const summary = Object.keys(shownEffects).length ? describeEffects(shownEffects) : `${defaultStyleLabel}样式`;
+  const summary = Object.keys(shownEffects).length ? describeEffects(shownEffects, locale) : t("editor.effect.styleSuffix", { label: defaultStyleLabel });
   const sound = shownEffects.sound;
   // 方案里的规则和修改已经选过的自定义音效。
   const customOptions = customSoundOptions(rules, customSounds, overlays);
@@ -83,9 +85,9 @@ export function EffectSection({
   }
 
   const colors = [
-    ["textColor", "文字颜色"],
-    ["borderColor", "边框颜色"],
-    ["backgroundColor", "背景颜色"],
+    ["textColor", t("editor.effect.textColor")],
+    ["borderColor", t("editor.effect.borderColor")],
+    ["backgroundColor", t("editor.effect.backgroundColor")],
   ] as const;
 
   return (
@@ -93,22 +95,22 @@ export function EffectSection({
       <div className="rounded-md border border-line bg-surface-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h4 className="text-sm font-semibold text-ink">完整特效预设</h4>
+            <h4 className="text-sm font-semibold text-ink">{t("editor.effect.presetTitle")}</h4>
             <p className="truncate text-xs text-ink-muted" title={awaitingEffects ? undefined : summary} role={awaitingEffects ? "status" : undefined}>
-              {awaitingEffects ? "正在读取基础过滤器特效…" : summary}
+              {awaitingEffects ? t("editor.effect.reading") : summary}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <CopyPasteButtons ruleId={rule.id} module="effects" title="特效" copyDisabled={awaitingEffects} />
-            {presets.length > 0 && <span className="font-mono text-xs text-ink-faint">{presets.length} 种可用</span>}
+            <CopyPasteButtons ruleId={rule.id} module="effects" title={t("editor.effect.copyTitle")} copyDisabled={awaitingEffects} />
+            {presets.length > 0 && <span className="font-mono text-xs text-ink-faint">{t("editor.effect.presetsAvailable", { count: presets.length })}</span>}
             <Popover open={galleryOpen} onOpenChange={setGalleryOpen}>
               <PopoverTrigger asChild>
                 <Button size="sm" disabled={!presets.length}>
                   <Sparkles aria-hidden="true" />
-                  选择预设
+                  {t("editor.effect.selectPreset")}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-[min(44rem,calc(100vw-2rem))]" aria-label="特效预设">
+              <PopoverContent align="end" className="w-[min(44rem,calc(100vw-2rem))]" aria-label={t("editor.effect.presetAria")}>
                 <PresetGallery presets={presets} selectedId={selected?.id} onSelect={applyPreset} />
               </PopoverContent>
             </Popover>
@@ -116,29 +118,31 @@ export function EffectSection({
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <p className="min-w-0 text-xs text-ink-muted [overflow-wrap:anywhere]">
-            {sourceId ? `来源物品 · ${effectSourceLabel(sourceId)}` : "固定特效"}
+            {sourceId ? t("editor.effect.sourceItem", { name: effectSourceLabel(sourceId, catalogLocale) }) : t("editor.effect.fixedEffect")}
           </p>
           <Button size="sm" variant="ghost" onClick={() => openPicker({ kind: "effect-source", ruleId: rule.id })}>
-            {sourceId ? "更换来源物品" : "绑定来源物品"}
+            {sourceId ? t("editor.effect.changeSource") : t("editor.effect.bindSource")}
           </Button>
         </div>
-        {sourceId && !base && <p className="mt-2 text-xs text-ink-muted">选择基础过滤器后，将使用此物品的特效。</p>}
+        {sourceId && !base && <p className="mt-2 text-xs text-ink-muted">{t("editor.effect.needBase")}</p>}
         {sourceId && base && !awaitingEffects && (inherited?.warning || !inherited) && (
           <p className="mt-2 text-xs leading-relaxed text-ember">
-            {inherited?.warning ?? "当前基础过滤器无法提供此物品的特效，暂用游戏默认样式。"}
+            {inherited?.warning ?? t("editor.effect.cannotProvide")}
           </p>
         )}
         {!presets.length && !awaitingEffects && (
           <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            {base ? "当前基础过滤器没有可用预设。" : "选择基础过滤器后，可以套用它自带的特效预设。"}
+            {base ? t("editor.effect.noPresetsBase") : t("editor.effect.noPresetsNoBase")}
           </p>
         )}
       </div>
 
       <div className="rounded-md border border-line">
-        <Disclosure summary="高级外观设置" className="px-3" contentClassName="pb-4">
+        <Disclosure summary={t("editor.effect.advanced")} className="px-3" contentClassName="pb-4">
           <p className="mb-3 text-xs leading-relaxed text-ink-muted">
-            留空的项{useBaseDefaults ? "沿用基础过滤器" : "使用游戏默认样式"}。{sourceId && "修改任意一项后，当前特效会固定下来。"}
+            {sourceId
+              ? useBaseDefaults ? t("editor.effect.hintBaseSource") : t("editor.effect.hintGameSource")
+              : useBaseDefaults ? t("editor.effect.hintBase") : t("editor.effect.hintGame")}
           </p>
           <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
             <MapIconField
@@ -185,7 +189,7 @@ export function EffectSection({
               onReuse={(option) => pickRuleSound(rule.id, option)}
               onPickFile={(file) => setRuleSound(rule.id, file)}
               warning={!base && !sourceId && (sound?.type === "neversink" || sound?.type === "baseline") ? (
-                <p className="text-xs text-ember">请选择内置音效或自定义音效，替换「{sound.fileName}」。</p>
+                <p className="text-xs text-ember">{t("editor.effect.pickSoundWarn", { file: sound.fileName })}</p>
               ) : undefined}
             />
           </fieldset>

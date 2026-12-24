@@ -1,5 +1,7 @@
 import { displayEffects } from "./baseline-effects";
 import { FILTER_ITEMS } from "./data";
+import { BASE_OVERLAY_TEXT } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
 import { parseFilterBlocks, soundLine, ACTION_GROUPS, type ActionGroup, type FilterBlock, type ParsedFilter } from "./filter-blocks";
 import type { BaseOverlay, ItemDefinition, RuleEffects } from "./types";
 
@@ -34,23 +36,23 @@ export function resolveOverlays(overlays: BaseOverlay[], baseName: string | unde
 }
 
 /** 修改不生效的原因。 */
-export function overlayReason(reason: Exclude<OverlayState, { state: "ok" }>["reason"], overlay: BaseOverlay, baseName: string | undefined): string {
+export function overlayReason(reason: Exclude<OverlayState, { state: "ok" }>["reason"], overlay: BaseOverlay, baseName: string | undefined, locale: UiLocale = DEFAULT_UI_LOCALE): string {
   switch (reason) {
-    case "noBase": return "方案没有选择基础过滤器。";
-    case "baseChanged": return `它是对基础过滤器「${overlay.baseName}」做的，当前是「${baseName}」。`;
-    default: return `基础过滤器「${overlay.baseName}」里找不到条件相同的规则，它可能已经改动或删除。`;
+    case "noBase": return BASE_OVERLAY_TEXT.reasonNoBase(locale);
+    case "baseChanged": return BASE_OVERLAY_TEXT.reasonBaseChanged(overlay.baseName, baseName, locale);
+    default: return BASE_OVERLAY_TEXT.reasonRuleChanged(overlay.baseName, locale);
   }
 }
 
-export function overlayWarnings(overlays: BaseOverlay[], states: Map<string, OverlayState>, baseName: string | undefined): string[] {
+export function overlayWarnings(overlays: BaseOverlay[], states: Map<string, OverlayState>, baseName: string | undefined, locale: UiLocale = DEFAULT_UI_LOCALE): string[] {
   const groups = new Map<string, number>();
   for (const overlay of overlays) {
     const state = states.get(overlay.id);
     if (!overlay.enabled || !state || state.state !== "invalid") continue;
-    const reason = overlayReason(state.reason, overlay, baseName);
+    const reason = overlayReason(state.reason, overlay, baseName, locale);
     groups.set(reason, (groups.get(reason) ?? 0) + 1);
   }
-  return [...groups].map(([reason, count]) => `${count} 处对基础规则的修改不生效：${reason}`);
+  return [...groups].map(([reason, count]) => BASE_OVERLAY_TEXT.overlayWarning(count, reason, locale));
 }
 
 const SOUND_KEYS: ActionGroup[] = ["builtinSound", "customSound"];
@@ -144,19 +146,19 @@ const OPERATORS = new Set(["==", "!=", ">=", "<=", ">", "<", "="]);
 const RESERVED = new Set(["show", "hide", "minimal", "continue", ...Object.keys(ACTION_GROUPS).map((command) => command.toLowerCase())]);
 
 /** 改过的条件行的格式问题。只查语法：条件名、运算符、值和引号。 */
-export function conditionLineIssue(line: string): string | undefined {
+export function conditionLineIssue(line: string, locale: UiLocale = DEFAULT_UI_LOCALE): string | undefined {
   const text = line.trim();
-  if (!text) return "条件不能为空";
-  if (text.length > MAX_CONDITION_LENGTH) return `一行最多 ${MAX_CONDITION_LENGTH} 个字符`;
-  if (/[\x00-\x1f]/.test(text)) return "条件里不能换行";
-  if (text.includes("#")) return "条件里不能写注释";
+  if (!text) return BASE_OVERLAY_TEXT.conditionEmpty(locale);
+  if (text.length > MAX_CONDITION_LENGTH) return BASE_OVERLAY_TEXT.conditionTooLong(MAX_CONDITION_LENGTH, locale);
+  if (/[\x00-\x1f]/.test(text)) return BASE_OVERLAY_TEXT.conditionNoNewline(locale);
+  if (text.includes("#")) return BASE_OVERLAY_TEXT.conditionNoComment(locale);
   const match = /^([A-Za-z]+)\s*(?:(==|!=|>=|<=|>|<|=)\s*)?(.*)$/.exec(text);
-  if (!match) return "要以条件名开头，例如 StackSize";
+  if (!match) return BASE_OVERLAY_TEXT.conditionMustStartWithField(locale);
   const [, field, , rest] = match;
-  if (RESERVED.has(field.toLowerCase())) return `「${field}」是显示动作，不是条件`;
-  if (!rest.trim()) return "条件后面要有值";
-  if (rest.includes('""')) return "引号里不能是空的";
-  if ((rest.match(/"/g)?.length ?? 0) % 2) return "引号要成对";
+  if (RESERVED.has(field.toLowerCase())) return BASE_OVERLAY_TEXT.conditionIsAction(field, locale);
+  if (!rest.trim()) return BASE_OVERLAY_TEXT.conditionMissingValue(locale);
+  if (rest.includes('""')) return BASE_OVERLAY_TEXT.conditionEmptyQuotes(locale);
+  if ((rest.match(/"/g)?.length ?? 0) % 2) return BASE_OVERLAY_TEXT.conditionUnmatchedQuotes(locale);
   return undefined;
 }
 
@@ -169,7 +171,8 @@ for (const item of FILTER_ITEMS) if (!item.id.includes(":")) remember(item);
 for (const item of FILTER_ITEMS) if (item.id.startsWith("base:")) remember(item);
 
 /** 一条规则的名字和其余条件：物品能对上目录就用中文名，否则用类名、块头的注释。 */
-export function describeBlock(block: FilterBlock): { label: string; detail: string } {
+export function describeBlock(block: FilterBlock, uiLocale: UiLocale = DEFAULT_UI_LOCALE): { label: string; detail: string } {
+  const catalogLocale = uiLocaleToCatalogLocale(uiLocale);
   const first = (command: string) => block.conditions.find((line) => line.split(" ")[0] === command);
   const values = (line?: string) => {
     if (!line) return [];
@@ -181,11 +184,11 @@ export function describeBlock(block: FilterBlock): { label: string; detail: stri
   const bases = values(first("BaseType"));
   const classes = values(first("Class"));
   const names = bases.length
-    ? bases.map((name) => ITEM_BY_BASE_TYPE.get(name.toLowerCase())?.localeNames.cn || name)
+    ? bases.map((name) => ITEM_BY_BASE_TYPE.get(name.toLowerCase())?.localeNames[catalogLocale] || name)
     : classes;
   const used = bases.length ? first("BaseType") : first("Class");
   return {
-    label: names.length ? names.slice(0, 2).join("、") + (names.length > 2 ? ` 等 ${names.length} 项` : "") : block.comment || `第 ${block.index + 1} 条规则`,
+    label: names.length ? BASE_OVERLAY_TEXT.blockNamesSummary(names, uiLocale) : block.comment || BASE_OVERLAY_TEXT.blockFallbackLabel(block.index, uiLocale),
     detail: block.conditions.filter((line) => line !== used).join(" · "),
   };
 }
@@ -228,7 +231,7 @@ export type BaseRules = {
 };
 
 /** 界面用的基础规则表：每条规则在基础过滤器里的样子，以及方案里每处修改的状态。 */
-export function inspectBaseRules(text: string, audio: Record<string, string>, baseName: string | undefined, overlays: BaseOverlay[]): BaseRules {
+export function inspectBaseRules(text: string, audio: Record<string, string>, baseName: string | undefined, overlays: BaseOverlay[], uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseRules {
   const parsed = parseFilterBlocks(text);
   const states = resolveOverlays(overlays, baseName, parsed.blocks);
   const status: Record<string, OverlayStatus> = {};
@@ -237,11 +240,11 @@ export function inspectBaseRules(text: string, audio: Record<string, string>, ba
     if (!state) continue;
     status[overlay.id] = state.state === "ok"
       ? { state: "ok", blocks: state.blocks }
-      : { state: "invalid", reason: overlayReason(state.reason, overlay, baseName) };
+      : { state: "invalid", reason: overlayReason(state.reason, overlay, baseName, uiLocale) };
   }
   const rules = parsed.blocks.map((block) => ({
     index: block.index, section: block.section, comment: block.comment,
-    ...describeBlock(block),
+    ...describeBlock(block, uiLocale),
     hidden: !block.show,
     conditions: block.conditions,
     effects: displayEffects(block.actions, audio),

@@ -5,7 +5,7 @@ import { EyeOff } from "lucide-react";
 import { itemLabel } from "../../../lib/catalog";
 import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
 import {
-  beamColorNames,
+  beamColorName,
   beamColorValues,
   describeIcon,
   hex,
@@ -13,15 +13,18 @@ import {
   rgba,
   rgbaFromHex,
 } from "../../../lib/effect-labels";
+import type { Locale } from "../../../lib/types";
 import type { BaseFilter, RuleEffects } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
 import { mapIconPath } from "../../../lib/map-icon";
+import { useI18n } from "../../hooks/use-i18n";
 import { SoundPreviewButton } from "../sound-preview";
 import { Badge } from "../ui/badge";
 
-export function effectSourceLabel(itemId: string) {
+/** 物品名跟随界面语言对应的物品目录语言。 */
+export function effectSourceLabel(itemId: string, locale: Locale = "cn") {
   const item = FILTER_ITEMS_BY_ID.get(itemId);
-  return item ? itemLabel(item, "cn") : itemId;
+  return item ? itemLabel(item, locale) : itemId;
 }
 
 /** 没有设置光柱时，预览里用一条暗淡的暖色光表示「沿用基础样式」。 */
@@ -56,6 +59,7 @@ export function LootScene({
   compact?: boolean;
   className?: string;
 }) {
+  const { t } = useI18n();
   const { color: iconColor, shape } = iconParts(effects.icon);
   const [beamColor] = (effects.beam ?? "").split(" ");
   const beam = beamColorValues[beamColor] ?? "transparent";
@@ -94,7 +98,7 @@ export function LootScene({
       {hidden && (
         <Badge tone="muted" className="absolute top-2 left-2 z-10">
           <EyeOff aria-hidden="true" className="size-3.5 text-ember" />
-          按住 Alt 显示
+          {t("editor.preview.holdAlt")}
         </Badge>
       )}
     </div>
@@ -103,22 +107,28 @@ export function LootScene({
 
 /** 逐项列出光柱、地图图标、字体、音效；没有设置的项说明会沿用什么。 */
 export function EffectSummary({ effects, base }: { effects: RuleEffects; base?: BaseFilter }) {
-  const defaultStyleLabel = base ? "沿用基础" : "游戏默认";
+  const { t, locale } = useI18n();
+  const defaultStyleLabel = base ? t("editor.effect.defaultInherit") : t("editor.effect.defaultGame");
   const font = effects.font ?? {};
   const rows: Array<[string, string]> = [
     [
-      "光柱",
+      t("editor.preview.beam"),
       effects.beam
-        ? (beamColorNames[effects.beam.split(" ")[0]] ?? effects.beam) + (effects.beam.endsWith("Temp") ? "（临时）" : "")
+        ? (beamColorName(effects.beam.split(" ")[0], locale) ?? effects.beam) + (effects.beam.endsWith("Temp") ? t("editor.preview.temp") : "")
         : defaultStyleLabel,
     ],
-    ["地图图标", effects.icon ? describeIcon(effects.icon) : defaultStyleLabel],
-    ["字体", font.fontSize ? `${font.fontSize} 号${font.textColor ? " · " + hex(font.textColor) : ""}` : defaultStyleLabel],
+    [t("editor.preview.mapIcon"), effects.icon ? describeIcon(effects.icon, locale) : defaultStyleLabel],
     [
-      "音效",
+      t("editor.preview.font"),
+      font.fontSize
+        ? `${t("editor.preview.fontValue", { size: font.fontSize })}${font.textColor ? " · " + hex(font.textColor) : ""}`
+        : defaultStyleLabel,
+    ],
+    [
+      t("editor.preview.sound"),
       effects.sound
         ? effects.sound.type === "builtin"
-          ? `内置 ${effects.sound.id} · 音量 ${effects.sound.volume}`
+          ? t("editor.preview.builtinSound", { id: effects.sound.id, volume: effects.sound.volume })
           : effects.sound.fileName
         : defaultStyleLabel,
     ],

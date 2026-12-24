@@ -1,4 +1,6 @@
 import { DEFAULT_EFFECT_ITEMS, getCatalog, type CatalogBundle } from "./data";
+import { BASELINE_EFFECT_TEXT } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { ACTION_GROUPS, tokenize, type BlockAction } from "./filter-blocks";
 import type { EffectPreset, ItemDefinition, RuleEffects } from "./types";
 
@@ -225,27 +227,27 @@ export function hiddenByOverlays(text: string, hiddenBlocks: Set<number>, itemId
   return hidden;
 }
 
-function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<string>, catalog: CatalogBundle): BaseInspection["styles"] {
+function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<string>, catalog: CatalogBundle, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection["styles"] {
   const index = indexBlocks(blocks);
   const entries: [string, InheritedStyle][] = [];
   for (const itemId of itemIds) {
     const item = catalog.filterItemsById.get(itemId);
     if (!canFollowBaselineItem(item)) continue;
     entries.push([itemId, styleFor(index, catalogProbe(item, catalog), audio) ?? {
-      effects: {}, actions: [], warning: `无法确定基础过滤器中「${item.name}」的显示特效，使用游戏默认显示样式。`,
+      effects: {}, actions: [], warning: BASELINE_EFFECT_TEXT.cannotDetermineStyle(item.name, uiLocale),
     }]);
   }
   return Object.fromEntries(entries);
 }
 
-export function inspectBaseStyles(baseline: string, itemIds: Iterable<string> = Object.values(DEFAULT_EFFECT_ITEMS), versionOrLeague?: string | null): BaseInspection["styles"] {
-  return itemStyles(readBlocks(baseline), {}, itemIds, getCatalog(versionOrLeague));
+export function inspectBaseStyles(baseline: string, itemIds: Iterable<string> = Object.values(DEFAULT_EFFECT_ITEMS), versionOrLeague?: string | null, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection["styles"] {
+  return itemStyles(readBlocks(baseline), {}, itemIds, getCatalog(versionOrLeague), uiLocale);
 }
 
-export function inspectBaseFilter(baseline: string, audio: AudioReferences, versionOrLeague?: string | null): BaseInspection {
+export function inspectBaseFilter(baseline: string, audio: AudioReferences, versionOrLeague?: string | null, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection {
   const catalog = getCatalog(versionOrLeague);
   const blocks = readBlocks(baseline);
-  const styles = itemStyles(blocks, audio, catalog.filterItemsById.keys(), catalog);
+  const styles = itemStyles(blocks, audio, catalog.filterItemsById.keys(), catalog, uiLocale);
   const presets = new Map<string, EffectPreset>();
   function add(effects: RuleEffects, sourceItemId?: string) {
     if (!Object.keys(effects).length) return;

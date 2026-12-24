@@ -4,8 +4,9 @@ import { useMemo, useState, type ChangeEvent, type Dispatch, type ReactNode, typ
 import { Ban, Check, SearchX } from "lucide-react";
 
 import { describeBounds, modRange, type ModGroup, type ModSelection, type RegexConditions } from "../../../lib/stash-regex";
-import { REGEX_ITEMS, type RegexItem, type RegexLocale, type RegexMod } from "../../../lib/stash-regex-data";
+import { REGEX_ITEMS, getRegexDomainLabel, type RegexItem, type RegexLocale, type RegexMod } from "../../../lib/stash-regex-data";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Badge, badgeTones, Chip } from "../ui/badge";
 import { Button, IconButton } from "../ui/button";
@@ -15,11 +16,7 @@ import { Panel } from "../ui/panel";
 import { SegmentedControl } from "../ui/segmented";
 import { GROUP_TONES } from "./mod-groups";
 
-const AFFIX_LABELS = { prefix: "前缀", suffix: "后缀" } as const;
-type Affix = keyof typeof AFFIX_LABELS;
-const TYPE_LABELS: Record<ModGroup["type"], string> = { all: "且", any: "或", not: "非" };
-/** 词缀条件的写法，在词缀面板的标题栏上切换。 */
-const MODES: Array<{ value: RegexConditions["mode"]; label: string }> = [{ value: "simple", label: "简单" }, { value: "advanced", label: "高级" }];
+type Affix = "prefix" | "suffix";
 
 /** 筛选条上的开关按钮：按下时金色描边。 */
 function ToggleButton({ pressed, children, onClick }: { pressed: boolean; children: ReactNode; onClick: () => void }) {
@@ -44,6 +41,7 @@ function SelectionChip({ mod, locale, selection, excluded, onRemove }: {
   excluded?: boolean;
   onRemove: () => void;
 }) {
+  const { t } = useI18n();
   const text = mod.text[locale];
   const bounds = describeBounds(mod, selection);
   const label = bounds ? `${text} ${bounds}` : text;
@@ -53,7 +51,7 @@ function SelectionChip({ mod, locale, selection, excluded, onRemove }: {
       className="max-w-64"
       icon={excluded ? <Ban aria-hidden="true" /> : <Check aria-hidden="true" />}
       onRemove={onRemove}
-      removeLabel={`${excluded ? "取消排除" : "取消包含"}：${label}`}
+      removeLabel={t(excluded ? "regex.mods.chipRemoveExclude" : "regex.mods.chipRemoveInclude", { label })}
     >
       {label}
     </Chip>
@@ -80,6 +78,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
   onBounds: (min?: number, max?: number) => void;
   onRemoveFromGroup?: (groupId: string) => void;
 }) {
+  const { t } = useI18n();
   const text = mod.text[locale];
   const full = modRange(mod);
   const included = Boolean(selection);
@@ -94,7 +93,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
         <button
           type="button"
           aria-pressed={included}
-          aria-label={`${included ? (advanced ? "从当前组移出" : "取消包含") : advanced ? "加入当前组" : "包含"}：${text}`}
+          aria-label={t(included ? (advanced ? "regex.mods.rowAction.removeFromGroup" : "regex.mods.rowAction.uninclude") : advanced ? "regex.mods.rowAction.addToGroup" : "regex.mods.rowAction.include", { text })}
           onClick={onToggle}
           className={cn(
             "flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 rounded-sm text-left text-sm leading-snug outline-none",
@@ -110,8 +109,8 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
           )}
           <span className="min-w-0 break-words">{text}</span>
         </button>
-        <Badge>{AFFIX_LABELS[mod.affix]}</Badge>
-        {mod.negative && <Badge tone="ember">负面</Badge>}
+        <Badge>{t(`regex.mods.affix.${mod.affix}`)}</Badge>
+        {mod.negative && <Badge tone="ember">{t("regex.mods.negative")}</Badge>}
         {full && !selection && (
           <span className="hidden shrink-0 font-mono text-xs text-ink-faint @xl:inline">{mod.tiers.map(([low, high]) => `${low}~${high}`).join(" | ")}</span>
         )}
@@ -119,7 +118,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
           <button
             key={groupId}
             type="button"
-            aria-label={`从第 ${index + 1} 组（${TYPE_LABELS[type]}）移出：${text}`}
+            aria-label={t("regex.mods.removeFromGroupBtnAria", { index: index + 1, type: t(`regex.groups.types.${type}`), text })}
             className={cn("inline-flex h-5 shrink-0 cursor-pointer items-center rounded-sm border px-1.5 font-mono text-xs font-medium leading-none transition-[filter] duration-150 hover:brightness-125", badgeTones[GROUP_TONES[type]])}
             onClick={() => onRemoveFromGroup?.(groupId)}
           >
@@ -129,7 +128,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
         {onToggleExcluded && (
           <IconButton
             size="icon-sm"
-            label={`${excluded ? "取消排除" : "排除"}：${text}`}
+            label={t(excluded ? "regex.mods.unexcludeBtnAria" : "regex.mods.excludeBtnAria", { text })}
             aria-pressed={Boolean(excluded)}
             className={cn(excluded && "text-ember hover:text-ember")}
             onClick={onToggleExcluded}
@@ -140,7 +139,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
       </div>
       {selection && full && (
         <div className="flex flex-wrap items-center gap-1.5 pb-2 pl-2">
-          <span className="text-xs text-ink-faint">数值</span>
+          <span className="text-xs text-ink-faint">{t("regex.mods.valueLabel")}</span>
           {mod.tiers.map(([low, high]) => {
             const active = selection.min === low && selection.max === high;
             return (
@@ -156,9 +155,9 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
               </Button>
             );
           })}
-          <Input type="number" aria-label={`${text}的最小值`} className="h-6 w-16 text-xs" min={full[0]} max={full[1]} step={1} placeholder={String(full[0])} value={selection.min ?? ""} onChange={bound("min")} />
+          <Input type="number" aria-label={t("regex.mods.minAria", { text })} className="h-6 w-16 text-xs" min={full[0]} max={full[1]} step={1} placeholder={String(full[0])} value={selection.min ?? ""} onChange={bound("min")} />
           <span className="text-ink-faint">–</span>
-          <Input type="number" aria-label={`${text}的最大值`} className="h-6 w-16 text-xs" min={full[0]} max={full[1]} step={1} placeholder={String(full[1])} value={selection.max ?? ""} onChange={bound("max")} />
+          <Input type="number" aria-label={t("regex.mods.maxAria", { text })} className="h-6 w-16 text-xs" min={full[0]} max={full[1]} step={1} placeholder={String(full[1])} value={selection.max ?? ""} onChange={bound("max")} />
         </div>
       )}
     </li>
@@ -167,6 +166,11 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
 
 /** 词缀列表：标题栏上是条件模式；下面是搜索、前后缀和区域筛选、已选的词缀，再下面是全部词缀。碑牌按区域分段。 */
 export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale }) {
+  const { t, catalogLocale } = useI18n();
+  const modes: Array<{ value: RegexConditions["mode"]; label: string }> = [
+    { value: "simple", label: t("regex.mods.modes.simple") },
+    { value: "advanced", label: t("regex.mods.modes.advanced") },
+  ];
   const table = REGEX_ITEMS[item];
   const conditions = useAppStore((state) => state.regexConditions[item]);
   const setMode = useAppStore((state) => state.setRegexMode);
@@ -179,7 +183,7 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
   const [query, setQuery] = useState("");
   const [affixes, setAffixes] = useState<ReadonlySet<Affix>>(() => new Set(["prefix", "suffix"]));
   // 碑牌按区域筛，换界石只有「负面」一个标签。
-  const tags = table.domains.length > 1 ? table.domains.map((domain) => ({ key: domain.key, label: domain.label })) : [{ key: "negative", label: "负面" }];
+  const tags = table.domains.length > 1 ? table.domains.map((domain) => ({ key: domain.key, label: getRegexDomainLabel(domain, catalogLocale) })) : [{ key: "negative", label: t("regex.mods.negative") }];
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggle = <T extends string>(setter: Dispatch<SetStateAction<ReadonlySet<T>>>, key: T) =>
@@ -197,8 +201,8 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
       if (chosen.size) {
         if (item === "waystone" ? !mod.negative : !chosen.has(mod.domain)) return false;
       }
-      // 简中和繁中的文字、片段都能搜到。
-      if (needle && ![mod.id, mod.text.tw, mod.text.cn, mod.fragment.tw, mod.fragment.cn].some((text) => text.toLocaleLowerCase().includes(needle))) return false;
+      // 简中、繁中和英文的文字、片段都能搜到。
+      if (needle && ![mod.id, mod.text.tw, mod.text.cn, mod.text.us, mod.fragment.tw, mod.fragment.cn, mod.fragment.us].some((text) => text?.toLocaleLowerCase().includes(needle))) return false;
       return true;
     });
   }, [table, item, affixes, chosen, query]);
@@ -224,19 +228,19 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
 
   return (
     <Panel
-      title="词缀"
+      title={t("regex.mods.title")}
       bodyClassName="@container p-2"
       actions={
         <>
-          <span className="text-xs text-ink-muted">条件模式</span>
-          <SegmentedControl ariaLabel="条件模式" value={conditions.mode} onValueChange={setMode} options={MODES} />
+          <span className="text-xs text-ink-muted">{t("regex.mods.modeLabel")}</span>
+          <SegmentedControl ariaLabel={t("regex.mods.modeAria")} value={conditions.mode} onValueChange={setMode} options={modes} />
         </>
       }
     >
       <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1 pb-2">
-        <SearchInput className="w-56 max-w-full" aria-label="搜索词缀" placeholder="搜索简中或繁中词缀" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <SearchInput className="w-56 max-w-full" aria-label={t("regex.mods.searchAria")} placeholder={t("regex.mods.searchPlaceholder")} value={query} onChange={(event) => setQuery(event.target.value)} />
         {(["prefix", "suffix"] as Affix[]).map((affix) => (
-          <ToggleButton key={affix} pressed={affixes.has(affix)} onClick={() => toggle(setAffixes, affix)}>{AFFIX_LABELS[affix]}</ToggleButton>
+          <ToggleButton key={affix} pressed={affixes.has(affix)} onClick={() => toggle(setAffixes, affix)}>{t(`regex.mods.affix.${affix}`)}</ToggleButton>
         ))}
         {tags.map((tag) => (
           <ToggleButton key={tag.key} pressed={chosen.has(tag.key)} onClick={() => toggle(setChosen, tag.key)}>{tag.label}</ToggleButton>
@@ -244,10 +248,10 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
       </div>
       {advanced ? (
         <p className="px-2 pb-2 text-xs leading-relaxed text-ink-muted">
-          点词缀文字加入或移出当前组，数值行限的是它在当前组里的数值；右侧的数字是它所在的组，点数字移出。
+          {t("regex.mods.advancedHint")}
         </p>
       ) : selected > 0 ? (
-        <div className="flex flex-wrap gap-1.5 px-2 pb-2" aria-label="已选词缀">
+        <div className="flex flex-wrap gap-1.5 px-2 pb-2" aria-label={t("regex.mods.selectedAria")}>
           {conditions.included.map((selection) => {
             const mod = byId.get(selection.id);
             return mod ? <SelectionChip key={`in-${selection.id}`} mod={mod} locale={locale} selection={selection} onRemove={() => toggleIncluded(selection.id)} /> : null;
@@ -259,14 +263,14 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
         </div>
       ) : null}
       {visible.length === 0 ? (
-        <EmptyState compact icon={<SearchX className="size-4" aria-hidden="true" />} title="没有匹配的词缀" description="换一个关键词，或减少筛选条件。" />
+        <EmptyState compact icon={<SearchX className="size-4" aria-hidden="true" />} title={t("regex.mods.emptyTitle")} description={t("regex.mods.emptyDesc")} />
       ) : table.domains.length > 1 ? (
         table.domains.map((domain) => {
           const mods = visible.filter((mod) => mod.domain === domain.key);
           if (!mods.length) return null;
           return (
-            <section key={domain.key} aria-label={domain.label}>
-              <h3 className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-ink-muted">{domain.label}</h3>
+            <section key={domain.key} aria-label={getRegexDomainLabel(domain, catalogLocale)}>
+              <h3 className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-ink-muted">{getRegexDomainLabel(domain, catalogLocale)}</h3>
               <ul>{mods.map(renderRow)}</ul>
             </section>
           );

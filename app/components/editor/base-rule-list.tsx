@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { blockKey, type BaseRuleView } from "../../../lib/base-overlays";
 import type { BaseOverlay } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
 import { useAppStore } from "../../state/store";
 import { Alert } from "../ui/alert";
@@ -32,6 +33,7 @@ const plainClass = "border-transparent hover:bg-surface-3/60";
 
 /** 基础过滤器里的规则，按分节列出，可以搜索。失效的修改列在最前面。选中一条后右侧编辑它。 */
 export function BaseRuleList() {
+  const { t } = useI18n();
   const baseRules = useAppStore((state) => state.baseRules);
   const baseRulesError = useAppStore((state) => state.baseRulesError);
   const overlays = useAppStore((state) => state.profile.overlays);
@@ -52,7 +54,7 @@ export function BaseRuleList() {
     // 规则表是读取时的快照；之后新粘贴的修改还没有状态，下一次读取才会出现。
     const stale = overlays.filter((overlay) => baseRules.overlays[overlay.id]?.state === "invalid");
     if (stale.length) {
-      next.push({ kind: "label", id: "stale", text: `失效的修改 · ${stale.length} 处`, tone: "ember" });
+      next.push({ kind: "label", id: "stale", text: t("editor.baseRuleList.staleLabel", { count: stale.length }), tone: "ember" });
       for (const overlay of stale) {
         if (search && !overlay.conditions.join("\n").toLowerCase().includes(search)) continue;
         next.push({ kind: "edit", id: overlay.id, overlay, reason: (baseRules.overlays[overlay.id] as { reason: string }).reason });
@@ -70,7 +72,7 @@ export function BaseRuleList() {
       next.push({ kind: "rule", id: `rule:${rule.index}`, rule, edit });
     }
     return next;
-  }, [baseRules, overlays, byKey, query, editsOn]);
+  }, [baseRules, overlays, byKey, query, editsOn, t]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -92,32 +94,32 @@ export function BaseRuleList() {
 
   function remove(overlay: BaseOverlay) {
     removeOverlay(overlay.id);
-    toast("已删除这处修改", { action: { label: "撤销", onClick: undoRemoveOverlay } });
+    toast(t("editor.baseRuleList.deletedEdit"), { action: { label: t("editor.rules.undo"), onClick: undoRemoveOverlay } });
   }
 
   return (
     <section aria-labelledby={titleId} className="border-t border-line pt-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 id={titleId} className="text-xs font-semibold tracking-wide text-ink-muted">基础过滤器规则</h3>
-        {baseRules && <span className="font-mono text-xs text-ink-faint">{baseRules.rules.length} 条</span>}
+        <h3 id={titleId} className="text-xs font-semibold tracking-wide text-ink-muted">{t("editor.baseRuleList.heading")}</h3>
+        {baseRules && <span className="font-mono text-xs text-ink-faint">{t("editor.baseRuleList.count", { count: baseRules.rules.length })}</span>}
       </div>
       <SearchInput
         className="mt-2"
-        aria-label="搜索基础过滤器规则"
-        placeholder="搜索规则、分节或条件"
+        aria-label={t("editor.baseRuleList.searchAria")}
+        placeholder={t("editor.baseRuleList.searchPlaceholder")}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
       {baseRulesError ? (
         <Alert tone="ember" className="mt-2">{baseRulesError}</Alert>
       ) : !baseRules ? (
-        <p role="status" className="mt-2 px-1 py-6 text-center text-xs text-ink-muted">正在读取基础过滤器的规则…</p>
+        <p role="status" className="mt-2 px-1 py-6 text-center text-xs text-ink-muted">{t("editor.baseRuleList.reading")}</p>
       ) : rows.length === 0 ? (
-        <p className="mt-2 px-1 py-6 text-center text-xs text-ink-muted">没有匹配的规则。换一个关键词，或清空搜索。</p>
+        <p className="mt-2 px-1 py-6 text-center text-xs text-ink-muted">{t("editor.baseRuleList.noMatch")}</p>
       ) : (
         <div
           ref={scrollRef}
-          aria-label="基础过滤器规则列表"
+          aria-label={t("editor.baseRuleList.listAria")}
           className="mt-2 max-h-[26rem] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface-2/50 p-1.5"
         >
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
@@ -171,6 +173,7 @@ function RuleRow({ rule, edit, editsOn, selected, onSelect }: {
   // 改过的条件生效时才在第二行标出来。
   const editedLines = active ? edit?.conditionLines : undefined;
   const view = effectiveRule(rule, edit, editsOn);
+  const { t } = useI18n();
   return (
     <button
       type="button"
@@ -186,18 +189,18 @@ function RuleRow({ rule, edit, editsOn, selected, onSelect }: {
         <span className="w-6 shrink-0 truncate font-mono text-xs text-ink-faint">{rule.index + 1}</span>
         <span className={cn("min-w-0 flex-1 truncate", edit ? "font-medium text-ink" : "text-ink-muted")}>{rule.label}</span>
         {view.hidden && (
-          <Tooltip label="隐藏物品">
+          <Tooltip label={t("editor.baseRuleList.hiddenTip")}>
             <EyeOff aria-hidden="true" className="size-3.5 shrink-0 text-ember" />
           </Tooltip>
         )}
         {edit ? (
-          <Badge tone={active ? "gold" : "muted"}>{active ? "已修改" : "已关闭"}</Badge>
+          <Badge tone={active ? "gold" : "muted"}>{active ? t("editor.baseRuleList.modified") : t("editor.baseRuleList.closed")}</Badge>
         ) : (
-          <Badge tone="muted">基础</Badge>
+          <Badge tone="muted">{t("editor.baseRuleList.base")}</Badge>
         )}
       </span>
       <span className="line-clamp-1 pl-8 text-xs leading-snug text-ink-muted">
-        {editedLines !== undefined ? <><span className="text-gold-bright">条件已改 · </span>{extraConditions(editedLines)}</> : rule.detail}
+        {editedLines !== undefined ? <><span className="text-gold-bright">{t("editor.baseRuleList.conditionsChanged")}</span>{extraConditions(editedLines)}</> : rule.detail}
       </span>
     </button>
   );
@@ -211,6 +214,7 @@ function StaleRow({ overlay, reason, selected, onSelect, onRemove }: {
   /** 总开关关闭时没有删除按钮。 */
   onRemove?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className={cn("flex h-full items-center gap-1 rounded-md border pr-1 pl-2 transition-colors duration-150", selected ? selectedClass : "border-ember/20 hover:bg-surface-3/60")}>
       <button type="button" aria-current={selected ? "true" : undefined} onClick={onSelect} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 py-1.5 text-left">
@@ -218,15 +222,15 @@ function StaleRow({ overlay, reason, selected, onSelect, onRemove }: {
           <Tooltip label={reason}>
             <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-ember" />
           </Tooltip>
-          <span className="min-w-0 flex-1 truncate font-medium text-ink">失效的修改</span>
-          <Badge tone="ember">已失效</Badge>
+          <span className="min-w-0 flex-1 truncate font-medium text-ink">{t("editor.baseRuleList.staleName")}</span>
+          <Badge tone="ember">{t("editor.baseRuleList.invalidBadge")}</Badge>
         </span>
         <span className="line-clamp-1 pl-[22px] font-mono text-xs leading-snug text-ink-muted" title={overlay.conditions.join("\n")}>
           {overlay.conditions.join(" · ")}
         </span>
       </button>
       {onRemove && (
-        <IconButton label="删除这处修改" variant="danger" size="icon-sm" onClick={onRemove}>
+        <IconButton label={t("editor.baseRuleList.deleteEdit")} variant="danger" size="icon-sm" onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-3.5" />
         </IconButton>
       )}

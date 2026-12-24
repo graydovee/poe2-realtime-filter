@@ -7,8 +7,9 @@ import { Check, ChevronDown, PackageSearch, Trash2 } from "lucide-react";
 import { cn } from "../../../lib/cn";
 import { itemLabel } from "../../../lib/catalog";
 import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
-import { PRICE_UNITS, PRICE_UNIT_NAMES, formatPrice, toExalted } from "../../../lib/pricing";
+import { PRICE_UNITS, formatPrice, toExalted } from "../../../lib/pricing";
 import type { BaseFilter, EffectPreset, FilterRule, MarketSnapshot, PriceCurrency, PricePoint } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { CurrencyIcon } from "../currency-icon";
 import { DropConditionsEditor } from "../drop-conditions-editor";
@@ -25,18 +26,19 @@ import { EffectSection } from "./effect-section";
 const CHIPS_LIMIT = 8;
 
 function ItemChips({ ids, onRemove }: { ids: string[]; onRemove: (id: string) => void }) {
+  const { t, catalogLocale } = useI18n();
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5" aria-label="已选物品">
+    <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t("editor.rule.selectedItemsAria")}>
       {ids.slice(0, CHIPS_LIMIT).map((id) => {
         const item = FILTER_ITEMS_BY_ID.get(id);
-        const label = item ? itemLabel(item, "cn") : id;
+        const label = item ? itemLabel(item, catalogLocale) : id;
         return (
-          <Chip key={id} tone="gold" className="max-w-56" onRemove={() => onRemove(id)} removeLabel={`移除 ${label}`}>
+          <Chip key={id} tone="gold" className="max-w-56" onRemove={() => onRemove(id)} removeLabel={t("editor.rule.removeItem", { label })}>
             {label}
           </Chip>
         );
       })}
-      {ids.length > CHIPS_LIMIT && <Chip>另有 {ids.length - CHIPS_LIMIT} 项</Chip>}
+      {ids.length > CHIPS_LIMIT && <Chip>{t("editor.rule.moreChip", { count: ids.length - CHIPS_LIMIT })}</Chip>}
     </div>
   );
 }
@@ -51,12 +53,13 @@ function PriceUnitSelect({
   ariaLabel: string;
   onValueChange: (currency: PriceCurrency) => void;
 }) {
-  const unitName = PRICE_UNIT_NAMES[value];
+  const { t } = useI18n();
+  const unitName = t(`editor.units.${value}`);
   return (
     <SelectPrimitive.Root value={value} onValueChange={(next) => onValueChange(next as PriceCurrency)}>
       <Tooltip label={unitName}>
         <SelectPrimitive.Trigger
-          aria-label={`${ariaLabel}：${unitName}`}
+          aria-label={t("editor.rule.priceUnitAria", { label: ariaLabel, unit: unitName })}
           className={cn(selectTriggerClass, "w-auto shrink-0 gap-1.5 px-2")}
         >
           <CurrencyIcon currency={value} size={18} decorative />
@@ -82,7 +85,7 @@ function PriceUnitSelect({
                 <SelectPrimitive.ItemText>
                   <span className="flex items-center gap-2">
                     <CurrencyIcon currency={unit} size={16} decorative />
-                    <span>{PRICE_UNIT_NAMES[unit]}</span>
+                    <span>{t(`editor.units.${unit}`)}</span>
                   </span>
                 </SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator className="absolute left-2.5 flex size-4 items-center justify-center">
@@ -104,6 +107,7 @@ function PriceBoundEditor({ label, point, market, onChange }: {
   market: MarketSnapshot;
   onChange: (point?: PricePoint) => void;
 }) {
+  const { t, locale } = useI18n();
   const currency = point?.currency ?? "divine";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface px-2.5 py-2">
@@ -113,8 +117,8 @@ function PriceBoundEditor({ label, point, market, onChange }: {
           type="number"
           min={0}
           step={0.01}
-          placeholder="不限"
-          aria-label={`${label}数值`}
+          placeholder={t("editor.rule.noLimit")}
+          aria-label={t("editor.rule.valueAria", { label })}
           value={point?.amount ?? ""}
           onChange={(event) =>
             onChange(event.target.value === "" ? undefined : { amount: Number(event.target.value), currency })
@@ -122,13 +126,13 @@ function PriceBoundEditor({ label, point, market, onChange }: {
         />
         <PriceUnitSelect
           value={currency}
-          ariaLabel={`${label}单位`}
+          ariaLabel={t("editor.rule.unitAria", { label })}
           onValueChange={(next) => onChange({ amount: point?.amount ?? 0, currency: next })}
         />
       </div>
       {point?.currency === "annulment" && point.amount !== 0 && (
-        <span className="truncate font-mono text-xs text-ink-faint" title="按当前行情折算">
-          {formatPrice(point, market)}
+        <span className="truncate font-mono text-xs text-ink-faint" title={t("editor.rule.convertedTip")}>
+          {formatPrice(point, market, locale)}
         </span>
       )}
     </div>
@@ -153,6 +157,7 @@ export function RuleEditor({
   onChange: (patch: Partial<FilterRule>) => void;
   onRemove: () => void;
 }) {
+  const { t } = useI18n();
   const openPicker = useAppStore((state) => state.openPicker);
   const conditionId = useId();
 
@@ -189,43 +194,43 @@ export function RuleEditor({
           {index + 1}
         </span>
         <Input
-          aria-label={`规则 ${index + 1} 名称`}
+          aria-label={t("editor.rule.nameAria", { index: index + 1 })}
           value={rule.name}
           onChange={(event) => onChange({ name: event.target.value })}
           className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 font-semibold hover:border-line-strong focus:border-gold focus:bg-surface"
         />
-        <Switch checked={rule.enabled} onCheckedChange={(enabled) => onChange({ enabled })} label="启用" />
-        <IconButton label={`删除规则 ${rule.name}`} variant="danger" size="icon-sm" onClick={onRemove}>
+        <Switch checked={rule.enabled} onCheckedChange={(enabled) => onChange({ enabled })} label={t("editor.rule.enabled")} />
+        <IconButton label={t("editor.rule.deleteRule", { name: rule.name })} variant="danger" size="icon-sm" onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-3.5" />
         </IconButton>
       </header>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line px-1 py-2.5">
-        <Switch checked={rule.hidden} onCheckedChange={(hidden) => onChange({ hidden })} label="隐藏物品" />
-        <Switch checked={Boolean(rule.continue)} onCheckedChange={(next) => onChange({ continue: next || undefined })} label="继续匹配" />
+        <Switch checked={rule.hidden} onCheckedChange={(hidden) => onChange({ hidden })} label={t("editor.rule.hideItems")} />
+        <Switch checked={Boolean(rule.continue)} onCheckedChange={(next) => onChange({ continue: next || undefined })} label={t("editor.rule.continueMatch")} />
       </div>
 
       {rule.hidden && (
         <p className="border-b border-line bg-ember/6 px-1 py-2 text-xs leading-relaxed text-ember">
-          这条规则会隐藏命中的物品；隐藏物品在游戏内按住 Alt 仍可见，所以下面的特效照样会生效。
+          {t("editor.rule.hiddenNote")}
         </p>
       )}
 
       {rule.continue && (
         <p className="border-b border-line bg-gold/6 px-1 py-2 text-xs leading-relaxed text-ink-muted">
-          已开启 Continue：命中的物品在应用此规则效果后，会继续向下匹配后续规则，后续规则可叠加或覆盖外观与显示状态。
+          {t("editor.rule.continueNote")}
         </p>
       )}
 
       {rule.enabled && !itemConditionOn && !priceConditionOn && (hasItems || hasPrice) && (
         <p className="border-b border-line px-1 py-2 text-xs leading-relaxed text-ink-muted">
-          物品条件和价格条件都没有启用，这条规则不生效。
+          {t("editor.rule.noEffect")}
         </p>
       )}
 
       <section aria-labelledby={conditionId + "-title"} className="space-y-3 p-1 pt-4">
         <h3 id={conditionId + "-title"} className="text-xs font-semibold tracking-wide text-ink-muted">
-          匹配条件
+          {t("editor.rule.matchConditions")}
         </h3>
         <div className="grid gap-3 @3xl:grid-cols-2">
           <div
@@ -238,15 +243,15 @@ export function RuleEditor({
           >
             <div className="flex items-center justify-between gap-3">
               <h4 className={cn("text-sm font-semibold transition-colors duration-150", itemConditionOn ? "text-ink" : "text-ink-muted")}>
-                物品条件
+                {t("editor.rule.itemCondition")}
               </h4>
               <div className="flex shrink-0 items-center gap-2">
-                <CopyPasteButtons ruleId={rule.id} module="item" title="物品条件" />
+                <CopyPasteButtons ruleId={rule.id} module="item" title={t("editor.rule.itemCondition")} />
                 <Switch
                   checked={itemConditionOn}
                   disabled={!hasItems}
                   onCheckedChange={(next) => editTarget({ itemEnabled: next })}
-                  label="启用"
+                  label={t("editor.rule.enabled")}
                   describedBy={conditionId + "-items"}
                 />
               </div>
@@ -255,11 +260,11 @@ export function RuleEditor({
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
                   <PackageSearch aria-hidden="true" />
-                  {hasItems ? `已选 ${rule.target.itemIds.length} 项 · 修改` : "选择物品"}
+                  {hasItems ? t("editor.rule.selectedCount", { count: rule.target.itemIds.length }) : t("editor.rule.selectItems")}
                 </Button>
                 {hasItems && (
                   <Button size="sm" variant="ghost" onClick={() => editTarget({ itemIds: [] })}>
-                    清空
+                    {t("editor.rule.clear")}
                   </Button>
                 )}
               </div>
@@ -272,12 +277,12 @@ export function RuleEditor({
             </div>
             <p id={conditionId + "-items"} className="mt-2 text-xs leading-relaxed text-ink-muted">
               {!hasItems
-                ? "先选择物品，再启用此条件。"
+                ? t("editor.rule.itemHintNone")
                 : itemConditionOn
                   ? priceConditionOn
-                    ? "有行情报价的物品取物品与价格区间的交集；没有行情报价的物品不会被价格条件命中，交给后续规则或基础过滤器处理。"
-                    : "只匹配所选物品。"
-                  : "已关闭。所选物品已保留。"}
+                    ? t("editor.rule.itemHintBoth")
+                    : t("editor.rule.itemHintOnly")
+                  : t("editor.rule.itemHintOff")}
             </p>
           </div>
 
@@ -291,15 +296,15 @@ export function RuleEditor({
           >
             <div className="flex items-center justify-between gap-3">
               <h4 className={cn("text-sm font-semibold transition-colors duration-150", priceConditionOn ? "text-ink" : "text-ink-muted")}>
-                价格条件
+                {t("editor.rule.priceCondition")}
               </h4>
               <div className="flex shrink-0 items-center gap-2">
-                <CopyPasteButtons ruleId={rule.id} module="price" title="价格条件" />
+                <CopyPasteButtons ruleId={rule.id} module="price" title={t("editor.rule.priceCondition")} />
                 <Switch
                   checked={priceConditionOn}
                   disabled={!hasPrice}
                   onCheckedChange={(next) => editTarget({ priceEnabled: next })}
-                  label="启用"
+                  label={t("editor.rule.enabled")}
                   describedBy={conditionId + "-price"}
                 />
               </div>
@@ -311,13 +316,13 @@ export function RuleEditor({
               )}
             >
               <PriceBoundEditor
-                label="下限（含）"
+                label={t("editor.rule.lowerBound")}
                 point={rule.target.range?.min}
                 market={market}
                 onChange={(point) => editPriceBound("min", point)}
               />
               <PriceBoundEditor
-                label="上限（不含）"
+                label={t("editor.rule.upperBound")}
                 point={rule.target.range?.max}
                 market={market}
                 onChange={(point) => editPriceBound("max", point)}
@@ -325,12 +330,12 @@ export function RuleEditor({
             </div>
             <p id={conditionId + "-price"} className={`mt-2 text-xs leading-relaxed ${inverted ? "text-ember" : "text-ink-muted"}`} role={inverted ? "status" : undefined}>
               {inverted
-                ? "下限不低于上限，这条规则不会命中任何物品。请调整数值或单位。"
+                ? t("editor.rule.priceInverted")
                 : !hasPrice
-                  ? "先填写价格区间，再启用此条件。"
+                  ? t("editor.rule.priceNone")
                   : !priceConditionOn
-                    ? "已关闭。填写的价格区间已保留。"
-                    : "留空上限表示不封顶。"}
+                    ? t("editor.rule.priceOff")
+                    : t("editor.rule.priceOpen")}
             </p>
           </div>
         </div>
@@ -340,8 +345,8 @@ export function RuleEditor({
         </div>
       </section>
 
-      <section aria-label="显示与特效" className="border-t border-line p-1 pt-4">
-        <h3 className="mb-3 text-xs font-semibold tracking-wide text-ink-muted">显示与特效</h3>
+      <section aria-label={t("editor.rule.displayEffects")} className="border-t border-line p-1 pt-4">
+        <h3 className="mb-3 text-xs font-semibold tracking-wide text-ink-muted">{t("editor.rule.displayEffects")}</h3>
         <EffectSection rule={rule} presets={presets} base={base} />
       </section>
     </div>

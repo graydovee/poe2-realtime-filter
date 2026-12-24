@@ -5,15 +5,16 @@ import {
   addGroup, buildRegex, EMPTY_CONDITIONS, removeGroup, removeGroupMod, setActiveGroup, setConditionMode, setGroupModBounds, setGroupType, setModBounds,
   STASH_SEARCH_LIMIT, toggleExcluded, toggleGroupMod, toggleIncluded, type ModGroup, type RegexConditions, type RegexResult,
 } from "../../lib/stash-regex";
-import { regexLocale, type RegexItem } from "../../lib/stash-regex-data";
+import { type RegexItem } from "../../lib/stash-regex-data";
 import { restoreConditions, type SavedConditions } from "../../lib/saved-conditions";
-import { buildTradeQuery, tradeLeague, tradeSearchUrl, type TradeStatus } from "../../lib/trade-link";
+import { buildTradeQuery, getSkippedConditionLabel, tradeLeague, tradeSearchUrl, type TradeStatus } from "../../lib/trade-link";
 import {
   explain, openTradeMarket as openUrl, putSavedConditions as putSaved, removeSavedConditions as removeSaved, savedConditions as fetchSavedConditions,
-  SERVER_LABELS, tradeLeagues as fetchTradeLeagues,
+  getServerLabel, tradeLeagues as fetchTradeLeagues,
 } from "../../lib/desktop";
 import type { GameServer } from "../../lib/types";
-import type { AppState } from "./store";
+import { i18n } from "../i18n";
+import { effectiveRegexLocale, type AppState } from "./store";
 
 /** 常用条件的对话框：保存当前的条件、重命名、删除。 */
 export type SavedDialog = { kind: "save" } | { kind: "rename"; id: string } | { kind: "remove"; id: string };
@@ -84,7 +85,7 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
   const change = (update: (conditions: RegexConditions) => RegexConditions) =>
     set((state) => ({ regexConditions: { ...state.regexConditions, [state.regexItem]: update(state.regexConditions[state.regexItem]) } }));
   // 常用条件写盘：统一的忙碌态；没写成时原因记下来给对话框显示，没有开着对话框就提示。
-  const writeSaved = async (verb: string, write: () => Promise<SavedConditions[]>) => {
+  const writeSaved = async (verb: "overwrite" | "save" | "update" | "delete", write: () => Promise<SavedConditions[]>) => {
     set({ savedBusy: true });
     try {
       const list = await write();
@@ -93,7 +94,7 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     } catch (error) {
       const message = explain(error);
       set({ savedError: message });
-      if (!get().savedDialog) toast.error(`${verb}常用条件失败：${message}`);
+      if (!get().savedDialog) toast.error(i18n.t("regex.toast.savedFailed", { verb: i18n.t(`regex.verbs.${verb}`), error: message }));
       return undefined;
     } finally {
       set({ savedBusy: false });
@@ -128,16 +129,16 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
 
     regexResult: () => {
       const { regexItem, regexConditions, library } = get();
-      return buildRegex(regexItem, regexLocale(library?.server), regexConditions[regexItem]);
+      return buildRegex(regexItem, effectiveRegexLocale(get()), regexConditions[regexItem]);
     },
     copyRegex: async () => {
       const { text, tooLong } = get().regexResult();
       if (!text) return;
       try {
         await navigator.clipboard.writeText(text);
-        toast.success(tooLong ? `正则已复制，超出游戏搜索框上限 ${STASH_SEARCH_LIMIT} 个字符` : "正则已复制");
+        toast.success(tooLong ? i18n.t("regex.toast.copiedTooLong", { limit: STASH_SEARCH_LIMIT }) : i18n.t("regex.toast.copied"));
       } catch {
-        toast.error("复制失败，请在正则里手动选择复制");
+        toast.error(i18n.t("regex.toast.copyFailed"));
       }
     },
     loadTradeLeagues: async () => {
@@ -153,7 +154,7 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     openTradeMarket: async () => {
       const { regexItem, regexConditions, library, tradeLeaguePick, tradeStatus, profile } = get();
       const server = currentServer(library);
-      const { query, skipped } = buildTradeQuery(regexItem, server, regexConditions[regexItem], tradeStatus);
+      const { query, skipped } = buildTradeQuery(regexItem, server, regexConditions[regexItem], tradeStatus, get().uiLocale);
       try {
         // 集市的赛季表读不到时，国际服直接用选过的或编辑器里的赛季名（两边的名字一致）。
         const leagues = await get().loadTradeLeagues().catch((error: unknown) => {
@@ -162,15 +163,16 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
         });
         const league = leagues ? tradeLeague(leagues, tradeLeaguePick[server] || undefined) : tradeLeaguePick[server] || profile.league;
         await openUrl(tradeSearchUrl(server, league, query));
-        const opened = `已在浏览器打开集市（${SERVER_LABELS[server]}，${league}）`;
-        const names = skipped.map((condition) => condition.label[regexLocale(server)]);
+        const uiLocale = get().uiLocale;
+        const opened = i18n.t("regex.toast.tradeOpened", { server: getServerLabel(server, uiLocale), league });
+        const names = skipped.map((condition) => getSkippedConditionLabel(condition, uiLocale));
         const notes: string[] = [];
-        if (names.length) notes.push("未带上的条件：" + names.join("、"));
-        if (!leagues) notes.push("集市的赛季表暂时读不到，按选过的赛季打开");
-        if (notes.length) toast.info(`${opened}。${notes.join("；")}。`);
-        else toast.success(opened + "。");
+        if (names.length) notes.push(i18n.t("regex.toast.tradeSkipped", { names: names.join(i18n.t("regex.toast.listJoiner")) }));
+        if (!leagues) notes.push(i18n.t("regex.toast.tradeLeaguesFallback"));
+        if (notes.length) toast.info(i18n.t("regex.toast.tradeOpenedWithNotes", { opened, notes: notes.join(i18n.t("regex.toast.noteJoiner")) }));
+        else toast.success(i18n.t("regex.toast.tradeOpenedSimple", { opened }));
       } catch (error) {
-        toast.error(`无法打开集市：${explain(error)}`);
+        toast.error(i18n.t("regex.toast.tradeOpenFailed", { error: explain(error) }));
       }
     },
 
@@ -188,40 +190,40 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
       const { regexItem, regexConditions } = get();
       const trimmed = name.trim();
       const sameName = get().savedConditions?.find((entry) => entry.item === regexItem && entry.name === trimmed);
-      const list = await writeSaved(overwrite ? "覆盖" : "保存", () =>
+      const list = await writeSaved(overwrite ? "overwrite" : "save", () =>
         putSaved({ id: overwrite ? sameName?.id : undefined, name: trimmed, item: regexItem, conditions: regexConditions[regexItem] }));
       if (!list) return;
       set({ savedDialog: null, savedError: "" });
-      toast.success(overwrite ? `已覆盖常用条件「${trimmed}」` : `已保存常用条件「${trimmed}」`);
+      toast.success(i18n.t(overwrite ? "regex.toast.savedOverwritten" : "regex.toast.savedCreated", { name: trimmed }));
     },
     applySavedConditions: (id) => {
       const saved = savedById(id);
       if (!saved) return;
       const { conditions, dropped } = restoreConditions(saved.item, saved.conditions);
       set((state) => ({ regexItem: saved.item, regexConditions: { ...state.regexConditions, [saved.item]: conditions } }));
-      toast.success(dropped ? `已复原「${saved.name}」，${dropped} 条词缀表里已经没有的词缀没有带上` : `已复原「${saved.name}」`);
+      toast.success(dropped ? i18n.t("regex.toast.appliedDropped", { name: saved.name, count: dropped }) : i18n.t("regex.toast.applied", { name: saved.name }));
     },
     renameSavedConditions: async (id, name) => {
       const saved = savedById(id);
       if (!saved) return;
-      const list = await writeSaved("保存", () => putSaved({ id, name, item: saved.item, conditions: saved.conditions }));
+      const list = await writeSaved("save", () => putSaved({ id, name, item: saved.item, conditions: saved.conditions }));
       if (!list) return;
       set({ savedDialog: null, savedError: "" });
-      toast.success("名称已更新");
+      toast.success(i18n.t("regex.toast.renamed"));
     },
     updateSavedConditions: async (id) => {
       const { regexItem, regexConditions } = get();
       const saved = savedById(id);
       if (!saved || saved.item !== regexItem) return;
-      const list = await writeSaved("更新", () => putSaved({ id, name: saved.name, item: saved.item, conditions: regexConditions[regexItem] }));
-      if (list) toast.success(`「${saved.name}」已更新为当前条件`);
+      const list = await writeSaved("update", () => putSaved({ id, name: saved.name, item: saved.item, conditions: regexConditions[regexItem] }));
+      if (list) toast.success(i18n.t("regex.toast.updated", { name: saved.name }));
     },
     removeSavedConditions: async (id) => {
       const saved = savedById(id);
-      const list = await writeSaved("删除", () => removeSaved(id));
+      const list = await writeSaved("delete", () => removeSaved(id));
       if (!list) return;
       set({ savedDialog: null, savedError: "" });
-      toast.success(`已删除常用条件「${saved?.name ?? ""}」`);
+      toast.success(i18n.t("regex.toast.removed", { name: saved?.name ?? "" }));
     },
   };
 };

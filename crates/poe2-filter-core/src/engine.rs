@@ -1,7 +1,26 @@
+use crate::i18n;
 use rquickjs::{Context, Function, Object, Runtime};
 use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
 
 pub type Result<T> = std::result::Result<T, String>;
+
+const UI_LOCALE_METHODS: &[&str] = &[
+    "catalog",
+    "validate",
+    "requiresMarket",
+    "generate",
+    "baseStyles",
+    "baseRules",
+    "catalogSearch",
+    "catalogCategories",
+    "expandCategoryPaths",
+    "expandRuleCategories",
+    "marketQuery",
+    "regexListMods",
+    "regexBuild",
+    "defaultProfile",
+];
 
 struct Engine {
     context: Context,
@@ -25,8 +44,20 @@ thread_local! {
     static ENGINE: std::cell::RefCell<Option<Engine>> = const { std::cell::RefCell::new(None) };
 }
 
+fn serialize_payload(method: &str, payload: impl Serialize) -> Result<String> {
+    if UI_LOCALE_METHODS.contains(&method) {
+        let mut value = serde_json::to_value(&payload).map_err(|error| error.to_string())?;
+        if let Some(map) = value.as_object_mut() {
+            map.entry("uiLocale".to_owned())
+                .or_insert_with(|| Value::String(i18n::current_locale().as_str().to_owned()));
+        }
+        return serde_json::to_string(&value).map_err(|error| error.to_string());
+    }
+    serde_json::to_string(&payload).map_err(|error| error.to_string())
+}
+
 pub fn call<T: DeserializeOwned>(method: &str, payload: impl Serialize) -> Result<T> {
-    let payload = serde_json::to_string(&payload).map_err(|error| error.to_string())?;
+    let payload = serialize_payload(method, payload)?;
     ENGINE.with(|engine| {
         let mut engine = engine.borrow_mut();
         if engine.is_none() {
@@ -55,4 +86,36 @@ pub fn call<T: DeserializeOwned>(method: &str, payload: impl Serialize) -> Resul
         })?;
         serde_json::from_str(&json).map_err(|error| error.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn serialize_payload_injects_ui_locale_only_for_localized_methods() {
+        let gen: Value =
+            serde_json::from_str(&serialize_payload("generate", json!({ "profile": {} })).unwrap())
+                .unwrap();
+        assert_eq!(gen["uiLocale"], i18n::current_locale().as_str());
+
+        let custom: Value = serde_json::from_str(
+            &serialize_payload("catalogSearch", json!({ "query": "orb", "uiLocale": "en-US" }))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(custom["uiLocale"], "en-US");
+
+        let val: Value =
+            serde_json::from_str(&serialize_payload("validate", json!({ "league": "Standard" })).unwrap())
+                .unwrap();
+        assert_eq!(val["uiLocale"], i18n::current_locale().as_str());
+
+        let version: Value = serde_json::from_str(
+            &serialize_payload("resolveGameVersion", json!({ "league": "Standard" })).unwrap(),
+        )
+        .unwrap();
+        assert!(version.get("uiLocale").is_none());
+    }
 }

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { explain, local, type Library, type LocalScheme } from "../../lib/desktop";
 import type { GameServer } from "../../lib/types";
 import { counters } from "./counters";
+import { i18n } from "../i18n";
 import type { AppState } from "./store";
 import type {
   BaseDecision, DownloadOffer, ManagerDialog, ManagerDialogKind, PackageDecisions, PackageImport, PickedPackage, ShareDetails,
@@ -127,11 +128,11 @@ function toastOutcome(state: PackageImport) {
     if (wrote) stored += 1;
   }
   const parts = [
-    added ? `导入 ${added} 个方案` : "",
-    updated ? `更新 ${updated} 个方案` : "",
-    stored ? `存入 ${stored} 份基础过滤器` : "",
+    added ? i18n.t("manager.toast.outcomeAdded", { count: added }) : "",
+    updated ? i18n.t("manager.toast.outcomeUpdated", { count: updated }) : "",
+    stored ? i18n.t("manager.toast.outcomeStored", { count: stored }) : "",
   ].filter(Boolean);
-  toast.success(parts.length ? `已${parts.join("，")}` : "包里的方案都已是最新");
+  toast.success(parts.length ? i18n.t("manager.toast.outcomeSuccess", { parts: parts.join(i18n.t("manager.toast.clauseJoiner")) }) : i18n.t("manager.toast.outcomeLatest"));
 }
 
 export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = (set, get) => {
@@ -145,8 +146,10 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
       league: league || null,
     });
     set({ shareCode: "", importName: "", importTarget: null, importOpen: false, intervalDraft: undefined });
-    const note = missing.length ? `已导入方案，请在编辑器里补齐自定义音效：${missing.join("、")}` : "方案已导入到过滤器方案";
-    toast.success(ignored > 0 ? `${note}；分享码里有 ${ignored} 处当前版本不认识的内容，已忽略` : note);
+    const note = missing.length
+      ? i18n.t("manager.toast.shareImportedMissing", { missing: missing.join(i18n.t("manager.toast.listJoiner")) })
+      : i18n.t("manager.toast.shareImported");
+    toast.success(ignored > 0 ? i18n.t("manager.toast.shareImportedIgnored", { note, count: ignored }) : note);
   };
 
   return {
@@ -207,7 +210,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
       try {
         await local("save_filter_directory", { directory: path });
         set({ directoryDraft: undefined });
-        toast.success(path === null ? "已恢复自动检测的目录" : "过滤器目录已保存");
+        toast.success(path === null ? i18n.t("manager.toast.directoryReset") : i18n.t("manager.toast.directorySaved"));
       } catch (cause) {
         set({ directoryError: explain(cause) });
       }
@@ -220,21 +223,21 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
     await get().runManager(async () => {
       await local("save_settings", { server: library.server, intervalMinutes, paused });
       set({ intervalDraft: undefined });
-      toast.success("刷新设置已保存");
+      toast.success(i18n.t("manager.toast.settingsSaved"));
     });
   },
 
   setAutostart: async (enabled) => {
     await get().runManager(async () => {
       await local("set_autostart", { enabled });
-      toast.success(enabled ? "已开启开机启动" : "已关闭开机启动");
+      toast.success(i18n.t(enabled ? "manager.toast.autostartOn" : "manager.toast.autostartOff"));
     });
   },
 
   setAutoUpdate: async (enabled) => {
     await get().runManager(async () => {
       await local("set_auto_update", { enabled });
-      toast.success(enabled ? "已开启自动更新" : "已关闭自动更新");
+      toast.success(i18n.t(enabled ? "manager.toast.autoUpdateOn" : "manager.toast.autoUpdateOff"));
     });
   },
 
@@ -258,7 +261,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
     set({ managerBusy: false, managerDialog: null });
     const saved = get().library?.schemes.find((scheme) => scheme.id === id);
     if (saved && get().schemeId === id) set({ schemeName: saved.name, schemeDescription: saved.description });
-    toast.success("名称和描述已更新");
+    toast.success(i18n.t("manager.toast.infoUpdated"));
   },
 
   confirmManagerDialog: async () => {
@@ -268,11 +271,11 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
     await get().runManager(async () => {
       if (kind === "uninstall") {
         await local("scheme_uninstall", { id: scheme.id });
-        toast.success("过滤器已卸载，方案已保留");
+        toast.success(i18n.t("manager.toast.uninstalled"));
       } else if (kind === "remove") {
         const removeFile = get().removeFile;
         await local("scheme_remove", { id: scheme.id, removeFile });
-        toast.success(scheme.installed && !removeFile ? "方案已删除，游戏过滤器已保留" : "方案已删除");
+        toast.success(i18n.t(scheme.installed && !removeFile ? "manager.toast.removedKeepFile" : "manager.toast.removed"));
         if (get().selectedSchemeId === scheme.id) set({ selectedSchemeId: null });
       }
       set({ managerDialog: null });
@@ -286,7 +289,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
   copyScheme: async (id) => {
     await get().runManager(async () => {
       await local("scheme_copy", { id });
-      toast.success("方案已复制");
+      toast.success(i18n.t("manager.toast.copied"));
     });
   },
 
@@ -297,7 +300,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
       try {
         await navigator.clipboard.writeText(code);
         set({ shareOutput: "" });
-        toast.success("分享码已复制");
+        toast.success(i18n.t("manager.toast.shareCopied"));
       } catch {
         set({ shareOutput: code });
       }
@@ -306,7 +309,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
 
   downloadZip: async (scheme) => {
     await get().runManager(async () => {
-      if (await local<boolean>("scheme_download", { id: scheme.id })) toast.success(`「${scheme.name}」 ZIP 已保存`);
+      if (await local<boolean>("scheme_download", { id: scheme.id })) toast.success(i18n.t("manager.toast.zipSaved", { name: scheme.name }));
     });
   },
 
@@ -322,7 +325,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
   refreshLeagueMarket: async (league) => {
     await get().runManager(async () => {
       await local("refresh_market", { server: get().library?.server, league: league || null });
-      toast.success("行情已刷新");
+      toast.success(i18n.t("manager.toast.marketRefreshed"));
     });
   },
 
@@ -352,12 +355,12 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
 
   downloadBase: async (scheme, hint, source, label) => {
     await get().runManager(async () => {
-      toast.info(`正在下载并校验 ${label} 基础过滤器…`);
+      toast.info(i18n.t("manager.toast.downloadingBase", { label }));
       try {
         await local("scheme_download_base", { id: scheme.id, source });
-        toast.success(`「${scheme.name}」已选用下载的基础过滤器`);
+        toast.success(i18n.t("manager.toast.downloadedBase", { name: scheme.name }));
       } catch (cause) {
-        throw new Error(`${hint}：${explain(cause)}`);
+        throw new Error(`${hint}: ${explain(cause)}`);
       }
     });
   },
@@ -371,7 +374,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
     await get().runManager(async () => {
       if (await local<boolean>("scheme_export_package", { ids, title: exportTitle.trim() || null })) {
         set({ exportOpen: false });
-        toast.success("方案包已保存");
+        toast.success(i18n.t("manager.toast.packageSaved"));
       }
     });
   },
@@ -379,7 +382,7 @@ export const createManagerSlice: StateCreator<AppState, [], [], ManagerSlice> = 
   exportPackage: (scheme) =>
     get().runManager(async () => {
       if (await local<boolean>("scheme_export_package", { ids: [scheme.id], title: null })) {
-        toast.success(`「${scheme.name}」方案包已保存`);
+        toast.success(i18n.t("manager.toast.packageSavedNamed", { name: scheme.name }));
       }
     }),
 

@@ -16,6 +16,12 @@ execFileSync(
     "lib/profile-validation.ts",
     "lib/rule-clipboard.ts",
     "lib/rule-id.ts",
+    "lib/effect-labels.ts",
+    "lib/saved-conditions.ts",
+    "lib/trade-link.ts",
+    "lib/stash-regex.ts",
+    "lib/i18n/domain.ts",
+    "lib/ai-engine.ts",
     "worker/tencent-market.ts",
     "worker/international-market.ts",
     "worker/unique-market.ts",
@@ -51,6 +57,13 @@ export const catalogView = require(path.join(output, "lib/catalog-view.js"));
 export const DEFAULT_PROFILE = require(path.join(output, "lib/default-profile.js")).DEFAULT_PROFILE;
 export const { newRuleId } = require(path.join(output, "lib/rule-id.js"));
 export const ruleClipboard = require(path.join(output, "lib/rule-clipboard.js"));
+export const effectLabels = require(path.join(output, "lib/effect-labels.js"));
+export const savedConditions = require(path.join(output, "lib/saved-conditions.js"));
+export const tradeLink = require(path.join(output, "lib/trade-link.js"));
+export const stashRegex = require(path.join(output, "lib/stash-regex.js"));
+export const stashRegexData = require(path.join(output, "lib/stash-regex-data.js"));
+export const aiEngine = require(path.join(output, "lib/ai-engine.js"));
+export const dropConditions = require(path.join(output, "lib/drop-conditions.js"));
 export const cleanup = () => rmSync(output, { recursive: true, force: true });
 
 export const DIVINE = 1000; // 1D = 1000E

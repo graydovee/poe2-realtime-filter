@@ -5,7 +5,9 @@ import { Copy, WrapText } from "lucide-react";
 
 import { cn } from "../../lib/cn";
 import { tokenizeFilter, type FilterLine, type FilterToken } from "../../lib/filter-highlight";
+import { formatDateTime } from "../../lib/i18n/locale";
 import { marketSource } from "../../lib/pricing";
+import { useI18n } from "../hooks/use-i18n";
 import type { Generated } from "../state/types";
 import { Alert } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -27,15 +29,16 @@ function tokenClass(token: FilterToken) {
 }
 
 function FilterCode({ code }: { code: string }) {
+  const { t } = useI18n();
   const [wrap, setWrap] = useState(false);
   const lines = useMemo(() => tokenizeFilter(code), [code]);
   return (
     <div className="overflow-hidden rounded-lg border border-line">
       <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2 px-3 py-1.5">
-        <span className="font-mono text-xs text-ink-faint">{lines.length} 行</span>
+        <span className="font-mono text-xs text-ink-faint">{t("editor.previewView.lines", { count: lines.length })}</span>
         <div className="flex items-center gap-1">
           <IconButton
-            label={wrap ? "取消自动换行" : "自动换行"}
+            label={wrap ? t("editor.previewView.wrapOff") : t("editor.previewView.wrapOn")}
             size="icon-sm"
             aria-pressed={wrap}
             onClick={() => setWrap((current) => !current)}
@@ -47,19 +50,19 @@ function FilterCode({ code }: { code: string }) {
             variant="ghost"
             onClick={() =>
               navigator.clipboard.writeText(code).then(
-                () => toast.success("过滤器内容已复制"),
-                () => toast.error("复制失败，请在文本里手动选择复制"),
+                () => toast.success(t("editor.previewView.copied")),
+                () => toast.error(t("editor.previewView.copyFailed")),
               )
             }
           >
             <Copy aria-hidden="true" />
-            复制代码
+            {t("editor.previewView.copyCode")}
           </Button>
         </div>
       </div>
       <div
         role="region"
-        aria-label="过滤器内容"
+        aria-label={t("editor.previewView.contentAria")}
         tabIndex={0}
         className="max-h-[60dvh] overflow-auto bg-bg p-3 font-mono text-xs leading-relaxed"
       >
@@ -106,28 +109,29 @@ function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
 }
 
 function RulesTab({ generated }: { generated: Generated }) {
+  const { t } = useI18n();
   const report = generated.safetyReport;
   const covered = report.coveredRules ?? [];
   return (
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <section className="rounded-lg border border-line bg-surface-2/60 p-4">
-        <h3 className="mb-3 text-sm font-semibold text-ink">应用的规则</h3>
+        <h3 className="mb-3 text-sm font-semibold text-ink">{t("editor.previewView.appliedRules")}</h3>
         {generated.appliedRules.length ? (
           <ul className="space-y-1.5">
             {generated.appliedRules.map((rule) => (
               <li key={rule.ruleId} className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate text-ink">{rule.ruleName}</span>
-                <span className="shrink-0 font-mono text-xs text-ink-muted">{rule.itemCount} 项</span>
+                <span className="shrink-0 font-mono text-xs text-ink-muted">{t("editor.previewView.itemsCount", { count: rule.itemCount })}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-ink-muted">没有应用任何自定义规则。</p>
+          <p className="text-sm text-ink-muted">{t("editor.previewView.noRules")}</p>
         )}
       </section>
       <div className="grid content-start gap-4">
         {covered.length > 0 && (
-          <Alert tone="gold" title={`有 ${covered.length} 条规则被排在前面的规则完全覆盖`}>
+          <Alert tone="gold" title={t("editor.previewView.coveredTitle", { count: covered.length })}>
             <ul className="list-disc pl-4">
               {covered.map((rule) => (
                 <li key={rule.ruleId}>{rule.ruleName}</li>
@@ -139,17 +143,17 @@ function RulesTab({ generated }: { generated: Generated }) {
           <Alert key={warning} tone="gold">{warning}</Alert>
         ))}
         {(report.baselineIssues ?? []).map((issue) => (
-          <Alert key={issue} tone="ember" title="基础过滤器与当前游戏版本不兼容">
+          <Alert key={issue} tone="ember" title={t("editor.previewView.baselineIncompat")}>
             <p className="break-words">{issue}</p>
           </Alert>
         ))}
         {report.hiddenHighValueItems.length > 0 && (
-          <Alert tone="gold" title="以下高价值物品将被隐藏（保存时需确认）">
-            <p className="break-words">{report.hiddenHighValueItems.join("、")}</p>
+          <Alert tone="gold" title={t("editor.previewView.hiddenHigh")}>
+            <p className="break-words">{report.hiddenHighValueItems.join(t("editor.previewView.listSeparator"))}</p>
           </Alert>
         )}
         {report.passed && !covered.length && !report.warnings.length && !report.hiddenHighValueItems.length && (
-          <Alert tone="sage">没有发现规则冲突或警告。</Alert>
+          <Alert tone="sage">{t("editor.previewView.noWarnings")}</Alert>
         )}
       </div>
     </div>
@@ -158,39 +162,40 @@ function RulesTab({ generated }: { generated: Generated }) {
 
 /** 生成预览：过滤器内容（带语法着色）、应用的规则与安全检查、模板与行情。 */
 export function PreviewView({ generated }: { generated: Generated }) {
+  const { t, locale } = useI18n();
   const report = generated.safetyReport;
   const market = generated.market;
   return (
     <div className="grid gap-4">
       {report.passed ? (
         report.hiddenHighValueItems.length > 0 ? (
-          <Alert tone="gold" role="status" title={`安全检查通过，注意有 ${report.hiddenHighValueItems.length} 件高价值物品将被隐藏`}>
-            保存方案时会弹出二次确认，可在「规则与安全」查看具体物品。
+          <Alert tone="gold" role="status" title={t("editor.previewView.passedHighTitle", { count: report.hiddenHighValueItems.length })}>
+            {t("editor.previewView.passedHighDesc")}
           </Alert>
         ) : (
-          <Alert tone="sage" role="status" title="安全检查通过" />
+          <Alert tone="sage" role="status" title={t("editor.previewView.passed")} />
         )
       ) : (report.baselineIssues ?? []).length > 0 ? (
         // 基础过滤器的问题是改规则解决不了的，横幅直接说原因和办法，别让人去查规则。
-        <Alert tone="ember" title="基础过滤器与当前游戏版本不兼容，无法安装">
+        <Alert tone="ember" title={t("editor.previewView.incompatFail")}>
           <p className="break-words">{report.baselineIssues[0]}</p>
-          <p>换成当前版本的基础过滤器后重新生成。</p>
+          <p>{t("editor.previewView.regenerate")}</p>
         </Alert>
       ) : (
-        <Alert tone="ember" title="生成结果存在规则冲突">
-          请检查自定义规则与隐藏规则后重新生成。
+        <Alert tone="ember" title={t("editor.previewView.conflict")}>
+          {t("editor.previewView.conflictDesc")}
         </Alert>
       )}
       <Tabs key={report.passed ? "pass" : "fail"} defaultValue={report.passed ? "code" : "rules"}>
         <TabsList>
-          <TabsTrigger value="code">过滤器内容</TabsTrigger>
+          <TabsTrigger value="code">{t("editor.previewView.tabCode")}</TabsTrigger>
           <TabsTrigger value="rules">
-            规则与安全
+            {t("editor.previewView.tabRules")}
             {(!report.passed || report.hiddenHighValueItems.length > 0) && (
               <Badge tone={report.passed ? "gold" : "ember"} className="ml-1">!</Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="market">模板与行情</TabsTrigger>
+          <TabsTrigger value="market">{t("editor.previewView.tabMarket")}</TabsTrigger>
         </TabsList>
         <TabsContent value="code">
           <FilterCode code={generated.filterFile} />
@@ -201,30 +206,30 @@ export function PreviewView({ generated }: { generated: Generated }) {
         <TabsContent value="market">
           <div className="grid gap-4 lg:grid-cols-2">
             <section className="rounded-lg border border-line bg-surface-2/60 p-4">
-              <h3 className="mb-3 text-sm font-semibold text-ink">模板</h3>
-              <p className="break-all font-mono text-xs leading-relaxed text-ink">{generated.baselineFile || "仅自定义规则"}</p>
+              <h3 className="mb-3 text-sm font-semibold text-ink">{t("editor.previewView.template")}</h3>
+              <p className="break-all font-mono text-xs leading-relaxed text-ink">{generated.baselineFile || t("editor.inspector.customOnly")}</p>
             </section>
             <section className="rounded-lg border border-line bg-surface-2/60 p-4">
-              <h3 className="mb-3 text-sm font-semibold text-ink">行情</h3>
+              <h3 className="mb-3 text-sm font-semibold text-ink">{t("editor.previewView.market")}</h3>
               <Facts
                 rows={[
-                  ["赛季", market.league],
-                  ["市场来源", market.rates ? marketSource(market) : "暂无可用行情"],
-                  ["行情时间", market.rates ? new Date(market.capturedAt).toLocaleString("zh-CN") : "尚未更新"],
+                  [t("editor.previewView.season"), market.league],
+                  [t("editor.previewView.marketSource"), market.rates ? marketSource(market, locale) : t("editor.previewView.noMarket")],
+                  [t("editor.previewView.marketTime"), market.rates ? formatDateTime(market.capturedAt, locale) : t("editor.previewView.notUpdated")],
                   [
-                    "汇率",
-                    market.rates ? `1D = ${market.rates.divineToChaos}C / ${market.rates.divineToExalted}E` : "无有效汇率",
+                    t("editor.previewView.rate"),
+                    market.rates ? `1D = ${market.rates.divineToChaos}C / ${market.rates.divineToExalted}E` : t("editor.previewView.noRate"),
                   ],
                 ]}
               />
             </section>
             <section className="rounded-lg border border-line bg-surface-2/60 p-4 lg:col-span-2">
-              <h3 className="mb-3 text-sm font-semibold text-ink">数据说明</h3>
+              <h3 className="mb-3 text-sm font-semibold text-ink">{t("editor.previewView.dataNotes")}</h3>
               <Facts
                 rows={[
-                  ["物品目录", `${report.catalogSize} 项`],
-                  ["未定价", `${report.unpricedItems} 项`],
-                  ["未能识别", `${report.unknownItems} 项`],
+                  [t("editor.previewView.catalog"), t("editor.previewView.itemsCount", { count: report.catalogSize })],
+                  [t("editor.previewView.unpriced"), t("editor.previewView.itemsCount", { count: report.unpricedItems })],
+                  [t("editor.previewView.unknown"), t("editor.previewView.itemsCount", { count: report.unknownItems })],
                 ]}
               />
             </section>
