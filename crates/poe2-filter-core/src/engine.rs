@@ -13,7 +13,7 @@ impl Engine {
         let runtime = Runtime::new()?;
         runtime.set_memory_limit(128 * 1024 * 1024);
         let context = Context::full(&runtime)?;
-        context.with(|ctx| ctx.eval::<(), _>(include_str!("../generated/engine.js")))?;
+        context.with(|ctx| ctx.eval::<(), _>(include_str!(env!("POE2RF_ENGINE_JS"))))?;
         Ok(Self {
             context,
             _runtime: runtime,

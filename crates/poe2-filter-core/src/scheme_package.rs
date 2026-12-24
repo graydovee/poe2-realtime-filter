@@ -3,9 +3,9 @@
 //! what an earlier one imported. Files stream from disk; only the manifest is held.
 
 use crate::{
-    base_filter::{self, BaseOrigin, MAX_FILTER},
+    base_filter_types::{self, BaseOrigin, MAX_FILTER},
+    common::{scheme_description, scheme_name, valid_audio, Server, AUDIO_MAX},
     engine::Result,
-    store::{valid_audio, AUDIO_MAX},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,7 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Read, Seek, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub const FORMAT: u32 = 1;
@@ -108,12 +108,12 @@ impl PackageBase {
 }
 
 /// A path inside the package: relative, `/`-separated and usable below the data directory.
-pub(crate) fn package_path(path: &str) -> bool {
-    !path.is_empty() && !path.contains('\\') && base_filter::safe_relative(Path::new(path))
+pub fn package_path(path: &str) -> bool {
+    !path.is_empty() && !path.contains('\\') && base_filter_types::safe_relative(Path::new(path))
 }
 
 /// The same path written with `/`, when it can live inside a package.
-pub(crate) fn relative_path(path: &Path) -> Option<String> {
+pub fn relative_path(path: &Path) -> Option<String> {
     let text = path.to_str()?.replace('\\', "/");
     package_path(&text).then_some(text)
 }
@@ -162,7 +162,7 @@ fn validate(manifest: &Manifest) -> Result<()> {
     let invalid_base = "方案包里的基础过滤器信息无效";
     let mut bases = BTreeSet::new();
     for base in &manifest.bases {
-        if !base_filter::valid_base_id(&base.id) || !bases.insert(base.id.as_str()) {
+        if !base_filter_types::valid_base_id(&base.id) || !bases.insert(base.id.as_str()) {
             return Err("方案包里的基础过滤器 ID 无效或重复".into());
         }
         if !valid_name(&base.name, 260) || base.files.is_empty() || !package_path(&base.entry) {
@@ -187,8 +187,8 @@ fn validate(manifest: &Manifest) -> Result<()> {
         if uuid::Uuid::parse_str(&scheme.id).is_err() || !ids.insert(scheme.id.as_str()) {
             return Err("方案包里的方案 ID 无效或重复".into());
         }
-        crate::store::scheme_name(&scheme.name)?;
-        crate::store::scheme_description(&scheme.description)?;
+        scheme_name(&scheme.name)?;
+        scheme_description(&scheme.description)?;
         if scheme
             .base
             .as_ref()
@@ -309,7 +309,7 @@ fn mismatch(name: &str) -> String {
 /// The filter files of a base filter pass `MAX_FILTER`; its sounds and the scheme sounds
 /// pass `AUDIO_MAX`, the same limits as those files on disk.
 fn entry_limit(path: &str) -> u64 {
-    if base_filter::audio_name(Path::new(path)) {
+    if base_filter_types::audio_name(Path::new(path)) {
         AUDIO_MAX as u64
     } else {
         MAX_FILTER as u64
@@ -346,12 +346,12 @@ impl Package {
                 if hash != file.sha256 {
                     return Err(mismatch(&name));
                 }
-                if base_filter::audio_name(Path::new(&file.path)) {
+                if base_filter_types::audio_name(Path::new(&file.path)) {
                     if length == 0 {
                         return Err(mismatch(&name));
                     }
                 } else {
-                    base_filter::filter_text(&bytes, &base.name)?;
+                    base_filter_types::filter_text(&bytes, &base.name)?;
                 }
             }
         }
@@ -384,8 +384,8 @@ impl Package {
         self.files.total = 0;
     }
 
-    pub fn server(&self) -> crate::store::Server {
-        crate::store::Server::from_profile(&self.manifest.schemes[0].profile)
+    pub fn server(&self) -> Server {
+        Server::from_profile(&self.manifest.schemes[0].profile)
     }
 
     /// Writes the files of a base filter below `directory`, each checked against its hash.
@@ -476,6 +476,174 @@ impl<W: Write + Seek> Write for Hashing<'_, W> {
     fn flush(&mut self) -> io::Result<()> {
         self.archive.flush()
     }
+}
+
+/// A base filter prepared for packaging into a `FORMAT=1` archive.
+#[derive(Clone, Debug)]
+pub struct PackBase {
+    pub id: String,
+    pub name: String,
+    pub origin: BaseOrigin,
+    /// The filter file the schemes use, relative to the base's directory (`/`-separated).
+    pub entry: String,
+    /// Package-relative file path -> source file path on disk.
+    pub files: BTreeMap<String, PathBuf>,
+}
+
+/// A scheme prepared for packaging into a `FORMAT=1` archive.
+#[derive(Clone, Debug)]
+pub struct PackScheme {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// ID of an entry in `PackInput::bases`. Absent when the scheme carries no filter content.
+    pub base: Option<String>,
+    /// Rule sound file name -> content SHA-256 hash (present in `PackInput::sounds`).
+    pub sounds: BTreeMap<String, String>,
+    /// Validated profile JSON, with `baseFilter` replaced by `baseFilterHint`.
+    pub profile: Value,
+}
+
+/// Standalone input for building a `FORMAT=1` scheme package archive without desktop store state.
+#[derive(Clone, Debug)]
+pub struct PackInput {
+    pub title: Option<String>,
+    pub app_version: Option<String>,
+    pub bases: Vec<PackBase>,
+    /// Content SHA-256 hash -> source audio file path on disk.
+    pub sounds: BTreeMap<String, PathBuf>,
+    pub schemes: Vec<PackScheme>,
+}
+
+/// Streams a `FORMAT=1` scheme package into `archive`, computing SHA-256 hashes as files are
+/// copied and validating the manifest before writing `manifest.json`. The caller finishes the
+/// archive. Only sound hashes referenced by `input.schemes` are written.
+pub fn pack_package<W: Write + Seek>(
+    input: &PackInput,
+    archive: &mut zip::ZipWriter<W>,
+) -> Result<Manifest> {
+    let mut base_ids = BTreeSet::new();
+    let mut bases = Vec::with_capacity(input.bases.len());
+    for base in &input.bases {
+        if !base_filter_types::valid_base_id(&base.id) || !base_ids.insert(base.id.as_str()) {
+            return Err("方案包里的基础过滤器 ID 无效或重复".into());
+        }
+        if !valid_name(&base.name, 260) || base.files.is_empty() || !package_path(&base.entry) {
+            return Err("方案包里的基础过滤器信息无效".into());
+        }
+        if !base.files.contains_key(&base.entry) {
+            return Err("方案包里的基础过滤器信息无效".into());
+        }
+        let mut files = Vec::with_capacity(base.files.len());
+        for (rel_path, source) in &base.files {
+            if !package_path(rel_path) {
+                return Err("方案包里的基础过滤器信息无效".into());
+            }
+            let len = fs::metadata(source)
+                .map_err(|error| {
+                    format!(
+                        "无法读取基础过滤器「{}」的文件「{rel_path}」：{error}",
+                        base.name
+                    )
+                })?
+                .len();
+            if len > entry_limit(rel_path) {
+                return Err(TOO_LARGE.into());
+            }
+            let mut file = File::open(source).map_err(|error| {
+                format!(
+                    "无法读取基础过滤器「{}」的文件「{rel_path}」：{error}",
+                    base.name
+                )
+            })?;
+            let sha256 = copy_entry(archive, &format!("bases/{}/{rel_path}", base.id), &mut file)?;
+            files.push(PackageFile {
+                path: rel_path.clone(),
+                sha256,
+            });
+        }
+        bases.push(PackageBase {
+            id: base.id.clone(),
+            name: base.name.clone(),
+            origin: base.origin.clone(),
+            entry: base.entry.clone(),
+            files,
+        });
+    }
+
+    let referenced_sounds: BTreeSet<&str> = input
+        .schemes
+        .iter()
+        .flat_map(|scheme| scheme.sounds.values().map(String::as_str))
+        .collect();
+    for hash in referenced_sounds {
+        if !valid_sha256(hash) {
+            return Err(format!("方案包里的音效校验值无效：{hash}"));
+        }
+        let source = input
+            .sounds
+            .get(hash)
+            .ok_or_else(|| format!("方案包缺少音效文件：{hash}"))?;
+        let len = fs::metadata(source)
+            .map_err(|_| "自定义音效文件已丢失，请重新上传".to_owned())?
+            .len();
+        if len == 0 || len > AUDIO_MAX as u64 {
+            return Err("自定义音效文件无效或过大".into());
+        }
+        let mut file = File::open(source).map_err(|_| "自定义音效文件已丢失，请重新上传")?;
+        if copy_entry(archive, &format!("sounds/{hash}"), &mut file)? != hash {
+            return Err("自定义音效文件已损坏，请重新上传".into());
+        }
+    }
+
+    let schemes = input
+        .schemes
+        .iter()
+        .map(|scheme| PackageScheme {
+            id: scheme.id.clone(),
+            name: scheme.name.clone(),
+            description: scheme.description.clone(),
+            base: scheme.base.clone(),
+            sounds: scheme.sounds.clone(),
+            profile: scheme.profile.clone(),
+        })
+        .collect();
+    let manifest = Manifest {
+        format: FORMAT,
+        title: input.title.clone(),
+        app_version: input.app_version.clone(),
+        bases,
+        schemes,
+    };
+    validate(&manifest)?;
+    write_entry(
+        archive,
+        MANIFEST,
+        &serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
+    )?;
+    Ok(manifest)
+}
+
+/// Streams a `FORMAT=1` scheme package into a temporary file next to `path`, syncs it to disk,
+/// and atomically persists it into place.
+pub fn pack_package_file(input: &PackInput, path: &Path, replace: bool) -> Result<Manifest> {
+    let parent = path.parent().ok_or("无效文件路径")?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    let mut archive = zip::ZipWriter::new(&mut file);
+    let manifest = pack_package(input, &mut archive)?;
+    archive.finish().map_err(|error| error.to_string())?;
+    file.as_file()
+        .sync_all()
+        .map_err(|error| error.to_string())?;
+    let result = if replace {
+        file.persist(path)
+    } else {
+        file.persist_noclobber(path)
+    };
+    result
+        .map(|_| manifest)
+        .map_err(|error| format!("{}: {}", path.display(), error.error))
 }
 
 #[cfg(test)]
@@ -834,5 +1002,71 @@ mod tests {
             .collect();
         let parsed = parse_manifest(&serde_json::to_vec(&large).unwrap()).unwrap();
         assert_eq!((parsed.bases.len(), parsed.schemes.len()), (60, 60));
+    }
+
+    #[test]
+    fn pack_package_file_round_trips_and_validates() {
+        let dir = tempfile::tempdir().unwrap();
+        let filter_path = dir.path().join("Example.filter");
+        let sound_path = dir.path().join("trade.ogg");
+        let extra_sound_path = dir.path().join("unused.ogg");
+        fs::write(&filter_path, b"Show\n").unwrap();
+        fs::write(&sound_path, b"sound").unwrap();
+        fs::write(&extra_sound_path, b"unused").unwrap();
+        let sound_hash = sha(b"sound");
+        let extra_hash = sha(b"unused");
+
+        let input = PackInput {
+            title: Some("合集".into()),
+            app_version: Some("0.7.6".into()),
+            bases: vec![PackBase {
+                id: BASE.into(),
+                name: "Example.filter".into(),
+                origin: BaseOrigin::Local {},
+                entry: "Example.filter".into(),
+                files: BTreeMap::from([("Example.filter".into(), filter_path.clone())]),
+            }],
+            sounds: BTreeMap::from([
+                (sound_hash.clone(), sound_path.clone()),
+                (extra_hash, extra_sound_path),
+            ]),
+            schemes: vec![PackScheme {
+                id: "a88bba0b-a9f3-4b8e-bc92-2771304561d9".into(),
+                name: "方案".into(),
+                description: String::new(),
+                base: Some(BASE.into()),
+                sounds: BTreeMap::from([("trade.ogg".into(), sound_hash.clone())]),
+                profile: scheme(
+                    "a88bba0b-a9f3-4b8e-bc92-2771304561d9",
+                    Some(BASE),
+                    BTreeMap::new(),
+                )
+                .profile,
+            }],
+        };
+
+        let out = dir.path().join("out.zip");
+        let written = pack_package_file(&input, &out, false).unwrap();
+        assert_eq!(written.format, FORMAT);
+        assert_eq!(written.app_version.as_deref(), Some("0.7.6"));
+        assert!(pack_package_file(&input, &out, false).is_err());
+
+        let mut pkg = Package::open(&out).unwrap();
+        pkg.verify().unwrap();
+        assert_eq!(pkg.manifest, written);
+        assert_eq!(pkg.server(), Server::International);
+        assert_eq!(pkg.sounds(0).unwrap()["trade.ogg"], b"sound");
+
+        let extracted = dir.path().join("extracted");
+        pkg.extract(0, &extracted).unwrap();
+        assert_eq!(
+            fs::read_to_string(extracted.join("Example.filter")).unwrap(),
+            "Show\n"
+        );
+
+        let mut bad_hash = input.clone();
+        bad_hash.sounds.insert(sound_hash, dir.path().join("Example.filter"));
+        let err = pack_package_file(&bad_hash, &dir.path().join("bad.zip"), true).unwrap_err();
+        assert!(err.contains("损坏"), "{err}");
     }
 }

@@ -6,10 +6,10 @@ use brotli::{
     enc::BrotliEncoderParams, BrotliCompress, BrotliDecompressStream, BrotliResult, BrotliState,
     HeapAlloc,
 };
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 use flate2::{write::DeflateEncoder, Compression as DeflateLevel};
 use flate2::{Decompress, FlushDecompress, Status};
-#[cfg(test)]
+#[cfg(any(test, feature = "test-helpers"))]
 use std::io::Write;
 
 const INVALID_COMPRESSED_DATA: &str = "分享码压缩数据损坏";
@@ -41,7 +41,7 @@ pub(super) enum Encoder {
         quality: i32,
         lgwin: i32,
     },
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     Deflate(u32),
 }
 
@@ -54,7 +54,7 @@ impl Encoder {
         match self {
             Self::Raw => Algorithm::Raw,
             Self::Brotli { .. } => Algorithm::Brotli,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Self::Deflate(_) => Algorithm::Deflate,
         }
     }
@@ -75,7 +75,7 @@ impl Encoder {
                 let mut input = bytes;
                 BrotliCompress(&mut input, out, &params).map(|_| ())
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-helpers"))]
             Self::Deflate(level) => {
                 let mut encoder = DeflateEncoder::new(out, DeflateLevel::new(level));
                 encoder
