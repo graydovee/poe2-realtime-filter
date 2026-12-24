@@ -5,9 +5,6 @@ import { Bot, Brain, Check, ChevronDown, Cpu, Globe, MessageSquarePlus, Settings
 import { toast } from "sonner";
 
 import {
-  AI_APPROVAL_MODE_LABELS,
-  modelDisplayName,
-  REASONING_EFFORT_LABELS,
   STANDARD_REASONING_LEVELS,
   supportsNativeWebSearch,
   type AiMessage,
@@ -16,6 +13,8 @@ import {
 import { AiMarkdown } from "../../../lib/ai-markdown";
 import { cn } from "../../../lib/cn";
 import { explain, openAiLink } from "../../../lib/desktop";
+import { useI18n } from "../../hooks/use-i18n";
+import { i18n } from "../../i18n";
 import { useAppStore } from "../../state/store";
 import { ApprovalCard, ThinkingStepsBlock, useStickToBottom } from "./ai-parts";
 import { Button, IconButton } from "../ui/button";
@@ -24,24 +23,25 @@ import { EmptyState } from "../ui/empty-state";
 import { Badge } from "../ui/badge";
 import { Tooltip } from "../ui/tooltip";
 
-/** 随当前视图变化的示例指令。 */
-const SUGGESTIONS: Record<string, string[]> = {
-  manager: ["列出当前服务器的方案", "新建一个突出高价值通货的方案", "看看现在神圣石多少钱"],
-  editor: ["给这个方案加一条高亮神圣石的规则", "检查这个方案的安全报告", "把高价值规则排到最前面"],
-  regex: ["帮我写一个 T15 以上、复活 4 次的换界石正则", "列出碑牌有哪些负面词缀", "把这组条件保存为常用条件"],
-};
+/** 随当前视图变化的示例指令键。 */
+const SUGGESTION_KEYS = {
+  manager: ["ai.panel.suggestions.manager1", "ai.panel.suggestions.manager2", "ai.panel.suggestions.manager3"],
+  editor: ["ai.panel.suggestions.editor1", "ai.panel.suggestions.editor2", "ai.panel.suggestions.editor3"],
+  regex: ["ai.panel.suggestions.regex1", "ai.panel.suggestions.regex2", "ai.panel.suggestions.regex3"],
+} as const;
 
 /** 回复里的链接交给系统默认的浏览器打开，登录状态用的是浏览器自己的；打不开时提示原因。 */
 const openLink = async (href: string) => {
   try {
     await openAiLink(href);
   } catch (error) {
-    toast.error(`无法打开链接：${explain(error)}`);
+    toast.error(i18n.t("ai.panel.openLinkFailed", { error: explain(error) }));
   }
 };
 
 /** AI 助手面板：会话、消息流、工具轨迹、审批卡片和输入框；`onClose` 提供时在标题栏右端显示收起按钮。 */
 export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
+  const { t } = useI18n();
   const view = useAppStore((state) => state.view);
   const config = useAppStore((state) => state.aiConfig);
   const sessions = useAppStore((state) => state.aiSessions);
@@ -75,8 +75,13 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
     [activeModel],
   );
   const traceList = useMemo(() => Object.values(traces), [traces]);
-  const suggestions = SUGGESTIONS[view] ?? SUGGESTIONS.manager;
+  const suggestions = (SUGGESTION_KEYS[view] ?? SUGGESTION_KEYS.manager).map((key) => t(key));
   const composing = useImeGuard();
+  const activeModelLabel = activeModel?.name?.trim() || config?.model || t("ai.panel.noModelSelected");
+  const reasoningLabel = (level: string) => {
+    const key = `ai.reasoningLevels.${level}` as const;
+    return i18n.exists(key) ? t(key as never) : level;
+  };
 
   const pickModel = (nextId: string) => {
     const nextMeta = config?.models.find((entry) => entry.id === nextId);
@@ -99,20 +104,20 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
   };
 
   return (
-    <section aria-label="AI 助手" className="flex h-full min-h-0 flex-col">
+    <section aria-label={t("ai.panel.title")} className="flex h-full min-h-0 flex-col">
       <header className="flex h-11 shrink-0 items-center gap-1 border-b border-line pr-2 pl-2">
         {session ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 text-ink" aria-label="切换对话">
-                <span className="min-w-0 truncate">{session.title || "新对话"}</span>
+              <Button variant="ghost" size="sm" className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 text-ink" aria-label={t("ai.panel.switchSession")}>
+                <span className="min-w-0 truncate">{session.title || t("ai.panel.newChat")}</span>
                 <ChevronDown aria-hidden="true" className="shrink-0 text-ink-faint" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-72 w-64 overflow-y-auto">
               <DropdownMenuItem onSelect={() => void newSession()}>
                 <MessageSquarePlus aria-hidden="true" />
-                新建对话
+                {t("ai.panel.newSession")}
               </DropdownMenuItem>
               {(sessions ?? []).length > 0 && <DropdownMenuSeparator />}
               {(sessions ?? []).map((entry) => (
@@ -121,9 +126,9 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                   onSelect={() => void selectSession(entry.id)}
                   className={cn(entry.id === session.id && "text-gold-bright")}
                 >
-                  <span className="min-w-0 flex-1 truncate">{entry.title || "新对话"}</span>
+                  <span className="min-w-0 flex-1 truncate">{entry.title || t("ai.panel.newChat")}</span>
                   <IconButton
-                    label={`删除对话 ${entry.title || "新对话"}`}
+                    label={t("ai.panel.deleteSession", { title: entry.title || t("ai.panel.newChat") })}
                     size="icon-sm"
                     className="-mr-1 text-ink-faint hover:text-ember"
                     onClick={(event) => {
@@ -138,30 +143,30 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <span className="min-w-0 flex-1 truncate pl-2 text-sm font-semibold text-ink">AI 助手</span>
+          <span className="min-w-0 flex-1 truncate pl-2 text-sm font-semibold text-ink">{t("ai.panel.title")}</span>
         )}
         {config?.webSearchEnabled && (
           <Tooltip
             label={
               supportsNativeWebSearch(config.baseUrl, config.model, activeModel)
-                ? "已开启联网搜索（优先使用模型原生联网检索）"
-                : "已开启联网搜索（使用 DeepSeek Search / Fetch API）"
+                ? t("ai.panel.webTooltipNative")
+                : t("ai.panel.webTooltipApi")
             }
           >
             <Badge tone="sage" className="shrink-0">
               <Globe aria-hidden="true" className="mr-1 size-3" />
-              联网
+              {t("ai.panel.webBadge")}
             </Badge>
           </Tooltip>
         )}
-        <IconButton label="新建对话" size="icon-sm" className="text-ink-muted" disabled={busy} onClick={() => void newSession()}>
+        <IconButton label={t("ai.panel.newSession")} size="icon-sm" className="text-ink-muted" disabled={busy} onClick={() => void newSession()}>
           <MessageSquarePlus aria-hidden="true" />
         </IconButton>
-        <IconButton label="AI 设置" size="icon-sm" className="text-ink-muted" onClick={() => setSettingsOpen(true)}>
+        <IconButton label={t("ai.panel.settings")} size="icon-sm" className="text-ink-muted" onClick={() => setSettingsOpen(true)}>
           <Settings2 aria-hidden="true" />
         </IconButton>
         {onClose && (
-          <IconButton label="收起 AI 助手" size="icon-sm" onClick={onClose}>
+          <IconButton label={t("ai.panel.collapse")} size="icon-sm" onClick={onClose}>
             <X aria-hidden="true" />
           </IconButton>
         )}
@@ -172,11 +177,11 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
           <EmptyState
             className="py-10"
             icon={<Settings2 aria-hidden="true" className="size-5" />}
-            title="先配置模型"
-            description="填写 OpenAI Responses API 的地址、密钥和模型后，助手才能帮你查询行情、搜索集市挂单、编辑方案、组装正则和检索百科。"
+            title={t("ai.panel.configureTitle")}
+            description={t("ai.panel.configureDesc")}
             action={
               <Button variant="primary" onClick={() => setSettingsOpen(true)}>
-                打开 AI 设置
+                {t("ai.panel.openSettings")}
               </Button>
             }
           />
@@ -184,8 +189,8 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
           <EmptyState
             className="py-10"
             icon={<Bot aria-hidden="true" className="size-5" />}
-            title="让助手帮你管理方案与正则"
-            description="仅使用本工具内置功能读写方案、规则、行情、正则与百科资料，查询集市挂单；删除方案或改动游戏过滤器前会先请你确认。"
+            title={t("ai.panel.emptyTitle")}
+            description={t("ai.panel.emptyDesc")}
             action={
               <div className="flex max-w-xs flex-col gap-1.5">
                 {suggestions.map((text) => (
@@ -239,22 +244,22 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
       <footer className="shrink-0 border-t border-line p-2">
         <div className="flex items-end gap-1.5 rounded-md border border-line-strong bg-surface-2 focus-within:border-gold">
           <textarea
-            aria-label="给 AI 助手的消息"
+            aria-label={t("ai.panel.inputLabel")}
             value={draft}
             rows={2}
             disabled={!configured && config !== undefined}
-            placeholder={configured ? "描述你想做的事，Enter 发送，Shift+Enter 换行" : "请先在设置中配置模型"}
+            placeholder={configured ? t("ai.panel.inputPlaceholder") : t("ai.panel.inputPlaceholderUnconfigured")}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             className="max-h-40 min-h-[2.25rem] flex-1 resize-none bg-transparent px-2.5 py-1.5 text-sm text-ink outline-none placeholder:text-ink-faint"
           />
           {busy ? (
-            <IconButton label="停止生成" size="icon-sm" className="mb-1 mr-1 shrink-0 text-ink-muted hover:text-ember" onClick={() => void stop()}>
+            <IconButton label={t("ai.panel.stop")} size="icon-sm" className="mb-1 mr-1 shrink-0 text-ink-muted hover:text-ember" onClick={() => void stop()}>
               <SquareIcon />
             </IconButton>
           ) : (
             <Button size="sm" variant="primary" className="mb-1 mr-1 shrink-0" disabled={!draft.trim() || !configured} onClick={() => void send(draft)}>
-              发送
+              {t("ai.panel.send")}
             </Button>
           )}
         </div>
@@ -268,30 +273,30 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  aria-label="切换模型"
-                  title={modelDisplayName(activeModel, config.model)}
+                  aria-label={t("ai.panel.switchModel")}
+                  title={activeModelLabel}
                   className="h-7 min-w-0 flex-1 justify-start gap-1 px-1.5 text-xs text-ink-muted hover:text-ink"
                 >
                   <Cpu aria-hidden="true" className="size-3.5 shrink-0 text-ink-faint" />
-                  <span className="min-w-0 truncate">{modelDisplayName(activeModel, config.model)}</span>
+                  <span className="min-w-0 truncate">{activeModelLabel}</span>
                   <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-ink-faint" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="max-h-64 w-60 overflow-y-auto">
-                <DropdownMenuLabel>选择模型</DropdownMenuLabel>
+                <DropdownMenuLabel>{t("ai.panel.selectModel")}</DropdownMenuLabel>
                 {config.models.map((entry) => (
                   <DropdownMenuItem key={entry.id} onSelect={() => pickModel(entry.id)}>
                     <Check aria-hidden="true" className={cn("size-3.5 shrink-0", entry.id === config.model ? "text-gold-bright" : "opacity-0")} />
                     <span className="min-w-0 flex-1 truncate">{entry.name || entry.id}</span>
                     {entry.capabilities.nativeWebSearch && (
-                      <span className="shrink-0 text-[11px] text-sage">联网</span>
+                      <span className="shrink-0 text-[11px] text-sage">{t("ai.panel.webBadge")}</span>
                     )}
                   </DropdownMenuItem>
                 ))}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
                   <Settings2 aria-hidden="true" />
-                  管理模型
+                  {t("ai.panel.manageModels")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -302,27 +307,31 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  aria-label="切换思考强度"
+                  aria-label={t("ai.panel.switchReasoning")}
                   className="h-7 shrink-0 gap-1 px-1.5 text-xs text-ink-muted hover:text-ink"
                 >
                   <Brain aria-hidden="true" className="size-3.5 shrink-0 text-ink-faint" />
-                  <span>{REASONING_EFFORT_LABELS[config.reasoningEffort || "default"] ?? config.reasoningEffort}</span>
+                  <span>{reasoningLabel(config.reasoningEffort || "default")}</span>
                   <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-ink-faint" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuLabel>思考强度</DropdownMenuLabel>
+                <DropdownMenuLabel>{t("ai.panel.reasoningLabel")}</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => pickReasoning("default")}>
                   <Check aria-hidden="true" className={cn("size-3.5 shrink-0", !config.reasoningEffort ? "text-gold-bright" : "opacity-0")} />
-                  <span>默认（跟随模型）</span>
+                  <span>{t("ai.panel.reasoningDefault")}</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                {reasoningLevels.map((level) => (
-                  <DropdownMenuItem key={level} onSelect={() => pickReasoning(level)}>
-                    <Check aria-hidden="true" className={cn("size-3.5 shrink-0", config.reasoningEffort === level ? "text-gold-bright" : "opacity-0")} />
-                    <span>{REASONING_EFFORT_LABELS[level] ? `${REASONING_EFFORT_LABELS[level]}（${level}）` : level}</span>
-                  </DropdownMenuItem>
-                ))}
+                {reasoningLevels.map((level) => {
+                  const key = `ai.reasoningLevels.${level}`;
+                  const label = i18n.exists(key) ? t("ai.panel.reasoningOption", { label: t(key as never), level }) : level;
+                  return (
+                    <DropdownMenuItem key={level} onSelect={() => pickReasoning(level)}>
+                      <Check aria-hidden="true" className={cn("size-3.5 shrink-0", config.reasoningEffort === level ? "text-gold-bright" : "opacity-0")} />
+                      <span>{label}</span>
+                    </DropdownMenuItem>
+                  );
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
 
@@ -332,7 +341,7 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  aria-label="切换执行方式"
+                  aria-label={t("ai.panel.switchApproval")}
                   className="h-7 shrink-0 gap-1 px-1.5 text-xs text-ink-muted hover:text-ink"
                 >
                   {config.approvalMode === "full" ? (
@@ -340,22 +349,22 @@ export function AiPanel({ onClose }: { onClose?: () => void } = {}) {
                   ) : (
                     <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0 text-ink-faint" />
                   )}
-                  <span>{AI_APPROVAL_MODE_LABELS[config.approvalMode]}</span>
+                  <span>{config.approvalMode === "full" ? t("ai.panel.approvalFull") : t("ai.panel.approvalTiered")}</span>
                   <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-ink-faint" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuLabel>执行方式</DropdownMenuLabel>
+                <DropdownMenuLabel>{t("ai.panel.approvalLabel")}</DropdownMenuLabel>
                 <ApprovalOption
                   selected={config.approvalMode === "tiered"}
-                  label="手动确认"
-                  description="改动游戏文件或删方案前确认"
+                  label={t("ai.panel.approvalTiered")}
+                  description={t("ai.panel.approvalTieredDesc")}
                   onSelect={() => pickApproval("tiered")}
                 />
                 <ApprovalOption
                   selected={config.approvalMode === "full"}
-                  label="自动执行"
-                  description="程序内操作直接执行"
+                  label={t("ai.panel.approvalFull")}
+                  description={t("ai.panel.approvalFullDesc")}
                   onSelect={() => pickApproval("full")}
                 />
               </DropdownMenuContent>

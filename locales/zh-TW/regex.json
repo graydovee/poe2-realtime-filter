@@ -1,0 +1,176 @@
+{
+  "toolbar": {
+    "itemAria": "物品",
+    "items": {
+      "waystone": "換界石",
+      "tablet": "碑牌"
+    },
+    "regexLang": {
+      "aria": "正則語言",
+      "tooltip": "選擇遊戲用戶端語言（決定產生的倉庫搜尋正則文字）",
+      "followUi": "跟隨介面（{{lang}}）",
+      "followUiShort": "跟隨介面",
+      "cn": "简体中文",
+      "tw": "繁體中文",
+      "us": "English",
+      "short": {
+        "cn": "簡中",
+        "tw": "繁中",
+        "us": "EN"
+      }
+    },
+    "charCountTooltip": "目前產生的倉庫搜尋正則字數",
+    "charCountOverTooltip": "超出遊戲搜尋框 {{limit}} 字上限，貼上後會被截斷",
+    "openTrade": "開啟市集",
+    "copyRegex": "複製正則",
+    "clearConditions": "清空條件"
+  },
+  "saved": {
+    "title": "常用條件",
+    "saveButton": "儲存條件",
+    "loadFailed": "常用條件讀取失敗。",
+    "empty": "還沒有儲存的條件。",
+    "footerHint": "「儲存條件」儲存目前物品（{{item}}）的全部條件；點擊條目即還原為該組條件。",
+    "applyAria": "還原常用條件 {{name}}",
+    "moreAria": "常用條件 {{name}} 的更多操作",
+    "updateToCurrent": "更新為目前條件",
+    "rename": "重新命名",
+    "delete": "刪除",
+    "summaryAdvanced": "進階 · {{count}} 組",
+    "summarySimple": "簡單 · {{count}} 條詞綴",
+    "dialog": {
+      "saveTitle": "儲存條件",
+      "saveDesc": "儲存目前物品的全部條件，之後可在「常用條件」面板中還原。",
+      "renameTitle": "重新命名條件",
+      "removeTitle": "刪除常用條件「{{name}}」？",
+      "removeDesc": "刪除後無法復原。",
+      "nameLabel": "名稱",
+      "overwrite": "覆寫",
+      "overwriteWarning": "已經有同名的常用條件「{{name}}」，覆寫會取代它儲存的條件。"
+    }
+  },
+  "fixed": {
+    "title": "固定條件",
+    "thresholds": "數值門檻",
+    "unlimited": "不限",
+    "roundToTen": "門檻無條件捨去至十位",
+    "roundToTenTitle": "門檻無條件捨去至十位，正則更短",
+    "minAria": "{{label}}最小值",
+    "maxAria": "{{label}}最大值",
+    "includeExcludeAria": "{{label}}是包含還是排除",
+    "include": "包含",
+    "exclude": "排除",
+    "any": "不限",
+    "onlyFlag": "只要{{label}}",
+    "excludeFlag": "排除{{label}}",
+    "priceNote": "價格備註",
+    "amount": "金額",
+    "amountHint": "依倉庫備註裡的 ~b/o 價格篩選"
+  },
+  "groups": {
+    "title": "詞綴組合",
+    "groupLabel": "第 {{index}} 組",
+    "groupTypeAria": "第 {{index}} 組詞綴之間的組合方式",
+    "currentGroup": "目前組",
+    "setCurrentGroup": "設為目前組",
+    "deleteGroupAria": "刪除第 {{index}} 組",
+    "emptyActive": "在詞綴列表中點擊詞綴文字，加入這一組。",
+    "emptyInactive": "這一組還沒有詞綴。",
+    "removeFromGroupAria": "從第 {{index}} 組移出：{{label}}",
+    "addGroup": "新增一組",
+    "types": {
+      "all": "且",
+      "any": "或",
+      "not": "非"
+    }
+  },
+  "mods": {
+    "title": "詞綴",
+    "modeLabel": "條件模式",
+    "modeAria": "條件模式",
+    "modes": {
+      "simple": "簡單",
+      "advanced": "進階"
+    },
+    "searchAria": "搜尋詞綴",
+    "searchPlaceholder": "搜尋簡中、繁中或英文詞綴",
+    "affix": {
+      "prefix": "前綴",
+      "suffix": "後綴"
+    },
+    "negative": "負面",
+    "advancedHint": "點擊詞綴文字加入或移出目前組，數值列限定的是它在目前組內的數值；右側數字是它所在的組，點擊數字移出。",
+    "selectedAria": "已選詞綴",
+    "emptyTitle": "沒有相符的詞綴",
+    "emptyDesc": "換一個關鍵字，或減少篩選條件。",
+    "valueLabel": "數值",
+    "minAria": "{{text}}的最小值",
+    "maxAria": "{{text}}的最大值",
+    "chipRemoveInclude": "取消包含：{{label}}",
+    "chipRemoveExclude": "取消排除：{{label}}",
+    "rowAction": {
+      "removeFromGroup": "從目前組移出：{{text}}",
+      "uninclude": "取消包含：{{text}}",
+      "addToGroup": "加入目前組：{{text}}",
+      "include": "包含：{{text}}"
+    },
+    "removeFromGroupBtnAria": "從第 {{index}} 組（{{type}}）移出：{{text}}",
+    "excludeBtnAria": "排除：{{text}}",
+    "unexcludeBtnAria": "取消排除：{{text}}"
+  },
+  "inspector": {
+    "regexTitle": "正則",
+    "regexDesc": "複製到遊戲倉庫的搜尋框。",
+    "regexAria": "正則",
+    "regexPlaceholder": "選擇條件後產生正則。",
+    "tooLongAlert": "超出遊戲搜尋框上限，貼上後會被截斷。",
+    "copyRegex": "複製正則",
+    "tradeTitle": "市集",
+    "leagueLabel": "聯盟",
+    "leagueAria": "市集聯盟",
+    "loadingLeagues": "讀取中…",
+    "tradeStatusLabel": "交易方式",
+    "tradeStatusAria": "交易方式",
+    "openTrade": "開啟市集",
+    "tradeHint": "在系統預設瀏覽器中依目前條件搜尋，需在瀏覽器中登入市集。",
+    "matchTitle": "比對方式",
+    "matchAria": "包含詞綴之間的比對方式",
+    "matchAll": "全部符合",
+    "matchAny": "任一符合",
+    "matchHint": "比對方式僅作用於包含的詞綴；固定條件與排除的詞綴始終生效。",
+    "tradeStatuses": {
+      "securable": "即時直購",
+      "available": "即時直購或當面交易",
+      "onlineleague": "當面交易（聯盟內在線）",
+      "online": "當面交易（在線）",
+      "any": "不限"
+    }
+  },
+  "toast": {
+    "copied": "正則已複製",
+    "copiedTooLong": "正則已複製，超出遊戲搜尋框上限 {{limit}} 個字元",
+    "copyFailed": "複製失敗，請在正則框中手動選取複製",
+    "tradeOpened": "已在瀏覽器開啟市集（{{server}}，{{league}}）",
+    "tradeSkipped": "未帶上的條件：{{names}}",
+    "tradeLeaguesFallback": "市集聯盟表暫時讀不到，改依選過的聯盟開啟",
+    "tradeOpenedWithNotes": "{{opened}}。{{notes}}。",
+    "tradeOpenedSimple": "{{opened}}。",
+    "tradeOpenFailed": "無法開啟市集：{{error}}",
+    "savedFailed": "{{verb}}常用條件失敗：{{error}}",
+    "savedOverwritten": "已覆寫常用條件「{{name}}」",
+    "savedCreated": "已儲存常用條件「{{name}}」",
+    "applied": "已還原「{{name}}」",
+    "appliedDropped": "已還原「{{name}}」，{{count}} 條詞綴表中已不存在的詞綴未帶上",
+    "renamed": "名稱已更新",
+    "updated": "「{{name}}」已更新為目前條件",
+    "removed": "已刪除常用條件「{{name}}」",
+    "listJoiner": "、",
+    "noteJoiner": "；"
+  },
+  "verbs": {
+    "overwrite": "覆寫",
+    "save": "儲存",
+    "update": "更新",
+    "delete": "刪除"
+  }
+}

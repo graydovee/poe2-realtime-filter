@@ -8,6 +8,7 @@ import {
   aiSessionsList as listSessions, aiSendMessage as sendMessage, aiTestConnection as testConnection, aiTestWebSearch as testWebSearch, explain,
 } from "../../lib/desktop";
 import { normalizeProfile } from "../../lib/profile";
+import { i18n } from "../i18n";
 import type { AppState } from "./store";
 
 export type AiState = {
@@ -158,7 +159,7 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
       try {
         set({ aiSession: await getSession(id), aiStreamingText: "", aiStreamingReasoning: "", aiTraces: {}, aiApproval: null });
       } catch (error) {
-        toast.error(`无法打开对话：${explain(error)}`);
+        toast.error(i18n.t("ai.toast.openSessionFailed", { error: explain(error) }));
       }
     },
     newAiSession: async () => {
@@ -167,7 +168,7 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
         syncSummary(session);
         set({ aiSession: session, aiStreamingText: "", aiStreamingReasoning: "", aiTraces: {}, aiApproval: null });
       } catch (error) {
-        toast.error(`无法新建对话：${explain(error)}`);
+        toast.error(i18n.t("ai.toast.createSessionFailed", { error: explain(error) }));
       }
     },
     removeAiSession: async (id) => {
@@ -177,9 +178,9 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
           aiSessions: (state.aiSessions ?? []).filter((entry) => entry.id !== id),
           aiSession: state.aiSession?.id === id ? null : state.aiSession,
         }));
-        if (get().aiSession === null) toast.success("已删除对话");
+        if (get().aiSession === null) toast.success(i18n.t("ai.toast.sessionDeleted"));
       } catch (error) {
-        toast.error(`无法删除对话：${explain(error)}`);
+        toast.error(i18n.t("ai.toast.deleteSessionFailed", { error: explain(error) }));
       }
     },
     saveAiConfig: async (patch) => {
@@ -232,7 +233,7 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
       } catch (error) {
         const message = explain(error);
         set({ aiBusy: false, aiRunStartedAt: null, aiError: message, aiDraft: trimmed });
-        toast.error(`发送失败：${message}`);
+        toast.error(i18n.t("ai.toast.sendFailed", { error: message }));
       }
     },
 
@@ -304,7 +305,8 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
             aiError: event.error,
           });
           syncSummary(event.session);
-          toast.error(event.error === "已停止生成" ? "已停止生成" : `AI 助手出错：${event.error}`);
+          const isStopped = event.code === "stopped" || event.error === "已停止生成";
+          toast.error(isStopped ? i18n.t("ai.toast.stopped") : i18n.t("ai.toast.runError", { error: event.error }));
           break;
       }
     },
@@ -323,7 +325,7 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
           ? state.activeRuleId
           : (nextProfile.rules[0]?.id ?? null);
         set({ profile: nextProfile, dirty: true, activeRuleId: keepActive, generated: null });
-        toast.success("AI 助手已更新当前编辑器草稿");
+        toast.success(i18n.t("ai.toast.draftUpdated"));
       } else if (change.kind === "saved-conditions") {
         set({ savedConditions: undefined });
         void state.loadSavedConditions();
@@ -331,7 +333,11 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
         state.setRegexItem(change.item);
         set((current) => ({ regexConditions: { ...current.regexConditions, [change.item]: { ...current.regexConditions[change.item], ...change.conditions } as typeof current.regexConditions[typeof change.item] } }));
         state.setView("regex");
-        toast.success(`AI 助手已把条件填入地图碑牌工具（${change.item === "tablet" ? "碑牌" : "换界石"}）`);
+        toast.success(
+          i18n.t("ai.toast.regexApplied", {
+            item: change.item === "tablet" ? i18n.t("ai.toast.itemTablet") : i18n.t("ai.toast.itemWaystone"),
+          }),
+        );
       }
     },
 

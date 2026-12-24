@@ -2,6 +2,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
+import { i18n } from "../../i18n";
 import { Button } from "./button";
 
 type Props = { children: ReactNode; title?: string };
@@ -23,10 +24,10 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!this.state.error) return this.props.children;
     return (
       <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-ember/35 bg-ember/8 p-4">
-        <p className="text-sm font-semibold text-ember">{this.props.title ?? "这一块界面出了问题"}</p>
+        <p className="text-sm font-semibold text-ember">{this.props.title ?? i18n.t("common.ui.errorTitle")}</p>
         <p className="max-w-full break-words font-mono text-xs text-ink-muted">{this.state.error.message}</p>
         <Button size="sm" onClick={() => this.setState({ error: null })}>
-          重试
+          {i18n.t("common.ui.retry")}
         </Button>
       </div>
     );

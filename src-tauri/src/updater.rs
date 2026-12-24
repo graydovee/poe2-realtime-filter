@@ -1,6 +1,6 @@
 //! Staged auto-update storage, minisign verification, and Windows startup installation.
 
-use crate::engine::Result;
+use crate::{engine::Result, i18n};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
@@ -58,22 +58,24 @@ fn is_zip(bytes: &[u8]) -> bool {
 }
 
 fn decode_base64_utf8(encoded: &str) -> Result<String> {
+    let locale = i18n::current_locale();
     let raw = BASE64
         .decode(encoded.trim())
-        .map_err(|error| format!("Base64 解码失败：{error}"))?;
-    String::from_utf8(raw).map_err(|error| format!("UTF-8 解码失败：{error}"))
+        .map_err(|error| i18n::err_update_base64(locale, &error.to_string()))?;
+    String::from_utf8(raw).map_err(|error| i18n::err_update_utf8(locale, &error.to_string()))
 }
 
 pub fn verify_payload(bytes: &[u8], signature_b64: &str, pubkey_b64: &str) -> Result<()> {
+    let locale = i18n::current_locale();
     let pubkey_text = decode_base64_utf8(pubkey_b64)?;
-    let public_key =
-        PublicKey::decode(&pubkey_text).map_err(|error| format!("无效的更新公钥：{error}"))?;
+    let public_key = PublicKey::decode(&pubkey_text)
+        .map_err(|error| i18n::err_update_pubkey(locale, &error.to_string()))?;
     let sig_text = decode_base64_utf8(signature_b64)?;
-    let signature =
-        Signature::decode(&sig_text).map_err(|error| format!("无效的更新签名：{error}"))?;
+    let signature = Signature::decode(&sig_text)
+        .map_err(|error| i18n::err_update_sig_decode(locale, &error.to_string()))?;
     public_key
         .verify(bytes, &signature, true)
-        .map_err(|error| format!("更新包签名校验失败：{error}"))
+        .map_err(|error| i18n::err_update_sig_verify(locale, &error.to_string()))
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -210,8 +212,9 @@ fn extract_installer_path(root: &Path, staged: &StagedUpdate, bytes: &[u8]) -> R
     if staged.file_name == EXE_FILE && !is_zip(bytes) {
         return Ok(updates_dir(root).join(EXE_FILE));
     }
+    let locale = i18n::current_locale();
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| format!("无法解压更新包：{error}"))?;
+        .map_err(|error| i18n::err_update_unzip(locale, &error.to_string()))?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
         if entry.name().to_ascii_lowercase().ends_with(".exe") {
@@ -222,7 +225,7 @@ fn extract_installer_path(root: &Path, staged: &StagedUpdate, bytes: &[u8]) -> R
             return Ok(path);
         }
     }
-    Err("更新压缩包中未找到安装程序".into())
+    Err(i18n::err_update_no_exe(locale).into())
 }
 
 fn escape_nsis_arg(arg: &str) -> String {
@@ -270,14 +273,17 @@ fn shell_execute_installer(installer_path: &Path, params: &OsStr) -> Result<()> 
         )
     };
     if result as isize <= 32 {
-        return Err(format!("无法启动安装程序（ShellExecuteW={}）", result as isize));
+        return Err(i18n::err_update_shell_exec(
+            i18n::current_locale(),
+            result as isize,
+        ));
     }
     Ok(())
 }
 
 #[cfg(not(windows))]
 fn shell_execute_installer(_installer_path: &Path, _params: &OsStr) -> Result<()> {
-    Err("当前平台不支持 Windows NSIS 自动安装".into())
+    Err(i18n::err_update_unsupported_platform(i18n::current_locale()).into())
 }
 
 /// Launches a verified staged installer with `/P /UPDATE /R` so NSIS updates in-place

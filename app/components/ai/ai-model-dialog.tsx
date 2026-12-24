@@ -4,13 +4,13 @@ import { useState } from "react";
 import { HelpCircle, Lock, Plus } from "lucide-react";
 
 import {
-  MODEL_INPUT_LABELS,
-  REASONING_EFFORT_LABELS,
   STANDARD_REASONING_LEVELS,
   type ConfiguredModel,
   type ModelInputType,
 } from "../../../lib/ai";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
+import { i18n } from "../../i18n";
 import { Chip } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -61,6 +61,7 @@ export function AiModelDialog({
   onOpenChange: (open: boolean) => void;
   onSave: (model: ConfiguredModel) => void;
 }) {
+  const { t } = useI18n();
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [contextWindow, setContextWindow] = useState("");
@@ -121,7 +122,7 @@ export function AiModelDialog({
     if (!trimmed) return null;
     const value = Number(trimmed);
     if (!Number.isInteger(value) || value <= 0) {
-      throw new Error(`${label}须为正整数`);
+      throw new Error(t("ai.modelDialog.positiveIntError", { label }));
     }
     return value;
   };
@@ -130,22 +131,22 @@ export function AiModelDialog({
     setError("");
     const trimmedId = id.trim();
     if (!trimmedId) {
-      setError("请填写模型 ID");
+      setError(t("ai.modelDialog.modelIdRequired"));
       return;
     }
     const duplicate = existingIds.some((other) => other === trimmedId && other !== initial?.id);
     if (duplicate) {
-      setError(`已存在模型 ID「${trimmedId}」`);
+      setError(t("ai.modelDialog.duplicateModelId", { id: trimmedId }));
       return;
     }
     try {
-      const ctx = parsePositiveInt(contextWindow, "上下文窗口");
-      const maxOut = parsePositiveInt(maxOutputTokens, "最大输出 Token");
+      const ctx = parsePositiveInt(contextWindow, t("ai.modelDialog.contextWindow"));
+      const maxOut = parsePositiveInt(maxOutputTokens, t("ai.modelDialog.maxOutputTokens"));
       let paramMap: Record<string, unknown> = {};
       if (paramMapText.trim()) {
         const parsed = JSON.parse(paramMapText);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error("推理参数映射须为 JSON 对象（例如 {\"low\": {\"effort\": \"low\"}}）");
+          throw new Error(t("ai.modelDialog.paramMapInvalid"));
         }
         paramMap = parsed as Record<string, unknown>;
       }
@@ -166,12 +167,16 @@ export function AiModelDialog({
   };
 
   const quickLevels = STANDARD_REASONING_LEVELS.filter((level) => !reasoningLevels.includes(level));
+  const formatReasoningLevel = (level: string) => {
+    const key = `ai.reasoningLevels.${level}`;
+    return i18n.exists(key) ? `${t(key as never)} (${level})` : level;
+  };
 
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={initial ? "编辑模型" : "添加模型"}
+      title={initial ? t("ai.modelDialog.editTitle") : t("ai.modelDialog.addTitle")}
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <Button
@@ -180,48 +185,48 @@ export function AiModelDialog({
             onClick={() => applyModel(EMPTY_MODEL)}
             className="text-ink-muted underline underline-offset-4"
           >
-            重置表单
+            {t("ai.modelDialog.resetForm")}
           </Button>
           <div className="flex items-center gap-2">
-            <Button onClick={() => onOpenChange(false)}>取消</Button>
+            <Button onClick={() => onOpenChange(false)}>{t("ai.modelDialog.cancel")}</Button>
             <Button variant="primary" onClick={submit}>
-              保存
+              {t("ai.modelDialog.save")}
             </Button>
           </div>
         </div>
       }
     >
       <div className="grid gap-4">
-        <Field label="模型 ID">
-          <Input value={id} onChange={(event) => setId(event.target.value)} placeholder="模型 ID（例如 deepseek-flash）" autoFocus />
+        <Field label={t("ai.modelDialog.modelId")}>
+          <Input value={id} onChange={(event) => setId(event.target.value)} placeholder={t("ai.modelDialog.modelIdPlaceholder")} autoFocus />
         </Field>
-        <Field label="展示名" hint="留空时直接显示模型 ID。">
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="展示名（例如 DeepSeek-V4.1-Flash）" />
+        <Field label={t("ai.modelDialog.displayName")} hint={t("ai.modelDialog.displayNameHint")}>
+          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t("ai.modelDialog.displayNamePlaceholder")} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={<FieldLabelWithHelp label="上下文窗口" tip="模型单次请求支持的总上下文 Token 上限。" />}>
+          <Field label={<FieldLabelWithHelp label={t("ai.modelDialog.contextWindow")} tip={t("ai.modelDialog.contextWindowTip")} />}>
             <Input
               type="number"
               min={1}
               value={contextWindow}
               onChange={(event) => setContextWindow(event.target.value)}
-              placeholder="例如 1048576"
+              placeholder={t("ai.modelDialog.contextWindowPlaceholder")}
             />
           </Field>
-          <Field label={<FieldLabelWithHelp label="最大输出 Token" tip="模型单次回复允许生成的最大输出 Token 数。" />}>
+          <Field label={<FieldLabelWithHelp label={t("ai.modelDialog.maxOutputTokens")} tip={t("ai.modelDialog.maxOutputTokensTip")} />}>
             <Input
               type="number"
               min={1}
               value={maxOutputTokens}
               onChange={(event) => setMaxOutputTokens(event.target.value)}
-              placeholder="例如 393216"
+              placeholder={t("ai.modelDialog.maxOutputTokensPlaceholder")}
             />
           </Field>
         </div>
 
-        <Disclosure summary="高级配置" defaultOpen>
+        <Disclosure summary={t("ai.modelDialog.advancedSummary")} defaultOpen>
           <div className="grid gap-4 pt-2">
-            <Field label={<FieldLabelWithHelp label="输入类型" tip="标记该模型支持的输入模态；文本为必选。" />}>
+            <Field label={<FieldLabelWithHelp label={t("ai.modelDialog.inputTypes")} tip={t("ai.modelDialog.inputTypesTip")} />}>
               <div className="flex flex-wrap gap-2">
                 {INPUT_OPTIONS.map((kind) => {
                   const locked = kind === "text";
@@ -243,7 +248,7 @@ export function AiModelDialog({
                       )}
                     >
                       <Checkbox checked={checked} disabled={locked} tabIndex={-1} className="pointer-events-none size-3.5" />
-                      <span>{MODEL_INPUT_LABELS[kind]}</span>
+                      <span>{t(`ai.inputTypes.${kind}`)}</span>
                       {locked && <Lock aria-hidden="true" className="size-3 text-ink-faint" />}
                     </button>
                   );
@@ -251,12 +256,12 @@ export function AiModelDialog({
               </div>
             </Field>
 
-            <Field label={<FieldLabelWithHelp label="模型能力" tip="勾选「原生联网搜索」后，开启联网搜索时将优先使用该模型内置的 web_search 能力。" />}>
+            <Field label={<FieldLabelWithHelp label={t("ai.modelDialog.capabilities")} tip={t("ai.modelDialog.capabilitiesTip")} />}>
               <div className="flex flex-wrap gap-2">
                 {[
-                  { key: "structuredOutput", label: "结构化输出", checked: structuredOutput, toggle: () => setStructuredOutput((v) => !v) },
-                  { key: "nativeWebSearch", label: "原生联网搜索", checked: nativeWebSearch, toggle: () => setNativeWebSearch((v) => !v) },
-                  { key: "midConversationSystem", label: "对话中系统消息", checked: midConversationSystem, toggle: () => setMidConversationSystem((v) => !v) },
+                  { key: "structuredOutput", label: t("ai.modelDialog.structuredOutput"), checked: structuredOutput, toggle: () => setStructuredOutput((v) => !v) },
+                  { key: "nativeWebSearch", label: t("ai.modelDialog.nativeWebSearch"), checked: nativeWebSearch, toggle: () => setNativeWebSearch((v) => !v) },
+                  { key: "midConversationSystem", label: t("ai.modelDialog.midConversationSystem"), checked: midConversationSystem, toggle: () => setMidConversationSystem((v) => !v) },
                 ].map((item) => (
                   <button
                     key={item.key}
@@ -277,21 +282,21 @@ export function AiModelDialog({
               </div>
             </Field>
 
-            <Field label={<FieldLabelWithHelp label="推理等级（从低到高）" tip="设置该模型可选的思考强度档位（例如 none、low、high、max），将在输入框下方快捷菜单中展示。" />}>
+            <Field label={<FieldLabelWithHelp label={t("ai.modelDialog.reasoningLevels")} tip={t("ai.modelDialog.reasoningLevelsTip")} />}>
               <div className="flex flex-wrap items-center gap-1.5">
                 {reasoningLevels.map((level) => (
                   <Chip
                     key={level}
-                    removeLabel={`移除推理等级 ${level}`}
+                    removeLabel={t("ai.modelDialog.removeReasoningLevel", { level })}
                     onRemove={() => setReasoningLevels((prev) => prev.filter((item) => item !== level))}
                   >
-                    {REASONING_EFFORT_LABELS[level] ? `${REASONING_EFFORT_LABELS[level]} (${level})` : level}
+                    {formatReasoningLevel(level)}
                   </Chip>
                 ))}
                 {addingLevel ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Input
-                      aria-label="新增推理等级"
+                      aria-label={t("ai.modelDialog.newReasoningLevelAria")}
                       value={levelDraft}
                       onChange={(event) => setLevelDraft(event.target.value)}
                       onKeyDown={(event) => {
@@ -303,12 +308,12 @@ export function AiModelDialog({
                           setLevelDraft("");
                         }
                       }}
-                      placeholder="如 low / high / max"
+                      placeholder={t("ai.modelDialog.newReasoningLevelPlaceholder")}
                       className="h-7 w-36 text-xs"
                       autoFocus
                     />
                     <Button size="sm" onClick={() => addReasoningLevel(levelDraft)} disabled={!levelDraft.trim()}>
-                      添加
+                      {t("ai.modelDialog.add")}
                     </Button>
                     <Button
                       size="sm"
@@ -318,13 +323,13 @@ export function AiModelDialog({
                         setLevelDraft("");
                       }}
                     >
-                      取消
+                      {t("ai.modelDialog.cancel")}
                     </Button>
                   </div>
                 ) : (
                   <Button
                     size="icon-sm"
-                    aria-label="添加推理等级"
+                    aria-label={t("ai.modelDialog.addReasoningLevelAria")}
                     onClick={() => setAddingLevel(true)}
                   >
                     <Plus aria-hidden="true" />
@@ -333,7 +338,7 @@ export function AiModelDialog({
               </div>
               {addingLevel && quickLevels.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                  <span className="text-xs text-ink-faint">常用档位：</span>
+                  <span className="text-xs text-ink-faint">{t("ai.modelDialog.quickLevelsLabel")}</span>
                   {quickLevels.map((level) => (
                     <button
                       key={level}
@@ -341,7 +346,7 @@ export function AiModelDialog({
                       onClick={() => addReasoningLevel(level)}
                       className="cursor-pointer rounded-sm border border-line bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted hover:border-gold/50 hover:text-gold-bright"
                     >
-                      + {REASONING_EFFORT_LABELS[level]} ({level})
+                      + {formatReasoningLevel(level)}
                     </button>
                   ))}
                 </div>
@@ -349,13 +354,13 @@ export function AiModelDialog({
             </Field>
 
             <Field
-              label={<FieldLabelWithHelp label="推理参数映射" tip="可选 JSON 对象，将每个推理等级映射到发往 Responses API 的 reasoning 字段；留空默认按 { effort: 等级 } 发送。" />}
+              label={<FieldLabelWithHelp label={t("ai.modelDialog.reasoningParamMap")} tip={t("ai.modelDialog.reasoningParamMapTip")} />}
             >
               <Textarea
                 value={paramMapText}
                 onChange={(event) => setParamMapText(event.target.value)}
                 rows={3}
-                placeholder={'例如：{"low": {"effort": "low"}, "max": {"effort": "max"}}'}
+                placeholder={t("ai.modelDialog.reasoningParamMapPlaceholder")}
                 className="font-mono text-xs"
               />
             </Field>

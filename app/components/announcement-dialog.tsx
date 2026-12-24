@@ -6,10 +6,12 @@ import { ChevronLeft, ChevronRight, Megaphone } from "lucide-react";
 import {
   ANNOUNCEMENTS,
   activeAnnouncements,
+  localizeAnnouncement,
   unreadAnnouncements,
   type Announcement,
   type AnnouncementCategory,
 } from "../../lib/announcements";
+import { useI18n } from "../hooks/use-i18n";
 import { useAppStore } from "../state/store";
 import { Alert } from "./ui/alert";
 import { Badge, type BadgeTone } from "./ui/badge";
@@ -17,14 +19,15 @@ import { Button, IconButton } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "./ui/dialog";
 
-const CATEGORY_META: Record<AnnouncementCategory, { tone: BadgeTone; label: string }> = {
-  version: { tone: "gold", label: "版本更新" },
-  notice: { tone: "sage", label: "公告" },
-  maintenance: { tone: "ember", label: "维护通知" },
+const CATEGORY_TONE: Record<AnnouncementCategory, BadgeTone> = {
+  version: "gold",
+  notice: "sage",
+  maintenance: "ember",
 };
 
 /** 启动公告与历史公告弹窗：支持多条公告切换，以及按条勾选「下次不再提示」。 */
 export function AnnouncementDialog() {
+  const { t, locale } = useI18n();
   const open = useAppStore((state) => state.announcementOpen);
   const mode = useAppStore((state) => state.announcementMode);
   const activeId = useAppStore((state) => state.activeAnnouncementId);
@@ -94,31 +97,32 @@ export function AnnouncementDialog() {
 
   if (!current) return null;
 
-  const meta = CATEGORY_META[current.category] ?? CATEGORY_META.notice;
-  const badgeText = current.badge || meta.label;
+  const localized = localizeAnnouncement(current, locale);
+  const tone = CATEGORY_TONE[localized.category] ?? "sage";
+  const badgeText = localized.badge || t(`common.announcements.category.${localized.category}`);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-xl gap-4">
         <div className="space-y-2 pr-8">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={meta.tone}>
+            <Badge tone={tone}>
               <Megaphone aria-hidden="true" className="size-3" />
               {badgeText}
             </Badge>
-            {current.version && (
+            {localized.version && (
               <Badge tone="muted" className="font-mono">
-                {current.version}
+                {localized.version}
               </Badge>
             )}
-            <span className="font-mono text-xs text-ink-faint">{current.publishedAt}</span>
+            <span className="font-mono text-xs text-ink-faint">{localized.publishedAt}</span>
           </div>
-          <DialogTitle className="text-base leading-snug font-semibold text-ink">{current.title}</DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-ink-muted">{current.summary}</DialogDescription>
+          <DialogTitle className="text-base leading-snug font-semibold text-ink">{localized.title}</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-ink-muted">{localized.summary}</DialogDescription>
         </div>
 
         <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
-          {current.sections.map((section) => (
+          {localized.sections.map((section) => (
             <section
               key={section.title}
               className="rounded-lg border border-line bg-surface-2/80 p-3.5"
@@ -132,7 +136,7 @@ export function AnnouncementDialog() {
                   <li key={`${section.title}-${index}`} className="flex items-start gap-2">
                     <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-ink-faint" />
                     <span className="min-w-0">
-                      {item.label && <strong className="font-medium text-ink">{item.label}：</strong>}
+                      {item.label && <strong className="font-medium text-ink">{item.label}{locale === "en-US" ? ": " : "："}</strong>}
                       {item.text}
                     </span>
                   </li>
@@ -141,7 +145,7 @@ export function AnnouncementDialog() {
             </section>
           ))}
 
-          {current.note && <Alert tone="gold">{current.note}</Alert>}
+          {localized.note && <Alert tone="gold">{localized.note}</Alert>}
         </div>
 
         <DialogFooter className="justify-between gap-3">
@@ -154,25 +158,25 @@ export function AnnouncementDialog() {
               checked={dontShowAgain}
               onCheckedChange={(checked) => setDontShowAgain(checked === true)}
             />
-            <span>下次不再提示</span>
+            <span>{t("common.announcements.dontShowAgain")}</span>
           </label>
 
           <div className="flex items-center gap-2">
             {items.length > 1 && (
               <div className="flex items-center gap-1 pr-1">
-                <IconButton label="上一条公告" size="icon-sm" onClick={() => stepAnnouncement(-1)}>
+                <IconButton label={t("common.announcements.prev")} size="icon-sm" onClick={() => stepAnnouncement(-1)}>
                   <ChevronLeft aria-hidden="true" />
                 </IconButton>
                 <span className="min-w-10 text-center font-mono text-xs text-ink-muted">
                   {currentIndex + 1} / {items.length}
                 </span>
-                <IconButton label="下一条公告" size="icon-sm" onClick={() => stepAnnouncement(1)}>
+                <IconButton label={t("common.announcements.next")} size="icon-sm" onClick={() => stepAnnouncement(1)}>
                   <ChevronRight aria-hidden="true" />
                 </IconButton>
               </div>
             )}
             <Button variant="primary" onClick={() => handleOpenChange(false)}>
-              我知道了
+              {t("common.announcements.gotIt")}
             </Button>
           </div>
         </DialogFooter>

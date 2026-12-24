@@ -13,6 +13,10 @@ export type DownloadProgress =
 /** 后端停止下载时返回的错误信息。 */
 export const DOWNLOAD_CANCELLED = "已取消下载";
 
+/** 后端按界面语言返回取消下载的说明；三种语言的说明都视为取消。 */
+export const isDownloadCancelled = (message: string) =>
+  message === DOWNLOAD_CANCELLED || message === "已取消下載" || message === "Download cancelled";
+
 type Listener = (source: string, progress: DownloadProgress) => void;
 
 const listeners = new Set<Listener>();

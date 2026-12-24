@@ -12,6 +12,9 @@ import { DEFAULT_RULES, ITEM_CATALOG } from "../../lib/data";
 import { generateFilter } from "../../lib/filter-engine";
 import type { SavedConditions, SavedConditionsInput } from "../../lib/saved-conditions";
 import { DOWNLOAD_CANCELLED, reportDownloadProgress } from "../state/downloads";
+import { useAppStore } from "../state/store";
+import { i18n } from "../i18n";
+import { isUiLocale, uiLocaleToCatalogLocale } from "../../lib/i18n/locale";
 import type {
   BaseFilter,
   BaseOverlay,
@@ -239,7 +242,7 @@ function profile(league: string, base?: BaseFilter, extra: Partial<FilterProfile
     league,
     strictness: 2,
     style: "default",
-    locale: "cn",
+    locale: uiLocaleToCatalogLocale(useAppStore.getState().uiLocale),
     rules: [...clone(DEFAULT_RULES), ...clone(CUSTOM_RULES)],
     skippedItemIds: ["exalted-orb", "chaos-orb"],
     overlays: [],
@@ -393,7 +396,7 @@ function longListBaseline() {
     const tier = index % 15;
     if (section !== Math.floor(index / 15)) {
       section = Math.floor(index / 15);
-      lines.push(banner, `# [[${String(section * 100).padStart(4, "0")}]] ${groupName(item.categoryPath, "cn")} · 第 ${section + 1} 档`, banner);
+      lines.push(banner, `# [[${String(section * 100).padStart(4, "0")}]] ${groupName(item.categoryPath, uiLocaleToCatalogLocale(useAppStore.getState().uiLocale))} · 第 ${section + 1} 档`, banner);
     }
     lines.push(
       `Show # $type->demo $tier->t${tier + 1}`,
@@ -495,6 +498,9 @@ const handlers: Record<string, Handler> = {
   save_settings: ({ intervalMinutes, paused }) =>
     void (library.settings = { intervalMinutes: Number(intervalMinutes), paused: Boolean(paused) }),
   set_autostart: ({ enabled }) => void (library.autostart = Boolean(enabled)),
+  set_locale: ({ locale }) => {
+    if (isUiLocale(locale)) (library as Library & { locale?: string }).locale = locale;
+  },
   set_auto_update: ({ enabled }) => void (library.autoUpdate = Boolean(enabled)),
   local_catalog: ({ server }) => clone(server === "tencent" ? TENCENT_LEAGUE : LEAGUE),
   local_market: ({ league, server }) => market(String(league), server as GameServer | undefined),
@@ -791,7 +797,7 @@ const handlers: Record<string, Handler> = {
   },
   ai_session_create: () => {
     const now = Date.now();
-    const session: AiSession = { id: `s-${nextId++}`, title: "新对话", createdAt: now, updatedAt: now, messages: [] };
+    const session: AiSession = { id: `s-${nextId++}`, title: i18n.t("ai.panel.newChat"), createdAt: now, updatedAt: now, messages: [] };
     aiSessions.unshift(session);
     return clone(session);
   },
@@ -802,11 +808,12 @@ const handlers: Record<string, Handler> = {
     let session = aiSessions.find((entry) => entry.id === sessionId);
     if (!session) {
       const now = Date.now();
-      session = { id: `s-${nextId++}`, title: "新对话", createdAt: now, updatedAt: now, messages: [] };
+      session = { id: `s-${nextId++}`, title: i18n.t("ai.panel.newChat"), createdAt: now, updatedAt: now, messages: [] };
       aiSessions.unshift(session);
     }
     session.messages.push({ id: `m-${nextId++}`, role: "user", text: String(text), toolCalls: [], createdAt: Date.now(), error: null });
-    if (session.title === "新对话") session.title = String(text).slice(0, 36);
+    // 第一条消息用来命名对话。
+    if (session.messages.length === 1) session.title = String(text).slice(0, 36);
     session.updatedAt = Date.now();
     const runId = `run-${nextId++}`;
     const target = session;

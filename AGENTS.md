@@ -25,6 +25,7 @@
 每次发布新版本时，在 [data/announcements.json](data/announcements.json) 顶部新增一条该版本的更新公告，包含本次版本的改动日志信息。
 
 - 新公告使用与版本号对应的唯一 `id`（如 `release-0.7.2`），确保曾忽略旧公告的用户升级后仍会弹出新公告。
+- 公告的所有展示文本字段（`badge`、`title`、`summary`、`note`、`sections[].title`、`sections[].items[].label`、`sections[].items[].text`）必须提供三语对象 `{ "zh-CN", "zh-TW", "en-US" }`。
 - 公告内容按用户可见的新功能、优化与修复分组整理，并用 `make validate` 校验格式。
 
 ## 构建与测试

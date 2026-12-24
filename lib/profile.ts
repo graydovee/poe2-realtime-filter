@@ -1,6 +1,8 @@
 import rulesData from "../data/default-rules.json";
 import { getCatalog, isSupportedGameVersion, legacyEffectItemId, profileGameVersion } from "./data";
 import { DEFAULT_PROFILE } from "./default-profile";
+import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { BaseOverlay, FilterProfile, FilterRule, PriceCurrency, PricePoint, PriceRange } from "./types";
 
 const legacyEffectSnapshots = new Map(rulesData.rules.map((rule) => [rule.id, rule]));
@@ -55,15 +57,15 @@ function normalizeRange(range: PriceRange): PriceRange {
 }
 
 /** 检查本地方案的规则列表和格式版本，补齐默认字段，统一赛季名，去掉物品目录里已经没有的物品。 */
-export function normalizeProfile(input: unknown): FilterProfile {
+export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI_LOCALE): FilterProfile {
   const raw = (input ?? {}) as Partial<FilterProfile>;
-  if (!Array.isArray(raw.rules)) throw new Error("方案缺少规则列表");
+  if (!Array.isArray(raw.rules)) throw new Error(E.missingRulesList(uiLocale));
   const server = raw.server;
-  if (server !== undefined && server !== "international" && server !== "tencent") throw new Error("无效游戏服务器");
-  const season = (value: unknown) => normalizeLeague(value, server === "tencent");
+  if (server !== undefined && server !== "international" && server !== "tencent") throw new Error(E.invalidGameServer(uiLocale));
+  const season = (value: unknown) => normalizeLeague(value, server === "tencent", uiLocale);
   const league = server === "tencent" && raw.league === "" ? "" : season(raw.league ?? DEFAULT_PROFILE.league);
-  if (raw.schemaVersion !== 2 && raw.schemaVersion !== 3) throw new Error("不支持的方案格式版本");
-  if (raw.gameVersion !== undefined && !isSupportedGameVersion(raw.gameVersion)) throw new Error("不支持的游戏版本");
+  if (raw.schemaVersion !== 2 && raw.schemaVersion !== 3) throw new Error(E.unsupportedSchemaVersion(uiLocale));
+  if (raw.gameVersion !== undefined && !isSupportedGameVersion(raw.gameVersion)) throw new Error(E.unsupportedGameVersion(uiLocale));
   const gameVersion = profileGameVersion({ gameVersion: raw.gameVersion, league });
   const catalog = getCatalog(gameVersion);
   const pickerItemIds = new Set(catalog.pickerItems.map((item) => item.id));
@@ -148,7 +150,7 @@ export function normalizeProfile(input: unknown): FilterProfile {
   };
 }
 
-export function normalizeLeague(value: unknown, preserve = false): string {
-  if (typeof value !== "string" || !value.trim() || value.length > 120 || /[\x00-\x1f]/.test(value)) throw new Error("无效赛季");
+export function normalizeLeague(value: unknown, preserve = false, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  if (typeof value !== "string" || !value.trim() || value.length > 120 || /[\x00-\x1f]/.test(value)) throw new Error(E.invalidLeague(uiLocale));
   return preserve ? value : value.trim();
 }

@@ -15,6 +15,7 @@ import {
 
 import { isDesktop, local } from "../../../lib/desktop";
 import { groupSchemesByLeague, isLeagueGroupOpen, resolveLatestLeague } from "../../../lib/scheme-groups";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import type { DownloadOffer } from "../../state/types";
 import { Alert } from "../ui/alert";
@@ -29,6 +30,7 @@ import { SchemeRow } from "./scheme-row";
 
 /** 过滤器方案主区：工具栏 + 按赛季分组的方案列表。 */
 export function SchemeLibrary() {
+  const { t } = useI18n();
   const library = useAppStore((state) => state.library);
   const leagueCatalog = useAppStore((state) => state.leagueCatalog);
   const leagueCatalogServer = useAppStore((state) => state.leagueCatalogServer);
@@ -91,26 +93,26 @@ export function SchemeLibrary() {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={busy || !library} onClick={() => library && void openDraft(null, library.server)}>
           <Plus aria-hidden="true" />
-          新建方案
+          {t("manager.toolbar.newScheme")}
         </Button>
         <Button disabled={busy || !library} onClick={() => void pickPackage()}>
           <PackagePlus aria-hidden="true" />
-          导入方案包
+          {t("manager.toolbar.importPackage")}
         </Button>
         <Button disabled={busy || !library} onClick={() => patchManager({ importOpen: true })}>
           <PackageOpen aria-hidden="true" />
-          导入分享码
+          {t("manager.toolbar.importShare")}
         </Button>
         <SearchInput
           className="ml-auto w-64 max-w-full"
           value={query}
-          aria-label="搜索方案"
-          placeholder="搜索方案"
+          aria-label={t("manager.toolbar.searchPlaceholder")}
+          placeholder={t("manager.toolbar.searchPlaceholder")}
           onChange={(event) => setQuery(event.target.value)}
         />
         <Button disabled={busy || !library} onClick={() => openExport()}>
           <FileArchive aria-hidden="true" />
-          导出方案包
+          {t("manager.toolbar.exportPackage")}
         </Button>
       </div>
 
@@ -118,7 +120,7 @@ export function SchemeLibrary() {
         <Alert
           tone="ember"
           action={
-            <IconButton label="关闭提示" size="icon-sm" onClick={() => patchManager({ managerError: "" })}>
+            <IconButton label={t("manager.toolbar.closeAlert")} size="icon-sm" onClick={() => patchManager({ managerError: "" })}>
               <X aria-hidden="true" />
             </IconButton>
           }
@@ -130,7 +132,7 @@ export function SchemeLibrary() {
       <Panel className="border-line/80" bodyClassName="p-2">
         {!library && !error && (
           <div role="status" className="space-y-2 p-2">
-            <span className="sr-only">正在读取本地方案</span>
+            <span className="sr-only">{t("manager.list.loadingSr")}</span>
             <Skeleton className="h-14" />
             <Skeleton className="h-14" />
             <Skeleton className="h-14" />
@@ -139,28 +141,28 @@ export function SchemeLibrary() {
         {library && !hasSchemes && (
           <EmptyState
             icon={<PackageOpen className="size-5" aria-hidden="true" />}
-            title="还没有方案"
-            description="新建一个方案，导入别人分享的方案包，或粘贴分享码。"
+            title={t("manager.list.emptyTitle")}
+            description={t("manager.list.emptyDesc")}
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <Button variant="primary" disabled={busy} onClick={() => void openDraft(null, library.server)}>
                   <Plus aria-hidden="true" />
-                  新建方案
+                  {t("manager.toolbar.newScheme")}
                 </Button>
                 <Button disabled={busy} onClick={() => void pickPackage()}>
                   <PackagePlus aria-hidden="true" />
-                  导入方案包
+                  {t("manager.toolbar.importPackage")}
                 </Button>
                 <Button disabled={busy} onClick={() => patchManager({ importOpen: true })}>
                   <PackageOpen aria-hidden="true" />
-                  导入分享码
+                  {t("manager.toolbar.importShare")}
                 </Button>
               </div>
             }
           />
         )}
         {library && hasSchemes && groups.length === 0 && (
-          <EmptyState compact icon={<SearchX className="size-4" aria-hidden="true" />} title="没有匹配的方案" description="换一个关键词试试。" />
+          <EmptyState compact icon={<SearchX className="size-4" aria-hidden="true" />} title={t("manager.list.noMatchTitle")} description={t("manager.list.noMatchDesc")} />
         )}
         {library &&
           groups.map(({ league, schemes }) => {
@@ -170,7 +172,7 @@ export function SchemeLibrary() {
               override: openOverrides.get(groupKey(league)),
             });
             return (
-              <section key={league} aria-label={league || "待选赛季"} className="mb-2 last:mb-0">
+              <section key={league} aria-label={league || t("manager.list.pendingLeague")} className="mb-2 last:mb-0">
                 <div className="flex items-center justify-between gap-2 rounded-md px-2 py-1">
                   <button
                     type="button"
@@ -183,11 +185,11 @@ export function SchemeLibrary() {
                     ) : (
                       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-ink-muted" />
                     )}
-                    <span className="truncate">{league || "待选赛季"}</span>
+                    <span className="truncate">{league || t("manager.list.pendingLeague")}</span>
                     <span className="font-mono text-xs font-normal text-ink-faint">{schemes.length}</span>
                   </button>
                   <IconButton
-                    label={`刷新 ${league || "当前赛季"} 行情`}
+                    label={t("manager.list.refreshMarketAria", { league: league || t("manager.list.currentLeagueFallback") })}
                     size="icon-sm"
                     disabled={busy}
                     onClick={() => void refreshLeagueMarket(league)}

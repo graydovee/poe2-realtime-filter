@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 
 import { SAVED_NAME_MAX, type SavedConditions } from "../../../lib/saved-conditions";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/dialog";
@@ -11,6 +12,7 @@ import { Input } from "../ui/input";
 
 /** 常用条件的对话框：保存当前的条件（同一物品下重名时先确认覆盖）、重命名和删除确认。 */
 export function SavedDialogs() {
+  const { t } = useI18n();
   const dialog = useAppStore((state) => state.savedDialog);
   const list = useAppStore((state) => state.savedConditions);
   const item = useAppStore((state) => state.regexItem);
@@ -26,18 +28,18 @@ export function SavedDialogs() {
     <>
       <NameDialog
         open={dialog?.kind === "save"}
-        title="保存条件"
-        description="保存当前物品的全部条件，之后可在「常用条件」面板中复原。"
+        title={t("regex.saved.dialog.saveTitle")}
+        description={t("regex.saved.dialog.saveDesc")}
         initialName=""
-        submitLabel="保存"
+        submitLabel={t("common.actions.save")}
         existing={(name) => list?.find((entry) => entry.item === item && entry.name === name)}
         onSubmit={save}
       />
       <NameDialog
         open={dialog?.kind === "rename"}
-        title="重命名条件"
+        title={t("regex.saved.dialog.renameTitle")}
         initialName={saved?.name ?? ""}
-        submitLabel="保存"
+        submitLabel={t("common.actions.save")}
         onSubmit={(name) => (saved ? rename(saved.id, name) : Promise.resolve())}
       />
       <ConfirmDialog
@@ -46,16 +48,16 @@ export function SavedDialogs() {
           if (!next) close();
         }}
         busy={busy}
-        title={`删除常用条件「${saved?.name ?? ""}」？`}
-        description="删除后无法恢复。"
+        title={t("regex.saved.dialog.removeTitle", { name: saved?.name ?? "" })}
+        description={t("regex.saved.dialog.removeDesc")}
         size="sm"
         footer={
           <>
             <Button disabled={busy} onClick={close}>
-              取消
+              {t("common.actions.cancel")}
             </Button>
             <Button variant="danger" disabled={busy} onClick={() => saved && void remove(saved.id)}>
-              确认删除
+              {t("common.actions.confirmDelete")}
             </Button>
           </>
         }
@@ -94,6 +96,7 @@ function NameDialog({
   /** `overwrite` 为真时替换同名的那一条。 */
   onSubmit: (name: string, overwrite: boolean) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const formId = useId();
   const busy = useAppStore((state) => state.savedBusy);
   const error = useAppStore((state) => state.savedError);
@@ -133,10 +136,10 @@ function NameDialog({
       footer={
         <>
           <Button disabled={busy} onClick={close}>
-            取消
+            {t("common.actions.cancel")}
           </Button>
           <Button variant={overwrite ? "danger" : "primary"} type="submit" form={formId} disabled={busy || !trimmed}>
-            {busy ? "保存中…" : overwrite ? "覆盖" : submitLabel}
+            {busy ? t("common.actions.saving") : overwrite ? t("regex.saved.dialog.overwrite") : submitLabel}
           </Button>
         </>
       }
@@ -149,12 +152,12 @@ function NameDialog({
           void submit();
         }}
       >
-        <Field label="名称" error={error}>
+        <Field label={t("regex.saved.dialog.nameLabel")} error={error}>
           <Input required maxLength={SAVED_NAME_MAX} autoFocus value={name} disabled={busy} onChange={(event) => setName(event.target.value)} />
         </Field>
         {overwrite && (
           <p role="alert" className="text-xs leading-relaxed text-ember">
-            已经有同名的常用条件「{trimmed}」，覆盖会替换它保存的条件。
+            {t("regex.saved.dialog.overwriteWarning", { name: trimmed })}
           </p>
         )}
       </form>

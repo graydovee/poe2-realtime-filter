@@ -2,7 +2,11 @@
 //! needs no administrator rights. The switch shows the registry rather than a saved copy.
 
 use crate::engine::Result;
+#[cfg(windows)]
+use crate::i18n;
+#[cfg(windows)]
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
     System::Registry::{
@@ -13,27 +17,37 @@ use windows_sys::Win32::{
 
 /// Launch quietly into the tray instead of opening the window.
 pub const TRAY_ARGUMENT: &str = "--tray";
+#[cfg(windows)]
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 // Turning it on replaces whatever path the entry held before.
+#[cfg(windows)]
 const ENTRY: &str = "poe2-filter";
 
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     OsStr::new(text).encode_wide().chain(Some(0)).collect()
 }
 
+#[cfg(windows)]
 fn checked(code: u32, action: &str) -> Result<()> {
     if code == ERROR_SUCCESS {
         return Ok(());
     }
     let reason = std::io::Error::from_raw_os_error(code as i32);
-    Err(format!("{action}失败：{reason}"))
+    Err(i18n::err_autostart_failed(
+        i18n::current_locale(),
+        action,
+        &reason.to_string(),
+    ))
 }
 
+#[cfg(windows)]
 fn command() -> Result<String> {
     let exe = std::env::current_exe().map_err(|error| format!("无法确定客户端路径：{error}"))?;
     Ok(format!("\"{}\" {TRAY_ARGUMENT}", exe.display()))
 }
 
+#[cfg(windows)]
 fn read(run_key: &str, entry: &str) -> Result<Option<String>> {
     let (key, name) = (wide(run_key), wide(entry));
     let mut bytes = 0u32;
@@ -73,10 +87,12 @@ fn read(run_key: &str, entry: &str) -> Result<Option<String>> {
     ))
 }
 
+#[cfg(windows)]
 fn is_current(run_key: &str, entry: &str, expected: &str) -> Result<bool> {
     Ok(read(run_key, entry)?.is_some_and(|value| value.eq_ignore_ascii_case(expected)))
 }
 
+#[cfg(windows)]
 fn write(run_key: &str, entry: &str, enabled: bool, command: &str) -> Result<()> {
     if !enabled {
         let status = unsafe {
@@ -114,16 +130,28 @@ fn write(run_key: &str, entry: &str, enabled: bool, command: &str) -> Result<()>
 }
 
 /// Whether the Run entry points at this client. Another install location counts as off.
+#[cfg(windows)]
 pub fn enabled() -> Result<bool> {
     is_current(RUN_KEY, ENTRY, &command()?)
 }
 
+#[cfg(not(windows))]
+pub fn enabled() -> Result<bool> {
+    Ok(false)
+}
+
+#[cfg(windows)]
 pub fn set(enabled: bool) -> Result<()> {
     let command = command()?;
     write(RUN_KEY, ENTRY, enabled, &command)?;
     if enabled && !is_current(RUN_KEY, ENTRY, &command)? {
-        return Err("启动项未能写入，请检查当前用户的启动项设置".into());
+        return Err(i18n::err_autostart_not_written(i18n::current_locale()).into());
     }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set(_enabled: bool) -> Result<()> {
     Ok(())
 }
 
@@ -134,7 +162,7 @@ pub fn requested() -> bool {
         .any(|argument| argument == TRAY_ARGUMENT)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use windows_sys::Win32::System::Registry::RegDeleteTreeW;

@@ -1,0 +1,190 @@
+{
+  "app": {
+    "title": "poe2-filter · PoE2 过滤器编辑器",
+    "skipToContent": "跳到主要内容"
+  },
+  "actions": {
+    "cancel": "取消",
+    "save": "保存",
+    "saving": "保存中…",
+    "confirm": "确认",
+    "delete": "删除",
+    "confirmDelete": "确认删除",
+    "close": "关闭",
+    "copy": "复制",
+    "retry": "重试",
+    "apply": "应用",
+    "browse": "浏览",
+    "resetDefault": "恢复默认",
+    "rename": "重命名"
+  },
+  "nav": {
+    "ariaLabel": "界面",
+    "manager": "过滤器方案",
+    "regex": "地图碑牌工具"
+  },
+  "topBar": {
+    "serverAria": "游戏服务器",
+    "serverEditorTooltip": "服务器在过滤器方案里切换，编辑中不可更改",
+    "editSchemeInfo": "修改名称和描述",
+    "saveNewScheme": "保存新方案",
+    "unnamedScheme": "未命名方案",
+    "statusNew": "新方案",
+    "statusUnsaved": "未保存",
+    "statusSaved": "已保存",
+    "announcements": "查看公告",
+    "announcementsUnread": "查看公告（有未读）",
+    "language": "界面语言",
+    "commandPalette": "命令面板",
+    "openCommandPalette": "打开命令面板",
+    "search": "搜索"
+  },
+  "inspector": {
+    "title": "检查器",
+    "resizeAria": "调整检查器宽度",
+    "collapse": "收起检查器",
+    "expand": "展开检查器",
+    "collapseTooltip": "收起检查器（Ctrl+\\）",
+    "expandTooltip": "展开检查器（Ctrl+\\）"
+  },
+  "aiDock": {
+    "title": "AI 助手",
+    "resizeAria": "调整 AI 助手宽度",
+    "collapse": "收起 AI 助手",
+    "expand": "打开 AI 助手",
+    "collapseTooltip": "收起 AI 助手（Ctrl+Shift+A）",
+    "expandTooltip": "打开 AI 助手（Ctrl+Shift+A）",
+    "attentionAria": "AI 助手运行中或等待确认"
+  },
+  "statusBar": {
+    "loadingSchemes": "正在读取本地方案…",
+    "managerSummary": "{{total}} 个方案 · 已安装 {{installed}} · 刷新间隔 {{interval}} 分钟",
+    "managerSummaryPaused": "{{total}} 个方案 · 已安装 {{installed}} · 刷新间隔 {{interval}} 分钟（已暂停）",
+    "marketStatus": "行情 {{source}} · {{time}}",
+    "noMarket": "暂无可用行情",
+    "regexData": "词缀数据 {{version}} · {{locale}}",
+    "shortcutSwitchRule": "切换规则",
+    "shortcutSave": "保存",
+    "shortcutPreview": "预览"
+  },
+  "palette": {
+    "title": "命令面板",
+    "description": "搜索并执行命令，或跳转到规则和方案。",
+    "placeholder": "输入命令，或搜索规则和方案",
+    "empty": "没有匹配的命令",
+    "group": {
+      "ui": "界面",
+      "language": "界面语言",
+      "scheme": "方案",
+      "market": "行情",
+      "openScheme": "打开方案",
+      "regex": "地图碑牌",
+      "edit": "编辑",
+      "rules": "规则",
+      "gotoRule": "跳转到规则"
+    },
+    "cmd": {
+      "aiSettings": "AI 设置",
+      "announcements": "查看公告",
+      "checkUpdate": "检查更新",
+      "switchLanguage": "切换语言：{{name}}",
+      "openRegex": "打开地图碑牌工具",
+      "importShare": "导入分享码",
+      "importPackage": "导入方案包",
+      "exportPackage": "导出方案包",
+      "newScheme": "新建方案",
+      "refreshMarket": "刷新行情：{{league}}",
+      "pendingLeague": "待选赛季",
+      "openScheme": "打开方案：{{name}}",
+      "backToManager": "返回过滤器方案",
+      "saveConditions": "保存条件",
+      "copyRegex": "复制正则",
+      "openTrade": "打开集市",
+      "resetRegex": "清空条件",
+      "applySaved": "复原常用条件：{{item}} · {{name}}",
+      "saveScheme": "保存方案",
+      "preview": "生成预览",
+      "collapseBase": "收起基础过滤器",
+      "expandBase": "展开基础过滤器",
+      "editSkipped": "编辑跳过物品",
+      "addRule": "新增规则",
+      "pickItems": "为当前规则选择物品",
+      "pickPreset": "为当前规则选择特效预设",
+      "gotoRule": "跳转到规则：{{name}}"
+    },
+    "keywords": {
+      "announcements": "公告 更新 版本 通知 announcements changelog",
+      "language": "语言 简体 繁體 English language locale i18n",
+      "regexTool": "正则 换界石 引路石 碑牌 石板 集市 regex waystone tablet trade",
+      "ruleEnabled": "启用",
+      "ruleDisabled": "停用",
+      "ruleHidden": "隐藏",
+      "ruleShown": "显示"
+    }
+  },
+  "announcements": {
+    "category": {
+      "version": "版本更新",
+      "notice": "公告",
+      "maintenance": "维护通知"
+    },
+    "dontShowAgain": "下次不再提示",
+    "prev": "上一条公告",
+    "next": "下一条公告",
+    "gotIt": "我知道了"
+  },
+  "update": {
+    "defaultHighlights": {
+      "sync": "同步最新赛季物品目录、基础过滤器兼容与规则修复。",
+      "stability": "修复已知稳定性问题，提升方案管理与实时刷新体验。",
+      "preserve": "升级过程自动保留全部本地方案、规则配置与行情设置。"
+    },
+    "toastDownloaded": "新版本 v{{version}} 已下载，下次重启客户端将自动更新",
+    "toastUpToDate": "已是最新版本",
+    "toastIgnored": "已忽略 v{{version}}，发布更新版本时会再次提醒",
+    "phaseDownloading": "正在下载…",
+    "phaseVerifying": "正在校验…",
+    "phaseInstalling": "正在安装…",
+    "newVersionTitle": "发现新版本 {{version}}",
+    "restartToFinish": "重启完成更新",
+    "installAndRestart": "安装并重启",
+    "updateButton": "更新",
+    "updateButtonVersion": "更新 {{version}}",
+    "progressLabel": "更新下载进度",
+    "tooltipReady": "新版本 {{version}} 已就绪",
+    "tooltipWorking": "正在更新…",
+    "tooltipCheck": "检查更新",
+    "badgeNewVersion": "发现新版本",
+    "badgeRecommended": "推荐升级",
+    "dialogTitleReadyAuto": "新版本已就绪，重启后将自动完成更新",
+    "dialogTitleReadyManual": "新版本已就绪，立即安装并重启",
+    "dialogTitleAvailable": "检测到新版本，建议立即升级",
+    "dialogDescription": "保持客户端为最新版本可及时获得游戏目录适配、规则修复与体验优化，升级会完整保留你的全部本地方案与设置。",
+    "sectionNotes": "本次更新内容",
+    "sectionHighlights": "为什么推荐升级",
+    "statusDownloading": "正在下载更新包…",
+    "statusVerifying": "正在校验安装包签名…",
+    "statusInstalling": "正在启动安装程序…",
+    "backgroundHint": "关闭窗口后仍会在后台继续下载，可在顶栏随时查看进度。",
+    "readyAutoNotice": "更新包已下载并完成签名校验，下次重启客户端时会自动完成更新，也可以现在点击「立即重启更新」。",
+    "readyManualNotice": "更新包已下载并完成签名校验，点击「安装并重启」即可完成升级。",
+    "ignoreVersion": "忽略当前版本",
+    "backgroundDownload": "后台下载",
+    "restartLater": "稍后重启",
+    "remindLater": "下次再说",
+    "restartNow": "立即重启更新",
+    "upgradeNow": "立即升级"
+  },
+  "ui": {
+    "close": "关闭",
+    "errorTitle": "这一块界面出了问题",
+    "retry": "重试",
+    "color": {
+      "black": "黑色",
+      "saturationBrightness": "饱和度和明度",
+      "hue": "色相",
+      "alpha": "透明度",
+      "presets": "预设"
+    }
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "app": {
+    "title": "poe2-filter · PoE2 Loot Filter Editor",
+    "skipToContent": "Skip to main content"
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "confirmDelete": "Confirm Delete",
+    "close": "Close",
+    "copy": "Copy",
+    "retry": "Retry",
+    "apply": "Apply",
+    "browse": "Browse",
+    "resetDefault": "Reset Default",
+    "rename": "Rename"
+  },
+  "nav": {
+    "ariaLabel": "Views",
+    "manager": "Filter Schemes",
+    "regex": "Stash Regex"
+  },
+  "topBar": {
+    "serverAria": "Game server",
+    "serverEditorTooltip": "Switch server in Filter Schemes; read-only while editing",
+    "editSchemeInfo": "Edit name and description",
+    "saveNewScheme": "Save new scheme",
+    "unnamedScheme": "Untitled Scheme",
+    "statusNew": "New",
+    "statusUnsaved": "Unsaved",
+    "statusSaved": "Saved",
+    "announcements": "Announcements",
+    "announcementsUnread": "Announcements (unread)",
+    "language": "Language",
+    "commandPalette": "Command Palette",
+    "openCommandPalette": "Open Command Palette",
+    "search": "Search"
+  },
+  "inspector": {
+    "title": "Inspector",
+    "resizeAria": "Resize inspector",
+    "collapse": "Collapse inspector",
+    "expand": "Expand inspector",
+    "collapseTooltip": "Collapse inspector (Ctrl+\\)",
+    "expandTooltip": "Expand inspector (Ctrl+\\)"
+  },
+  "aiDock": {
+    "title": "AI Assistant",
+    "resizeAria": "Resize AI Assistant",
+    "collapse": "Collapse AI Assistant",
+    "expand": "Open AI Assistant",
+    "collapseTooltip": "Collapse AI Assistant (Ctrl+Shift+A)",
+    "expandTooltip": "Open AI Assistant (Ctrl+Shift+A)",
+    "attentionAria": "AI Assistant running or awaiting approval"
+  },
+  "statusBar": {
+    "loadingSchemes": "Loading local schemes…",
+    "managerSummary": "{{total}} schemes · {{installed}} installed · Refresh every {{interval}}m",
+    "managerSummaryPaused": "{{total}} schemes · {{installed}} installed · Refresh every {{interval}}m (paused)",
+    "marketStatus": "Market {{source}} · {{time}}",
+    "noMarket": "No market data available",
+    "regexData": "Mod data {{version}} · {{locale}}",
+    "shortcutSwitchRule": "Switch rule",
+    "shortcutSave": "Save",
+    "shortcutPreview": "Preview"
+  },
+  "palette": {
+    "title": "Command Palette",
+    "description": "Search and run commands, or jump to rules and schemes.",
+    "placeholder": "Type a command, or search rules and schemes",
+    "empty": "No matching commands",
+    "group": {
+      "ui": "Interface",
+      "language": "Language",
+      "scheme": "Schemes",
+      "market": "Market",
+      "openScheme": "Open Scheme",
+      "regex": "Stash Regex",
+      "edit": "Edit",
+      "rules": "Rules",
+      "gotoRule": "Jump to Rule"
+    },
+    "cmd": {
+      "aiSettings": "AI Settings",
+      "announcements": "View Announcements",
+      "checkUpdate": "Check for Updates",
+      "switchLanguage": "Switch Language: {{name}}",
+      "openRegex": "Open Stash Regex Tool",
+      "importShare": "Import Share Code",
+      "importPackage": "Import Scheme Package",
+      "exportPackage": "Export Scheme Package",
+      "newScheme": "New Scheme",
+      "refreshMarket": "Refresh Market: {{league}}",
+      "pendingLeague": "League Pending",
+      "openScheme": "Open Scheme: {{name}}",
+      "backToManager": "Back to Filter Schemes",
+      "saveConditions": "Save Conditions",
+      "copyRegex": "Copy Regex",
+      "openTrade": "Open Trade",
+      "resetRegex": "Clear Conditions",
+      "applySaved": "Restore Preset: {{item}} · {{name}}",
+      "saveScheme": "Save Scheme",
+      "preview": "Generate Preview",
+      "collapseBase": "Collapse Base Filter",
+      "expandBase": "Expand Base Filter",
+      "editSkipped": "Edit Skipped Items",
+      "addRule": "Add Rule",
+      "pickItems": "Pick Items for Current Rule",
+      "pickPreset": "Pick Effect Preset for Current Rule",
+      "gotoRule": "Jump to Rule: {{name}}"
+    },
+    "keywords": {
+      "announcements": "announcements changelog release notes version",
+      "language": "language locale i18n 语言 简体 繁體 English",
+      "regexTool": "regex waystone tablet trade stash search 正则 换界石 碑牌",
+      "ruleEnabled": "enabled",
+      "ruleDisabled": "disabled",
+      "ruleHidden": "hidden",
+      "ruleShown": "shown"
+    }
+  },
+  "announcements": {
+    "category": {
+      "version": "Release",
+      "notice": "Notice",
+      "maintenance": "Maintenance"
+    },
+    "dontShowAgain": "Don't show again",
+    "prev": "Previous announcement",
+    "next": "Next announcement",
+    "gotIt": "Got it"
+  },
+  "update": {
+    "defaultHighlights": {
+      "sync": "Synced latest league item catalog, base filter compatibility, and rule fixes.",
+      "stability": "Fixed known stability issues and improved scheme management and live refresh.",
+      "preserve": "All local schemes, rules, and market settings are preserved automatically."
+    },
+    "toastDownloaded": "v{{version}} downloaded. It will install automatically on next restart.",
+    "toastUpToDate": "You are on the latest version",
+    "toastIgnored": "Ignored v{{version}}. You will be notified when a newer version is released.",
+    "phaseDownloading": "Downloading…",
+    "phaseVerifying": "Verifying…",
+    "phaseInstalling": "Installing…",
+    "newVersionTitle": "New version {{version}} available",
+    "restartToFinish": "Restart to Update",
+    "installAndRestart": "Install & Restart",
+    "updateButton": "Update",
+    "updateButtonVersion": "Update {{version}}",
+    "progressLabel": "Update download progress",
+    "tooltipReady": "Version {{version}} ready",
+    "tooltipWorking": "Updating…",
+    "tooltipCheck": "Check for updates",
+    "badgeNewVersion": "New Version",
+    "badgeRecommended": "Recommended",
+    "dialogTitleReadyAuto": "Update ready — will install automatically on restart",
+    "dialogTitleReadyManual": "Update ready — install and restart now",
+    "dialogTitleAvailable": "New version available",
+    "dialogDescription": "Stay up to date for the latest league catalog, rule fixes, and improvements. Upgrading preserves all local schemes and settings.",
+    "sectionNotes": "What's New",
+    "sectionHighlights": "Why Update",
+    "statusDownloading": "Downloading update package…",
+    "statusVerifying": "Verifying package signature…",
+    "statusInstalling": "Launching installer…",
+    "backgroundHint": "Closing this window continues the download in the background; check progress in the top bar.",
+    "readyAutoNotice": "The update has been downloaded and verified. It will apply automatically on next restart, or click \"Restart & Update\" now.",
+    "readyManualNotice": "The update has been downloaded and verified. Click \"Install & Restart\" to finish upgrading.",
+    "ignoreVersion": "Ignore this version",
+    "backgroundDownload": "Download in Background",
+    "restartLater": "Restart Later",
+    "remindLater": "Later",
+    "restartNow": "Restart & Update",
+    "upgradeNow": "Update Now"
+  },
+  "ui": {
+    "close": "Close",
+    "errorTitle": "Something went wrong in this panel",
+    "retry": "Retry",
+    "color": {
+      "black": "Black",
+      "saturationBrightness": "Saturation and brightness",
+      "hue": "Hue",
+      "alpha": "Opacity",
+      "presets": "Presets"
+    }
+  }
+}

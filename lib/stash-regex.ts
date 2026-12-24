@@ -1,3 +1,5 @@
+import { STASH_REGEX_ERRORS } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { REGEX_ITEMS, regexMod, type RegexEnum, type RegexItem, type RegexLocale, type RegexMod, type RegexSpan, type RegexThreshold } from "./stash-regex-data";
 
 /** 游戏仓库搜索框的字数上限。 */
@@ -134,8 +136,8 @@ function* pairDigits(low: string, high: string): Generator<[string, string]> {
 const repeat = (counts: number[]) => (counts.length > 1 || counts[0] > 1 ? "{" + counts.join(",") + "}" : "");
 
 /** 不小于 value 的数：高位用数字类，其余位用 `.` 通配，60 → `([6-9].|\d..)`。通配符匹配任意字符，后面要紧跟单位或边界。 */
-export function atLeastRegex(value: number, roundToTen = false): string {
-  if (value < 1) throw new Error("门槛要大于 0：" + value);
+export function atLeastRegex(value: number, roundToTen = false, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  if (value < 1) throw new Error(STASH_REGEX_ERRORS.thresholdMustBePositive(value, uiLocale));
   if (roundToTen && value < 10) return ".";
   const target = roundToTen ? value - (value % 10) : value;
   const digits = String(target);

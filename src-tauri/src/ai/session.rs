@@ -1,4 +1,4 @@
-use crate::{engine::Result, store::write_file};
+use crate::{engine::Result, i18n, store::write_file};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -102,7 +102,7 @@ pub fn title_from_prompt(prompt: &str) -> String {
     if chars.next().is_some() {
         format!("{head}…")
     } else if head.is_empty() {
-        "新对话".to_owned()
+        i18n::new_chat_title(i18n::current_locale()).to_owned()
     } else {
         head
     }
@@ -128,7 +128,7 @@ impl SessionStore {
                 .map(str::trim)
                 .filter(|t| !t.is_empty())
                 .map(str::to_owned)
-                .unwrap_or_else(|| "新对话".to_owned()),
+                .unwrap_or_else(|| i18n::new_chat_title(i18n::current_locale()).to_owned()),
             created_at: now,
             updated_at: now,
             messages: Vec::new(),

@@ -13,6 +13,7 @@ import {
   Eye,
   FileArchive,
   FilePen,
+  Globe,
   Layers,
   ListX,
   Megaphone,
@@ -29,7 +30,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { REGEX_ITEM_LABELS } from "../../lib/stash-regex-data";
+import { UI_LOCALES, UI_LOCALE_AUTONYMS } from "../../lib/i18n/locale";
+import { useI18n } from "../hooks/use-i18n";
 import { scrollToModule } from "../hooks/navigation";
 import { requestLeaveEditor } from "../hooks/use-shortcuts";
 import { aiShownForViewport, inspectorShownForViewport, toggleAiForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
@@ -48,81 +50,100 @@ type CommandEntry = {
 
 /** Ctrl+K 命令面板：按当前视图列出可执行的操作，也能搜索规则和方案。 */
 export function CommandPalette() {
+  const { t, setUiLocale } = useI18n();
   const open = useAppStore((state) => state.paletteOpen);
   const setOpen = useAppStore((state) => state.setPaletteOpen);
 
   // 命令列表很轻，每次渲染按 store 当前的快照直接生成；面板打开期间是模态的，数据不会变。
   function buildGroups() {
     const state = useAppStore.getState();
+    const gUi = t("common.palette.group.ui");
+    const gLang = t("common.palette.group.language");
+    const gScheme = t("common.palette.group.scheme");
+    const gMarket = t("common.palette.group.market");
+    const gOpenScheme = t("common.palette.group.openScheme");
+    const gRegex = t("common.palette.group.regex");
+    const gEdit = t("common.palette.group.edit");
+    const gRules = t("common.palette.group.rules");
+    const gGotoRule = t("common.palette.group.gotoRule");
+
     const commands: CommandEntry[] = [
       {
         id: "inspector",
-        label: inspectorShownForViewport() ? "收起检查器" : "展开检查器",
-        group: "界面",
+        label: inspectorShownForViewport() ? t("common.inspector.collapse") : t("common.inspector.expand"),
+        group: gUi,
         icon: PanelRight,
         shortcut: ["Ctrl", "\\"],
         run: toggleInspectorForViewport,
       },
       {
         id: "ai-assistant",
-        label: aiShownForViewport() ? "收起 AI 助手" : "打开 AI 助手",
-        group: "界面",
+        label: aiShownForViewport() ? t("common.aiDock.collapse") : t("common.aiDock.expand"),
+        group: gUi,
         icon: Bot,
         shortcut: ["Ctrl", "Shift", "A"],
         run: toggleAiForViewport,
       },
       {
         id: "ai-settings",
-        label: "AI 设置",
-        group: "界面",
+        label: t("common.palette.cmd.aiSettings"),
+        group: gUi,
         icon: Settings2,
         run: () => useAppStore.getState().setAiSettingsOpen(true),
       },
       {
         id: "announcements",
-        label: "查看公告",
-        group: "界面",
-        keywords: "公告 更新 版本 通知",
+        label: t("common.palette.cmd.announcements"),
+        group: gUi,
+        keywords: t("common.palette.keywords.announcements"),
         icon: Megaphone,
         run: () => useAppStore.getState().openAnnouncements("all"),
       },
       {
         id: "update",
-        label: "检查更新",
-        group: "界面",
+        label: t("common.palette.cmd.checkUpdate"),
+        group: gUi,
         icon: RefreshCw,
         run: () => window.dispatchEvent(new Event("poe2:check-update")),
       },
+      ...UI_LOCALES.map((entry) => ({
+        id: `locale-${entry}`,
+        label: t("common.palette.cmd.switchLanguage", { name: UI_LOCALE_AUTONYMS[entry] }),
+        group: gLang,
+        keywords: `${UI_LOCALE_AUTONYMS[entry]} ${entry} ${t("common.palette.keywords.language")}`,
+        icon: Globe,
+        run: () => setUiLocale(entry),
+      })),
     ];
     if (state.view === "manager") {
       const library = state.library;
       commands.push(
         {
           id: "regex-tool",
-          label: "打开地图碑牌工具",
-          group: "界面",
-          keywords: "正则 换界石 引路石 碑牌 石板 集市",
+          label: t("common.palette.cmd.openRegex"),
+          group: gUi,
+          keywords: t("common.palette.keywords.regexTool"),
           icon: Regex,
           run: () => state.setView("regex"),
         },
         {
           id: "import",
-          label: "导入分享码",
-          group: "方案",
+          label: t("common.palette.cmd.importShare"),
+          group: gScheme,
           icon: ClipboardPaste,
           run: () => state.patchManager({ importOpen: true }),
         },
         {
           id: "import-package",
-          label: "导入方案包",
-          group: "方案",
+          label: t("common.palette.cmd.importPackage"),
+          group: gScheme,
           icon: PackagePlus,
           run: () => void state.pickPackage(),
         },
         {
           id: "export-package",
-          label: "导出方案包",
-          group: "方案",
+          label: t("common.palette.cmd.exportPackage"),
+          group: gScheme,
           icon: FileArchive,
           run: () => state.openExport(),
         },
@@ -130,16 +151,16 @@ export function CommandPalette() {
       if (library) {
         commands.push({
           id: "new",
-          label: "新建方案",
-          group: "方案",
+          label: t("common.palette.cmd.newScheme"),
+          group: gScheme,
           icon: Plus,
           run: () => void state.openDraft(null, library.server),
         });
         for (const league of new Set(library.schemes.map((scheme) => scheme.profile.league))) {
           commands.push({
             id: `refresh-${league}`,
-            label: `刷新行情：${league || "待选赛季"}`,
-            group: "行情",
+            label: t("common.palette.cmd.refreshMarket", { league: league || t("common.palette.cmd.pendingLeague") }),
+            group: gMarket,
             icon: RefreshCw,
             run: () => void state.refreshLeagueMarket(league),
           });
@@ -147,8 +168,8 @@ export function CommandPalette() {
         for (const scheme of library.schemes) {
           commands.push({
             id: `open-${scheme.id}`,
-            label: `打开方案：${scheme.name}`,
-            group: "打开方案",
+            label: t("common.palette.cmd.openScheme", { name: scheme.name }),
+            group: gOpenScheme,
             keywords: scheme.profile.league,
             icon: FilePen,
             run: () => void state.openDraft(scheme, library.server),
@@ -157,48 +178,48 @@ export function CommandPalette() {
       }
     } else if (state.view === "regex") {
       commands.push(
-        { id: "back", label: "返回过滤器方案", group: "界面", icon: ArrowLeft, shortcut: ["Alt", "←"], run: () => state.setView("manager") },
-        { id: "save-conditions", label: "保存条件", group: "地图碑牌", icon: BookmarkPlus, run: () => state.setSavedDialog({ kind: "save" }) },
-        { id: "copy-regex", label: "复制正则", group: "地图碑牌", icon: Copy, run: () => void state.copyRegex() },
-        { id: "open-trade", label: "打开集市", group: "地图碑牌", icon: ExternalLink, run: () => void state.openTradeMarket() },
-        { id: "reset-regex", label: "清空条件", group: "地图碑牌", icon: Eraser, run: state.resetRegex },
+        { id: "back", label: t("common.palette.cmd.backToManager"), group: gUi, icon: ArrowLeft, shortcut: ["Alt", "←"], run: () => state.setView("manager") },
+        { id: "save-conditions", label: t("common.palette.cmd.saveConditions"), group: gRegex, icon: BookmarkPlus, run: () => state.setSavedDialog({ kind: "save" }) },
+        { id: "copy-regex", label: t("common.palette.cmd.copyRegex"), group: gRegex, icon: Copy, run: () => void state.copyRegex() },
+        { id: "open-trade", label: t("common.palette.cmd.openTrade"), group: gRegex, icon: ExternalLink, run: () => void state.openTradeMarket() },
+        { id: "reset-regex", label: t("common.palette.cmd.resetRegex"), group: gRegex, icon: Eraser, run: state.resetRegex },
       );
       for (const saved of state.savedConditions ?? []) {
         commands.push({
           id: `apply-saved-${saved.id}`,
-          label: `复原常用条件：${REGEX_ITEM_LABELS[saved.item]} · ${saved.name}`,
-          group: "地图碑牌",
+          label: t("common.palette.cmd.applySaved", { item: t(`regex.toolbar.items.${saved.item}`), name: saved.name }),
+          group: gRegex,
           icon: BookmarkCheck,
           run: () => state.applySavedConditions(saved.id),
         });
       }
     } else {
       commands.push(
-        { id: "save", label: "保存方案", group: "方案", icon: Save, shortcut: ["Ctrl", "S"], run: state.requestSave },
+        { id: "save", label: t("common.palette.cmd.saveScheme"), group: gScheme, icon: Save, shortcut: ["Ctrl", "S"], run: state.requestSave },
         {
           id: "preview",
-          label: "生成预览",
-          group: "方案",
+          label: t("common.palette.cmd.preview"),
+          group: gScheme,
           icon: Eye,
           shortcut: ["Ctrl", "Enter"],
           run: () => void state.generate(),
         },
-        { id: "back", label: "返回过滤器方案", group: "方案", icon: ArrowLeft, shortcut: ["Alt", "←"], run: requestLeaveEditor },
+        { id: "back", label: t("common.palette.cmd.backToManager"), group: gScheme, icon: ArrowLeft, shortcut: ["Alt", "←"], run: requestLeaveEditor },
         {
           id: "base-filter",
-          label: state.baseFilterOpen ? "收起基础过滤器" : "展开基础过滤器",
-          group: "编辑",
+          label: state.baseFilterOpen ? t("common.palette.cmd.collapseBase") : t("common.palette.cmd.expandBase"),
+          group: gEdit,
           icon: Layers,
           run: () => {
             state.setBaseFilterOpen(true);
             scrollToModule("base");
           },
         },
-        { id: "skipped", label: "编辑跳过物品", group: "编辑", icon: ListX, run: () => state.openPicker("skipped") },
+        { id: "skipped", label: t("common.palette.cmd.editSkipped"), group: gEdit, icon: ListX, run: () => state.openPicker("skipped") },
         {
           id: "add-rule",
-          label: "新增规则",
-          group: "规则",
+          label: t("common.palette.cmd.addRule"),
+          group: gRules,
           icon: Plus,
           run: () => {
             state.addRule();
@@ -208,16 +229,19 @@ export function CommandPalette() {
       );
       if (state.activeRuleId) {
         commands.push(
-          { id: "pick-items", label: "为当前规则选择物品", group: "规则", icon: PackageSearch, run: () => state.openPicker("rule") },
-          { id: "pick-preset", label: "为当前规则选择特效预设", group: "规则", icon: Sparkles, run: () => state.setPresetGalleryOpen(true) },
+          { id: "pick-items", label: t("common.palette.cmd.pickItems"), group: gRules, icon: PackageSearch, run: () => state.openPicker("rule") },
+          { id: "pick-preset", label: t("common.palette.cmd.pickPreset"), group: gRules, icon: Sparkles, run: () => state.setPresetGalleryOpen(true) },
         );
       }
       for (const rule of state.profile.rules) {
         commands.push({
           id: `goto-${rule.id}`,
-          label: `跳转到规则：${rule.name}`,
-          group: "跳转到规则",
-          keywords: [rule.enabled ? "启用" : "停用", rule.hidden ? "隐藏" : "显示"].join(" "),
+          label: t("common.palette.cmd.gotoRule", { name: rule.name }),
+          group: gGotoRule,
+          keywords: [
+            rule.enabled ? t("common.palette.keywords.ruleEnabled") : t("common.palette.keywords.ruleDisabled"),
+            rule.hidden ? t("common.palette.keywords.ruleHidden") : t("common.palette.keywords.ruleShown"),
+          ].join(" "),
           icon: Sparkles,
           run: () => {
             state.setActiveRuleId(rule.id);
@@ -240,19 +264,19 @@ export function CommandPalette() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent hideClose className="max-w-xl gap-0 overflow-hidden p-0">
-        <DialogTitle className="sr-only">命令面板</DialogTitle>
-        <DialogDescription className="sr-only">搜索并执行命令，或跳转到规则和方案。</DialogDescription>
-        <Command loop label="命令面板" className="flex flex-col overflow-hidden bg-surface-2 text-ink">
+        <DialogTitle className="sr-only">{t("common.palette.title")}</DialogTitle>
+        <DialogDescription className="sr-only">{t("common.palette.description")}</DialogDescription>
+        <Command loop label={t("common.palette.title")} className="flex flex-col overflow-hidden bg-surface-2 text-ink">
           <div className="flex h-12 items-center gap-2.5 border-b border-line px-4">
             <Search aria-hidden="true" className="size-4 shrink-0 text-ink-faint" />
             <Command.Input
               autoFocus
               className="h-full w-full bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
-              placeholder="输入命令，或搜索规则和方案"
+              placeholder={t("common.palette.placeholder")}
             />
           </div>
           <Command.List className="max-h-80 overflow-y-auto overscroll-contain p-2">
-            <Command.Empty className="py-8 text-center text-sm text-ink-muted">没有匹配的命令</Command.Empty>
+            <Command.Empty className="py-8 text-center text-sm text-ink-muted">{t("common.palette.empty")}</Command.Empty>
             {groups.map(([group, items]) => (
               <Command.Group
                 key={group}

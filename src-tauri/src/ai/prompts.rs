@@ -1,4 +1,7 @@
-use crate::engine::Result;
+use crate::{
+    engine::Result,
+    i18n::{self, UiLocale},
+};
 use serde::Serialize;
 use std::{
     fs,
@@ -87,8 +90,9 @@ pub fn read_skill(root: &Path, name: &str) -> Option<SkillInfo> {
 }
 
 /// 组合核心系统提示词、技能索引、联网搜索状态和当前界面的实时上下文。
-pub fn build_instructions_with_web(
+pub fn build_instructions_for_locale(
     skills_root: &Path,
+    locale: UiLocale,
     ui_context_summary: Option<&str>,
     web_search_note: Option<&str>,
 ) -> String {
@@ -102,7 +106,9 @@ pub fn build_instructions_with_web(
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let mut prompt = SYSTEM_PROMPT_TEMPLATE.replace("{{SKILLS_INDEX}}", &index);
+    let mut prompt = SYSTEM_PROMPT_TEMPLATE
+        .replace("{{LANGUAGE_DIRECTIVE}}", i18n::prompt_language_directive(locale))
+        .replace("{{SKILLS_INDEX}}", &index);
     if let Some(note) = web_search_note.filter(|text| !text.trim().is_empty()) {
         prompt.push_str("\n\n## 联网搜索状态\n\n");
         prompt.push_str(note.trim());
@@ -112,6 +118,19 @@ pub fn build_instructions_with_web(
         prompt.push_str(context.trim());
     }
     prompt
+}
+
+pub fn build_instructions_with_web(
+    skills_root: &Path,
+    ui_context_summary: Option<&str>,
+    web_search_note: Option<&str>,
+) -> String {
+    build_instructions_for_locale(
+        skills_root,
+        i18n::current_locale(),
+        ui_context_summary,
+        web_search_note,
+    )
 }
 
 pub fn build_instructions(ui_context_summary: Option<&str>) -> String {
@@ -163,6 +182,18 @@ mod tests {
         let empty = tempfile::tempdir().unwrap();
         let prompt = build_instructions_with_web(empty.path(), None, None);
         assert!(prompt.contains("里没有技能"));
+    }
+
+    #[test]
+    fn injects_reply_language_directive_for_each_locale() {
+        let root = tempfile::tempdir().unwrap();
+        let cn = build_instructions_for_locale(root.path(), UiLocale::ZhCn, None, None);
+        let tw = build_instructions_for_locale(root.path(), UiLocale::ZhTw, None, None);
+        let en = build_instructions_for_locale(root.path(), UiLocale::EnUs, None, None);
+        assert!(!cn.contains("{{LANGUAGE_DIRECTIVE}}"));
+        assert!(cn.contains("简体中文"));
+        assert!(tw.contains("繁體中文"));
+        assert!(en.contains("Always reply in English"));
     }
 
     #[test]

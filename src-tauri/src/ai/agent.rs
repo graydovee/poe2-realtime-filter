@@ -11,6 +11,7 @@ use crate::{
         web,
     },
     engine::Result,
+    i18n,
     Desktop,
 };
 use serde::Serialize;
@@ -82,6 +83,8 @@ pub enum AgentEvent {
         run_id: String,
         session_id: String,
         error: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
         session: AiSession,
     },
 }
@@ -117,7 +120,7 @@ impl ActiveRun {
             .lock()
             .map_err(|e| e.to_string())?
             .remove(call_id)
-            .ok_or("该审批请求已失效或已处理")?;
+            .ok_or_else(|| i18n::ai_err_approval_expired(i18n::current_locale()))?;
         let _ = sender.send(approved);
         Ok(())
     }
@@ -188,17 +191,18 @@ pub fn spawn_turn(
     user_text: String,
     ui_context: Option<UiContext>,
 ) -> Result<(String, AiSession)> {
+    let locale = i18n::current_locale();
     let api_key = config
         .api_key
         .clone()
         .filter(|k| !k.trim().is_empty())
-        .ok_or("请先在 AI 设置中配置 OpenAI Responses API 密钥")?;
+        .ok_or_else(|| i18n::ai_err_no_api_key(locale))?;
     if config.model.trim().is_empty() {
-        return Err("请先在 AI 设置中填写模型名称".into());
+        return Err(i18n::ai_err_no_model(locale).into());
     }
     let prompt_text = user_text.trim();
     if prompt_text.is_empty() {
-        return Err("请输入消息内容".into());
+        return Err(i18n::ai_err_empty_message(locale).into());
     }
 
     let run_id = Uuid::new_v4().to_string();
@@ -206,13 +210,13 @@ pub fn spawn_turn(
     {
         let mut slot = active_slot.lock().map_err(|e| e.to_string())?;
         if slot.is_some() {
-            return Err("AI 助手正在处理上一条消息，请等待完成或先停止".into());
+            return Err(i18n::ai_err_busy(locale).into());
         }
         *slot = Some(run.clone());
     }
 
     let now = now_millis();
-    if session.messages.is_empty() && (session.title == "新对话" || session.title.trim().is_empty()) {
+    if session.messages.is_empty() && i18n::is_default_chat_title(&session.title) {
         session.title = title_from_prompt(prompt_text);
     }
     session.messages.push(AiMessage {
@@ -282,7 +286,12 @@ pub fn spawn_turn(
                 )
             };
             (
-                prompts::build_instructions_with_web(&skills_root, context_summary.as_deref(), web_note),
+                prompts::build_instructions_for_locale(
+                    &skills_root,
+                    locale,
+                    context_summary.as_deref(),
+                    web_note,
+                ),
                 defs,
             )
         };
@@ -301,10 +310,12 @@ pub fn spawn_turn(
         };
         let mut guard = RepeatGuard::default();
         let mut run_error: Option<String> = None;
+        let mut run_error_code: Option<String> = None;
 
         for step in 0usize.. {
             if run.cancelled.load(Ordering::Relaxed) {
-                run_error = Some("已停止生成".into());
+                run_error = Some(i18n::ai_stopped(locale).into());
+                run_error_code = Some("stopped".into());
                 break;
             }
             if step > 0 && !assistant.text.is_empty() && !assistant.text.ends_with('\n') {
@@ -469,7 +480,8 @@ pub fn spawn_turn(
             let mut step_outputs = Vec::with_capacity(turn.tool_calls.len());
             for call in turn.tool_calls {
                 if run.cancelled.load(Ordering::Relaxed) {
-                    run_error = Some("已停止生成".into());
+                    run_error = Some(i18n::ai_stopped(locale).into());
+                    run_error_code = Some("stopped".into());
                     break;
                 }
                 let parsed_args = serde_json::from_str::<Value>(&call.arguments_raw)
@@ -477,16 +489,21 @@ pub fn spawn_turn(
 
                 let is_web_tool = matches!(call.name.as_str(), "web_search" | "web_fetch");
                 let (tier, title, detail) = if is_web_tool {
-                    let title = if call.name == "web_search" { "网络搜索" } else { "读取网页" }.to_owned();
+                    let title = if call.name == "web_search" {
+                        i18n::ai_web_search_title(locale)
+                    } else {
+                        i18n::ai_web_fetch_title(locale)
+                    }
+                    .to_owned();
                     let detail = if call.name == "web_search" {
                         parsed_args["query"]
                             .as_str()
-                            .map(|q| format!("关键词：{q}"))
+                            .map(|q| i18n::ai_detail_query(locale, q))
                             .unwrap_or_default()
                     } else {
                         parsed_args["url"]
                             .as_str()
-                            .map(|u| format!("网址：{u}"))
+                            .map(|u| format!("URL: {u}"))
                             .unwrap_or_default()
                     };
                     (Some(ToolTier::Read), title, detail)
@@ -549,7 +566,11 @@ pub fn spawn_turn(
                 let outcome = if !approved {
                     trace.status = ToolTraceStatus::Denied;
                     ToolOutcome {
-                        output: json!({ "ok": false, "denied": true, "error": "用户拒绝了此高风险操作" }),
+                        output: json!({
+                            "ok": false,
+                            "denied": true,
+                            "error": i18n::ai_denied_high_risk(locale),
+                        }),
                         is_error: true,
                         changes: vec![],
                     }
@@ -701,7 +722,7 @@ pub fn spawn_turn(
                 break;
             }
             if guard.is_stuck() {
-                run_error = Some("工具调用已连续多次重复或出错，已自动停止，请调整指令后重试".into());
+                run_error = Some(i18n::ai_stuck_stopped(locale).into());
                 break;
             }
         }
@@ -726,6 +747,7 @@ pub fn spawn_turn(
                     run_id: run_id.clone(),
                     session_id: session.id.clone(),
                     error,
+                    code: run_error_code,
                     session,
                 },
             ),
@@ -760,7 +782,7 @@ fn server_search_trace(call_id: &str, item: &Value, status: ToolTraceStatus) -> 
     AiToolTrace {
         call_id: call_id.to_owned(),
         name: "web_search".into(),
-        title: "模型内置网络检索".into(),
+        title: i18n::ai_native_search_title(i18n::current_locale()).into(),
         detail,
         arguments: action,
         output: (status == ToolTraceStatus::Done).then(|| item.clone()),
@@ -799,5 +821,37 @@ mod tests {
         run.cancel();
         assert_eq!(rx.try_recv().unwrap(), false);
         assert!(run.resolve_approval("call-1", true).is_err());
+    }
+
+    #[test]
+    fn run_error_serializes_optional_stopped_code() {
+        let session = AiSession {
+            id: "s1".into(),
+            title: "New Chat".into(),
+            created_at: 0,
+            updated_at: 0,
+            messages: vec![],
+        };
+        let stopped = serde_json::to_value(AgentEvent::RunError {
+            run_id: "r1".into(),
+            session_id: "s1".into(),
+            error: i18n::ai_stopped(i18n::UiLocale::EnUs).into(),
+            code: Some("stopped".into()),
+            session: session.clone(),
+        })
+        .unwrap();
+        assert_eq!(stopped["kind"], "run_error");
+        assert_eq!(stopped["code"], "stopped");
+        assert_eq!(stopped["error"], "Generation stopped");
+
+        let other = serde_json::to_value(AgentEvent::RunError {
+            run_id: "r2".into(),
+            session_id: "s1".into(),
+            error: "boom".into(),
+            code: None,
+            session,
+        })
+        .unwrap();
+        assert!(other.get("code").is_none());
     }
 }

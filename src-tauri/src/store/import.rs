@@ -79,21 +79,18 @@ impl Store {
         name: &str,
         taken: &BTreeSet<String>,
     ) -> String {
+        let locale = i18n::current_locale();
         let base: String = name.chars().take(30).collect();
         let free = |candidate: &str| {
             !taken.contains(&candidate.to_lowercase())
                 && self.check_unique(library, server, candidate, None).is_ok()
         };
-        (1..)
+        (1u32..)
             .map(|number| {
-                if number == 1 {
-                    format!("{base} 副本")
-                } else {
-                    format!("{base} 副本 {number}")
-                }
+                i18n::duplicate_name(locale, &base, if number == 1 { None } else { Some(number) })
             })
             .find(|candidate| free(candidate))
-            .unwrap_or_else(|| format!("{base} 副本"))
+            .unwrap_or_else(|| i18n::duplicate_name(locale, &base, None))
     }
 
     /// Resolves a shared base filter name to a local filter:

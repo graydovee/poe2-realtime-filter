@@ -10,6 +10,8 @@ import { cn } from "../../lib/cn";
 import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
 import { itemPrice, type CurrencyPoint } from "../../lib/pricing";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
+import { useI18n } from "../hooks/use-i18n";
+import { i18n } from "../i18n";
 import { useAppStore, useEditorMarket } from "../state/store";
 import type { ItemPickerToggle } from "../state/types";
 import { CachedItemImage } from "./cached-item-image";
@@ -20,7 +22,6 @@ import { ConfirmDialog } from "./ui/dialog";
 import { EmptyState } from "./ui/empty-state";
 import { SearchInput } from "./ui/input";
 
-const LOCALE: Locale = "cn";
 /** 物品卡片固定高度，虚拟列表按这个高度估算。 */
 const ROW_HEIGHT = 56;
 const ROW_GAP = 8;
@@ -53,20 +54,21 @@ function CategoryImage({ src, root, size, glyph }: { src?: string; root: string 
   return <CachedItemImage src={src} alt="" width={size} height={size} className="size-full object-contain" onError={() => setFailed(true)} />;
 }
 
-function itemMeta(item: ItemDefinition, league?: string) {
+function itemMeta(item: ItemDefinition, locale: Locale, league?: string) {
   const parts: string[] = [];
-  if (item.category === "unique") parts.push(`传奇 · ${item.baseLocaleNames?.[LOCALE] ?? item.matcher.baseType}`);
+  if (item.category === "unique") parts.push(i18n.t("editor.picker.uniqueMeta", { base: item.baseLocaleNames?.[locale] ?? item.matcher.baseType }));
   if (item.matcher.nonUnique) {
-    parts.push(groupName(item.categoryPath, LOCALE, league) + (item.dropLevel ? ` · 掉落等级 ${item.dropLevel}` : ""));
+    parts.push(groupName(item.categoryPath, locale, league) + (item.dropLevel ? i18n.t("editor.picker.dropLevel", { level: item.dropLevel }) : ""));
   }
-  if (itemLabel(item, LOCALE) !== item.name) parts.push(item.name);
+  if (itemLabel(item, locale) !== item.name) parts.push(item.name);
   return parts.join(" · ");
 }
 
 /** 单件价格：数值后面是计价通货的图标。 */
 function ItemPrice({ point }: { point: CurrencyPoint }) {
+  const { t } = useI18n();
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title="单件价格">
+    <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title={t("editor.picker.itemPrice")}>
       {point.amount}
       <CurrencyIcon currency={point.currency} size={14} />
     </span>
@@ -81,9 +83,10 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
   selectedOnly: boolean;
   onToggle: () => void;
 }) {
+  const { t, catalogLocale } = useI18n();
   // 「仅看已选」视图里每一项都是已选状态，点击即移除。
   const checked = selected || selectedOnly;
-  const label = itemLabel(item, LOCALE);
+  const label = itemLabel(item, catalogLocale);
   return (
     <div
       className={cn(
@@ -94,7 +97,7 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
       <button
         type="button"
         aria-pressed={checked}
-        aria-label={selectedOnly ? `移除 ${label}` : label}
+        aria-label={selectedOnly ? t("editor.picker.removeAria", { label }) : label}
         onClick={onToggle}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left outline-none"
       >
@@ -104,8 +107,8 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
             {label}
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-ink-muted">
-            <span className="min-w-0 truncate" title={itemMeta(item)}>
-              {itemMeta(item)}
+            <span className="min-w-0 truncate" title={itemMeta(item, catalogLocale)}>
+              {itemMeta(item, catalogLocale)}
             </span>
             {price && <ItemPrice point={price} />}
           </span>
@@ -133,6 +136,7 @@ type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boo
 );
 
 function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
+  const { t, catalogLocale } = useI18n();
   const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
   const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
   const items = customItems ?? catalog.pickerItems;
@@ -157,7 +161,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   const scope = search ? matching : catalogItems(current);
   const stackables = scope.filter((item) => item.stackable);
   const canBatch = Boolean(search || path.length);
-  const group = search ? "搜索结果" : path.length ? groupName(current.path, LOCALE, gameVersion) : "全部物品";
+  const group = search ? t("editor.picker.searchResults") : path.length ? groupName(current.path, catalogLocale, gameVersion) : t("editor.picker.allItems");
   const count = (items: ItemDefinition[]) => items.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
 
   // 每个分类的物品总数只和目录有关，算一次就够。
@@ -237,16 +241,16 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
 
   return (
     <div className={cn("grid gap-3", !flat && "md:grid-cols-[14.5rem_minmax(0,1fr)]")}>
-      {!flat && <nav aria-label="物品分类" className="max-h-[min(26rem,52dvh)] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface-2/50 p-1.5">
+      {!flat && <nav aria-label={t("editor.picker.categoriesNav")} className="max-h-[min(26rem,52dvh)] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface-2/50 p-1.5">
         {/* 根节点固定展开，始终排在第一行。 */}
         <>
           <div className="flex h-8 items-center gap-1.5 rounded-sm px-1.5">
             <span className="w-4 shrink-0" />
             {onToggle && (
               <Checkbox
-                aria-label="选择全部分类"
+                aria-label={t("editor.picker.selectAllCategories")}
                 checked={selectedItems.length === 0 ? false : selectedItems.length === totals.get("") ? true : "indeterminate"}
-                onCheckedChange={(checked) => toggle(items, checked === true, "全部分类", "")}
+                onCheckedChange={(checked) => toggle(items, checked === true, t("editor.picker.allCategories"), "")}
               />
             )}
             <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
@@ -261,13 +265,13 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                 !path.length ? "font-semibold text-gold-bright" : "text-ink",
               )}
             >
-              全部分类
+              {t("editor.picker.allCategories")}
             </button>
             <span className="font-mono text-xs text-ink-faint">{totals.get("") ?? 0}</span>
           </div>
           {rows.map(({ node, depth, open }) => {
             const id = node.path.join("/");
-            const name = groupName(node.path, LOCALE);
+            const name = groupName(node.path, catalogLocale);
             const total = totals.get(id) ?? 0;
             const chosen = count(catalogItems(node));
             const active = id === path.join("/");
@@ -280,7 +284,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
               >
                 <button
                   type="button"
-                  aria-label={open ? `收起${name}` : `展开${name}`}
+                  aria-label={open ? t("editor.picker.collapse", { name }) : t("editor.picker.expand", { name })}
                   aria-expanded={open}
                   disabled={!node.children.length}
                   onClick={() => toggleExpanded(id)}
@@ -290,7 +294,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                 </button>
                 {onToggle && (
                   <Checkbox
-                    aria-label={`选择分类 ${name}`}
+                    aria-label={t("editor.picker.selectCategory", { name })}
                     checked={chosen === 0 ? false : chosen === total ? true : "indeterminate"}
                     onCheckedChange={(checked) => toggle(catalogItems(node), checked === true, name, id)}
                   />
@@ -320,8 +324,8 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
           <SearchInput
             className="min-w-40 flex-1"
             value={query}
-            aria-label="搜索物品"
-            placeholder="搜索中文或英文物品名"
+            aria-label={t("editor.picker.searchAria")}
+            placeholder={t("editor.picker.searchPlaceholder")}
             onChange={(event) => setQuery(event.target.value)}
           />
           {onToggle && (
@@ -331,15 +335,15 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
               aria-pressed={selectedOnly}
               onClick={() => setSelectedOnly(!selectedOnly)}
             >
-              已选 {selected.size} 项
+              {t("editor.picker.selectedCount", { count: selected.size })}
             </Button>
           )}
         </div>
 
         {!flat && !selectedOnly && (
-          <nav aria-label="当前分类" className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-ink-muted">
+          <nav aria-label={t("editor.picker.currentCategory")} className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-ink-muted">
             <button type="button" onClick={() => navigate([])} className={cn("cursor-pointer rounded-sm px-1 py-0.5 hover:text-ink", !path.length && "text-gold-bright")}>
-              全部分类
+              {t("editor.picker.allCategories")}
             </button>
             {path.map((key, index) => (
               <span key={key + index} className="flex min-w-0 items-center gap-1">
@@ -350,7 +354,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   onClick={() => navigate(path.slice(0, index + 1))}
                   className={cn("cursor-pointer truncate rounded-sm px-1 py-0.5 hover:text-ink", index === path.length - 1 && "font-medium text-gold-bright")}
                 >
-                  {groupName(path.slice(0, index + 1), LOCALE)}
+                  {groupName(path.slice(0, index + 1), catalogLocale)}
                 </button>
               </span>
             ))}
@@ -360,15 +364,15 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
 
         {onToggle && !selectedOnly && (canBatch || stackables.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1.5">
-            {canBatch && <span className="mr-auto px-1 text-xs text-ink-muted">已选 {count(scope)} / {scope.length}</span>}
+            {canBatch && <span className="mr-auto px-1 text-xs text-ink-muted">{t("editor.picker.selectedOfTotal", { selected: count(scope), total: scope.length })}</span>}
             {canBatch && (
               <Button size="sm" variant="ghost" disabled={scope.length === count(scope)} onClick={() => toggle(scope, true, group, search ? "search" : path.join("/"))}>
-                {search ? "全选搜索结果" : "全选本类"}
+                {search ? t("editor.picker.selectAllSearch") : t("editor.picker.selectAllCategory")}
               </Button>
             )}
             {canBatch && (
               <Button size="sm" variant="ghost" disabled={count(scope) === 0} onClick={() => toggle(scope, false, group, path.join("/"))}>
-                取消所选
+                {t("editor.picker.clearSelected")}
               </Button>
             )}
             {stackables.length > 0 && (
@@ -376,9 +380,9 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                 size="sm"
                 variant="ghost"
                 disabled={stackables.length === count(stackables)}
-                onClick={() => toggle(stackables, true, "可堆叠物品", `${path.join("/")}/stackable`)}
+                onClick={() => toggle(stackables, true, t("editor.picker.stackableGroup"), `${path.join("/")}/stackable`)}
               >
-                全选可堆叠物品
+                {t("editor.picker.selectAllStackable")}
               </Button>
             )}
           </div>
@@ -386,11 +390,11 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
 
         {showCategories && (
           // 列宽要放得下「头盔(力敏智)」这样的分类名：右边还有「全选」按钮，太窄会把名字截得分不清。
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-2" role="group" aria-label="物品分类">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-2" role="group" aria-label={t("editor.picker.categoriesNav")}>
             {childNodes.map((child) => {
               const items = catalogItems(child);
               const chosen = count(items);
-              const name = groupName(child.path, LOCALE);
+              const name = groupName(child.path, catalogLocale);
               return (
                 <div key={child.path.join("/")} className="flex min-w-0 rounded-md border border-line bg-surface transition-colors duration-150 hover:border-line-strong">
                   <button
@@ -405,7 +409,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                       <span className="min-w-0">
                         <span className="line-clamp-2 text-sm leading-snug text-ink">{name}</span>
                         <span className="text-xs text-ink-muted">
-                          {onPick ? `${items.length} 项物品` : `已选 ${chosen} / ${items.length}`}
+                          {onPick ? t("editor.picker.itemsCount", { count: items.length }) : t("editor.picker.selectedOfTotal", { selected: chosen, total: items.length })}
                         </span>
                       </span>
                     </span>
@@ -414,7 +418,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   {onToggle && (
                     <button
                       type="button"
-                      aria-label={`选择分类 ${name}`}
+                      aria-label={t("editor.picker.selectCategory", { name })}
                       aria-pressed={chosen === items.length ? true : chosen > 0 ? "mixed" : false}
                       onClick={() => toggle(items, chosen !== items.length, name, child.path.join("/"))}
                       className={cn(
@@ -422,7 +426,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                         chosen ? "text-gold-bright" : "text-ink-muted",
                       )}
                     >
-                      {chosen === items.length ? "已选" : chosen > 0 ? "部分" : "全选"}
+                      {chosen === items.length ? t("editor.picker.stateSelected") : chosen > 0 ? t("editor.picker.statePartial") : t("editor.picker.stateAll")}
                     </button>
                   )}
                 </div>
@@ -438,14 +442,14 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
               "max-h-[min(26rem,52dvh)] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface-2/50 p-2",
               !flat && "h-[min(26rem,52dvh)]",
             )}
-            aria-label={selectedOnly ? "已选物品" : "物品列表"}
+            aria-label={selectedOnly ? t("editor.picker.selectedList") : t("editor.picker.itemList")}
           >
             <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
               {virtualizer.getVirtualItems().map((row) => {
                 const item = visibleItems[row.index];
                 if (!item) return null;
                 const checked = selected.has(item.id);
-                const label = itemLabel(item, LOCALE);
+                const label = itemLabel(item, catalogLocale);
                 return (
                   <div
                     key={item.id}
@@ -482,12 +486,12 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
             compact
             className="rounded-md border border-line"
             icon={<SearchX className="size-4" aria-hidden="true" />}
-            title={selectedOnly && !search ? "选中的物品显示在这里" : "试试其他物品名称"}
+            title={selectedOnly && !search ? t("editor.picker.selectedEmpty") : t("editor.picker.tryOther")}
           />
         )}
         {onClear && selectedOnly && itemIds.length > 0 && (
           <Button size="sm" variant="ghost" className="self-start" onClick={onClear}>
-            清空选择
+            {t("editor.picker.clearSelection")}
           </Button>
         )}
       </div>
@@ -506,6 +510,7 @@ function applyToggle(current: string[], toggle: ItemPickerToggle) {
 
 /** 选择规则物品、跳过物品或单个特效来源。点选即时生效。 */
 export function ItemPickerDialog() {
+  const { t } = useI18n();
   const target = useAppStore((state) => state.picker);
   const closePicker = useAppStore((state) => state.closePicker);
   const profile = useAppStore((state) => state.profile);
@@ -525,13 +530,13 @@ export function ItemPickerDialog() {
           if (!open) closePicker();
         }}
         size="xl"
-        title="编辑跳过物品"
-        description="名单中的物品沿用基础过滤器的规则和特效。"
+        title={t("editor.picker.skipTitle")}
+        description={t("editor.picker.skipDesc")}
         footer={
           <>
-            <span className="mr-auto text-xs text-ink-muted">已跳过 {profile.skippedItemIds.length} 项</span>
+            <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.skippedCount", { count: profile.skippedItemIds.length })}</span>
             <Button variant="primary" onClick={closePicker}>
-              完成
+              {t("editor.picker.done")}
             </Button>
           </>
         }
@@ -555,13 +560,13 @@ export function ItemPickerDialog() {
           if (!open) closePicker();
         }}
         size={target.itemIds ? "lg" : "xl"}
-        title={target.itemIds ? "选择预设来源" : "选择特效来源物品"}
+        title={target.itemIds ? t("editor.picker.sourcePresetTitle") : t("editor.picker.sourceItemTitle")}
         description={target.itemIds
-          ? "这些物品在当前基础过滤器中使用此预设。选择一个作为特效来源。"
+          ? t("editor.picker.sourcePresetDesc")
           : profile.baseFilter
-            ? "选择物品后，这条规则将使用该物品在基础过滤器中的特效。"
-            : "绑定来源物品后，选择基础过滤器前将使用游戏默认样式。"}
-        footer={<Button onClick={closePicker}>取消</Button>}
+            ? t("editor.picker.sourceItemDescBase")
+            : t("editor.picker.sourceItemDescNone")}
+        footer={<Button onClick={closePicker}>{t("editor.picker.cancel")}</Button>}
       >
         <ItemPicker
           items={candidates.filter(canFollowBaselineItem)}
@@ -599,6 +604,7 @@ function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
   onToggle: (toggle: ItemPickerToggle) => void;
   onClear: () => void;
 }) {
+  const { t } = useI18n();
   const { selected } = useEditorMarket();
   return (
     <ConfirmDialog
@@ -607,13 +613,13 @@ function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
         if (!open) onClose();
       }}
       size="xl"
-      title="选择物品"
-      description={`为「${rule.name}」选择要匹配的物品。`}
+      title={t("editor.picker.pickTitle")}
+      description={t("editor.picker.pickDesc", { name: rule.name })}
       footer={
         <>
-          <span className="mr-auto text-xs text-ink-muted">已选 {rule.target.itemIds.length} 项</span>
+          <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.selectedFooter", { count: rule.target.itemIds.length })}</span>
           <Button variant="primary" onClick={onClose}>
-            完成
+            {t("editor.picker.done")}
           </Button>
         </>
       }

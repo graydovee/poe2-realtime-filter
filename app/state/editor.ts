@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { BaseInspection } from "../../lib/baseline-effects";
 import { blockKey, type BaseRules } from "../../lib/base-overlays";
 import { explain, fileToBase64, local, readSound, type LocalScheme, type SavedScheme } from "../../lib/desktop";
-import { DEFAULT_PROFILE } from "../../lib/default-profile";
+import { DEFAULT_PROFILE, createDefaultProfile } from "../../lib/default-profile";
 import { FALLBACK_SNAPSHOT, legacyEffectItemId } from "../../lib/data";
 import { normalizeProfile } from "../../lib/profile";
 import { copiedRuleName, copyRuleModule, pasteRuleModule, type ModuleCopy } from "../../lib/rule-clipboard";
@@ -12,6 +12,7 @@ import { newRuleId } from "../../lib/rule-id";
 import { customSoundFileName, customSoundOptions } from "../../lib/sound-library";
 import type { BaseFilter, BaseOverlay, FilterProfile, FilterRule, GameServer, LeagueCatalog, MarketSnapshot, PresetSound, RuleEffects } from "../../lib/types";
 import { counters } from "./counters";
+import { i18n } from "../i18n";
 import type { AppState } from "./store";
 import type { BaseSelection, EditorDialog, Generated, ItemPickerToggle, PickerTarget } from "./types";
 
@@ -58,8 +59,12 @@ function readableProfile(profile: FilterProfile): FilterProfile {
 }
 
 /** 已安装方案处于未同步到游戏的异常状态（重新生成失败、刷新失败、原文件丢失等）。 */
-const hasSyncFailure = (scheme: LocalScheme | null) =>
-  Boolean(scheme?.installed && /(?:失败|请重新安装|请重新生成)/.test(scheme.status ?? ""));
+const hasSyncFailure = (scheme: LocalScheme | null) => {
+  if (!scheme?.installed) return false;
+  // 后端给出结构化状态时以它为准；老版本后端只有状态文字时退回到关键词判断。
+  if (scheme.statusKind) return scheme.statusKind === "error" || scheme.statusKind === "stale";
+  return /(?:失败|请重新安装|请重新生成)/.test(scheme.status ?? "");
+};
 
 export type EditorState = {
   schemeId: string | null;
@@ -257,7 +262,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
           ...state.profile.rules,
           {
             id,
-            name: "新规则 " + (state.profile.rules.length + 1),
+            name: i18n.t("editor.state.newRule", { n: state.profile.rules.length + 1 }),
             enabled: true,
             hidden: false,
             target: { itemIds: [], itemEnabled: true },
@@ -346,7 +351,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
         activeBase: activeBase?.kind === "rule" && !rules.rules[activeBase.index] ? null : activeBase,
       });
     } catch (cause) {
-      if (request === counters.baseRules) set({ baseRulesError: explain(cause) || "无法读取基础过滤器的规则。" });
+      if (request === counters.baseRules) set({ baseRulesError: explain(cause) || i18n.t("editor.state.baseRulesError") });
     }
   },
 
@@ -643,7 +648,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     if (!copied) return null;
     // 避开已有规则和「撤销删除」暂存的那一条，免得撤销之后出现重复 id。
     const id = newRuleId([...takenIds(state.profile), ...(state.lastRemoved ? [state.lastRemoved.rule.id] : [])]);
-    const name = copiedRuleName(copied.rule.name, state.profile.rules.map((rule) => rule.name));
+    const name = copiedRuleName(copied.rule.name, state.profile.rules.map((rule) => rule.name), state.uiLocale);
     const pasted: FilterRule = { ...structuredClone(copied.rule), id, name };
     const customSounds = { ...state.customSounds };
     if (copied.file && pasted.effects.sound?.type === "custom") customSounds[id] = copied.file;
@@ -681,7 +686,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       const inspection = await local<BaseInspection>("base_styles", { base });
       if (request === counters.inspection) set({ baseInspection: inspection });
     } catch (cause) {
-      if (request === counters.inspection) set({ baseStylesError: explain(cause) || "无法读取基础过滤器特效。" });
+      if (request === counters.inspection) set({ baseStylesError: explain(cause) || i18n.t("editor.state.baseStylesError") });
     }
   },
 
@@ -759,7 +764,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       leagueCatalogServer: catalog ? target : null,
       profile: draft
         ? { ...draft, server: target }
-        : { ...structuredClone(DEFAULT_PROFILE), server: target, league, originalLeague: league },
+        : { ...createDefaultProfile(get().uiLocale), server: target, league, originalLeague: league },
       customSounds: soundFiles,
       activeRuleId: undefined,
       activeBase: null,
@@ -778,7 +783,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       editorDialog: null,
       picker: null,
       presetGalleryOpen: false,
-      saveError: missing.size ? `请在规则中补齐自定义音效：${[...missing].join("、")}` : "",
+      saveError: missing.size ? i18n.t("editor.state.missingSounds", { names: [...missing].join(i18n.t("editor.state.listSeparator")) }) : "",
       pendingHighValueItems: [],
       dirty: false,
       view: "editor",
@@ -800,7 +805,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
         const file = customSounds[id];
         if (sound?.type !== "custom" || !file || Object.prototype.hasOwnProperty.call(uploads, sound.fileName)) continue;
         bytes += file.size;
-        if (bytes > 32 * 1024 * 1024) throw new Error("音效合计最多 32 MB");
+        if (bytes > 32 * 1024 * 1024) throw new Error(i18n.t("editor.state.soundTooBig"));
         uploads[sound.fileName] = await fileToBase64(file);
       }
       saved = await local<SavedScheme>("scheme_save", {
@@ -822,11 +827,11 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
         pendingHighValueItems: [],
       }));
       void get().reloadLibrary();
-      toast.error(`「${name}」已保存，但游戏过滤器未更新`);
+      toast.error(i18n.t("editor.state.savedNotSynced", { name }));
       return;
     }
     get().leaveEditor();
-    toast.success(saved.regenerated ? `「${name}」已保存，游戏里的过滤器已更新` : `「${name}」已保存`);
+    toast.success(saved.regenerated ? i18n.t("editor.state.savedSynced", { name }) : i18n.t("editor.state.saved", { name }));
   },
 
   requestSave: async () => {
@@ -875,7 +880,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     try {
       const payload = await local<Generated>("preview", { profile: get().profile });
       if (version !== counters.request) return;
-      if (payload.market?.league !== league) throw new Error("生成结果与所选赛季不一致");
+      if (payload.market?.league !== league) throw new Error(i18n.t("editor.state.marketMismatch"));
       set({ generated: payload });
     } catch (cause) {
       if (version === counters.request) set({ previewError: explain(cause) });

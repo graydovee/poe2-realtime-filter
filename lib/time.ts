@@ -1,3 +1,5 @@
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
+
 /** 把时间戳解析成本地时间。无效的值和没有行情时的占位时间（1970 年）都视为没有时间。 */
 function parseTime(iso: string | null | undefined): Date | null {
   if (!iso) return null;
@@ -16,7 +18,7 @@ export function formatMarketTime(iso: string | null | undefined, now: number = D
 }
 
 /** 完整的本地行情时间，用在悬停提示和方案详情里。 */
-export function formatMarketTimeFull(iso: string | null | undefined): string | null {
+export function formatMarketTimeFull(iso: string | null | undefined, locale: UiLocale = DEFAULT_UI_LOCALE): string | null {
   const time = parseTime(iso);
-  return time ? time.toLocaleString("zh-CN", { hour12: false }) : null;
+  return time ? time.toLocaleString(locale, { hour12: false }) : null;
 }

@@ -92,14 +92,14 @@ test("集市表达不了的条件不进请求体，列在 skipped 里：多选�
   assert.deepEqual(query.query.filters, { type_filters: { filters: { category: { option: "map.tablet" } } } });
   assert.deepEqual(query.query.stats, []);
   assert.deepEqual(skipped, [
-    { label: { tw: "稀有度", cn: "稀有度" } },
-    { label: { tw: "剩余次数", cn: "剩余次数" } },
-    { label: { tw: "碑牌类型", cn: "石板类型" } },
-    { label: { tw: "地圖內的稀有怪物有#%滿溢機率獲得一條額外詞綴", cn: "地图中的稀有怪物有 #% 的溢出几率有一个额外词缀" } },
+    { label: { tw: "稀有度", cn: "稀有度", us: "Rarity" } },
+    { label: { tw: "剩餘次數", cn: "剩余次数", us: "Uses Remaining" } },
+    { label: { tw: "碑牌類型", cn: "石板类型", us: "Tablet Type" } },
+    { label: { tw: "地圖內的稀有怪物有#%滿溢機率獲得一條額外詞綴", cn: "地图中的稀有怪物有 #% 的溢出几率有一个额外词缀", us: "Rare Monsters in your Maps have #% overflow chance to have an additional Modifier" } },
   ]);
   // 排除的稀有度同样带不上。
   const excluded = await buildQuery("waystone", "international", { ...EMPTY, rarity: { selected: ["normal"], mode: "exclude" } });
-  assert.deepEqual(excluded.skipped, [{ label: { tw: "換界石稀有度", cn: "引路石稀有度" } }]);
+  assert.deepEqual(excluded.skipped, [{ label: { tw: "換界石稀有度", cn: "引路石稀有度", us: "Waystone Rarity" } }]);
 });
 
 test("碑牌选了单一类型时按集市的基底名筛，两个服各用各的名字", async () => {

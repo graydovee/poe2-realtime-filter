@@ -5,7 +5,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { ANNOUNCEMENTS, activeAnnouncements, nextDismissedIds, unreadAnnouncements } from "../../lib/announcements";
 import { FALLBACK_SNAPSHOT } from "../../lib/data";
-import type { MarketSnapshot } from "../../lib/types";
+import { setDesktopLocale } from "../../lib/desktop";
+import { DEFAULT_UI_LOCALE, uiLocaleToCatalogLocale, type UiLocale } from "../../lib/i18n/locale";
+import type { Locale, MarketSnapshot } from "../../lib/types";
+import { i18n, syncDocumentLocale } from "../i18n";
 import { createAiSlice, type AiSlice } from "./ai";
 import { createEditorSlice, type EditorSlice } from "./editor";
 import { createManagerSlice, type ManagerSlice } from "./manager";
@@ -41,6 +44,12 @@ type UiSlice = {
   setShowBaseRules: (open: boolean) => void;
   /** 持久化 UI 状态是否已完成本地恢复（不持久化）。 */
   uiHydrated: boolean;
+  /** 界面语言（持久化到本地并同步到桌面端设置）。 */
+  uiLocale: UiLocale;
+  setUiLocale: (locale: UiLocale) => void;
+  /** 地图碑牌工具的正则语言覆盖；为 null 时按当前服务器默认（腾讯服简中、国际服繁中）。 */
+  regexLocaleOverride: Locale | null;
+  setRegexLocaleOverride: (locale: Locale | null) => void;
   /** 已选择「忽略当前版本」的客户端版本号，会记住；发布更新版本时会自动重新提示。 */
   ignoredUpdateVersion: string | null;
   setIgnoredUpdateVersion: (version: string | null) => void;
@@ -104,6 +113,15 @@ const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (set, get) => ({
   showBaseRules: false,
   setShowBaseRules: (showBaseRules) => set({ showBaseRules }),
   uiHydrated: false,
+  uiLocale: DEFAULT_UI_LOCALE,
+  setUiLocale: (uiLocale) => {
+    set({ uiLocale });
+    void i18n.changeLanguage(uiLocale);
+    syncDocumentLocale(uiLocale);
+    void setDesktopLocale(uiLocale);
+  },
+  regexLocaleOverride: null,
+  setRegexLocaleOverride: (regexLocaleOverride) => set({ regexLocaleOverride }),
   ignoredUpdateVersion: null,
   setIgnoredUpdateVersion: (ignoredUpdateVersion) => set({ ignoredUpdateVersion }),
   dismissedAnnouncementIds: [],
@@ -148,6 +166,8 @@ export const useAppStore = create<AppState>()(
         inspectorWidth: state.inspectorWidth,
         aiWidth: state.aiWidth,
         showBaseRules: state.showBaseRules,
+        uiLocale: state.uiLocale,
+        regexLocaleOverride: state.regexLocaleOverride,
         ignoredUpdateVersion: state.ignoredUpdateVersion,
         dismissedAnnouncementIds: state.dismissedAnnouncementIds,
         tradeLeaguePick: state.tradeLeaguePick,
@@ -214,6 +234,11 @@ export function toggleAiForViewport() {
 /** 展开 AI 助手，并确保它在当前窗口形态下可见。 */
 export function openAiAssistant() {
   if (!aiShownForViewport()) toggleAiForViewport();
+}
+
+/** 地图碑牌工具实际生效的正则语言：有手动覆盖时用覆盖值，否则跟随界面语言。 */
+export function effectiveRegexLocale(state: Pick<AppState, "regexLocaleOverride" | "uiLocale">): Locale {
+  return state.regexLocaleOverride ?? uiLocaleToCatalogLocale(state.uiLocale);
 }
 
 /** 与当前服务器、赛季匹配且未过期的行情；否则是带当前赛季名的回退数据。 */

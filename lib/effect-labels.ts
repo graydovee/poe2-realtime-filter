@@ -1,4 +1,12 @@
 import { cssColor, parseFilterColor, rgbToHex, type NamedColor } from "./color";
+import {
+  BEAM_COLOR_NAMES_BY_LOCALE,
+  EFFECT_TEXT,
+  MAP_ICON_SHAPE_NAMES_BY_LOCALE,
+  MAP_ICON_SIZE_NAMES_BY_LOCALE,
+  pickLocale,
+} from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { EffectPreset, RuleEffects } from "./types";
 
 /** `MinimapIcon` 的形状，和 GGG 的过滤器文档一致。 */
@@ -23,14 +31,33 @@ export const beamColors: NamedColor[] = Object.keys(beamColorNames).map((name) =
   name, label: beamColorNames[name], value: beamColorValues[name],
 }));
 
+export function beamColorName(color?: string, locale: UiLocale = DEFAULT_UI_LOCALE): string | undefined {
+  if (color === undefined) return undefined;
+  return pickLocale(BEAM_COLOR_NAMES_BY_LOCALE, locale)[color] ?? color;
+}
+
+export function getBeamColors(locale: UiLocale = DEFAULT_UI_LOCALE): NamedColor[] {
+  const names = pickLocale(BEAM_COLOR_NAMES_BY_LOCALE, locale);
+  return Object.keys(beamColorValues).map((name) => ({
+    name,
+    label: names[name] ?? name,
+    value: beamColorValues[name],
+  }));
+}
+
 /** 地图图标的尺寸：`MinimapIcon` 的第一个参数，0 最大。 */
 export const mapIconSizes = [
   { value: "0", label: "大" }, { value: "1", label: "中" }, { value: "2", label: "小" },
 ];
 
+export function getMapIconSizes(locale: UiLocale = DEFAULT_UI_LOCALE): Array<{ value: string; label: string }> {
+  const names = pickLocale(MAP_ICON_SIZE_NAMES_BY_LOCALE, locale);
+  return (["0", "1", "2"] as const).map((value) => ({ value, label: names[value] ?? value }));
+}
+
 /** 地图图标尺寸在界面上的叫法。 */
-export function mapIconSizeName(size?: string): string | undefined {
-  return size === undefined ? undefined : mapIconSizes.find((option) => option.value === size)?.label ?? size;
+export function mapIconSizeName(size?: string, locale: UiLocale = DEFAULT_UI_LOCALE): string | undefined {
+  return size === undefined ? undefined : pickLocale(MAP_ICON_SIZE_NAMES_BY_LOCALE, locale)[size] ?? size;
 }
 
 export const mapIconShapeNames: Record<MapIconShape, string> = {
@@ -43,9 +70,9 @@ export function isMapIconShape(shape?: string): shape is MapIconShape {
   return shape !== undefined && (mapIconShapes as readonly string[]).includes(shape);
 }
 
-/** 地图图标形状的中文名；形状不受支持时返回 undefined。 */
-export function mapIconShapeName(shape?: string): string | undefined {
-  return isMapIconShape(shape) ? mapIconShapeNames[shape] : undefined;
+/** 地图图标形状的本地化名称；形状不受支持时返回 undefined。 */
+export function mapIconShapeName(shape?: string, locale: UiLocale = DEFAULT_UI_LOCALE): string | undefined {
+  return isMapIconShape(shape) ? pickLocale(MAP_ICON_SHAPE_NAMES_BY_LOCALE, locale)[shape] : undefined;
 }
 
 export function rgbaFromHex(value: string, alpha: number) {
@@ -89,31 +116,50 @@ export function withIconPart(
   return (["size", "color", "shape"] as const).map((key) => (key === part ? value : current[key] || defaults[key])).join(" ");
 }
 
-/** 把一套完整特效描述成中文，用于预设列表与「当前预设」回显。 */
-export function describeEffects(effects: RuleEffects): string {
+/** 把一套完整特效描述成可读文本，用于预设列表与「当前预设」回显。 */
+export function describeEffects(effects: RuleEffects, locale: UiLocale = DEFAULT_UI_LOCALE): string {
   const parts: string[] = [];
   if (effects.beam) {
     const [color, temporary] = effects.beam.split(" ");
-    parts.push((beamColorNames[color] ?? color) + "光柱" + (temporary ? "（临时）" : ""));
+    parts.push(EFFECT_TEXT.beam(beamColorName(color, locale) ?? color, Boolean(temporary), locale));
   }
   if (effects.icon) {
     const { size, color, shape } = iconParts(effects.icon);
-    parts.push((beamColorNames[color] ?? color ?? "") + (mapIconShapeName(shape) ?? shape ?? "") + "图标" + (size ? "·" + mapIconSizeName(size) : ""));
+    parts.push(
+      EFFECT_TEXT.icon(
+        beamColorName(color, locale) ?? color ?? "",
+        mapIconShapeName(shape, locale) ?? shape ?? "",
+        size ? mapIconSizeName(size, locale) : undefined,
+        locale,
+      ),
+    );
   }
   if (effects.font) {
     const font = effects.font;
-    const bits = [font.fontSize ? font.fontSize + "号" : "", hex(font.textColor), hex(font.borderColor), hex(font.backgroundColor)].filter(Boolean);
-    parts.push("字体 " + bits.join(" / "));
+    const bits = [
+      font.fontSize ? EFFECT_TEXT.fontSize(font.fontSize, locale) : "",
+      hex(font.textColor),
+      hex(font.borderColor),
+      hex(font.backgroundColor),
+    ].filter(Boolean);
+    parts.push(EFFECT_TEXT.font(bits, locale));
   }
   if (effects.sound) {
-    parts.push(effects.sound.type === "builtin" ? "音效 " + effects.sound.id : "音效 " + effects.sound.fileName);
+    parts.push(
+      EFFECT_TEXT.sound(effects.sound.type === "builtin" ? effects.sound.id : effects.sound.fileName, locale),
+    );
   }
-  return parts.length ? parts.join(" · ") : "跟随基础过滤器";
+  return parts.length ? parts.join(" · ") : EFFECT_TEXT.followBase(locale);
 }
 
-export function describeIcon(icon: string) {
+export function describeIcon(icon: string, locale: UiLocale = DEFAULT_UI_LOCALE) {
   const { size, color, shape } = iconParts(icon);
-  return (beamColorNames[color] ?? color) + (mapIconShapeName(shape) ?? shape) + " · " + (mapIconSizeName(size) ?? "?");
+  return EFFECT_TEXT.iconShort(
+    beamColorName(color, locale) ?? color ?? "",
+    mapIconShapeName(shape, locale) ?? shape ?? "",
+    mapIconSizeName(size, locale) ?? "?",
+    locale,
+  );
 }
 
 /** 取出预设里实际填写的特效项，空项不写入规则。 */

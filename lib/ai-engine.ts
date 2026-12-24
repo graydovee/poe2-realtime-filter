@@ -2,12 +2,14 @@ import categoryTree from "../data/versions/1.0.0/item-categories.json";
 import { buildCatalogTree, catalogItems, catalogNode, groupName, itemLabel, searchCatalog } from "./catalog";
 import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, ITEM_CATALOG, PICKER_ITEMS, UNIQUE_ITEMS, defaultRulesFor, getCatalog, marketItemId } from "./data";
 import { DEFAULT_PROFILE } from "./default-profile";
+import { AI_ENGINE_TEXT as T } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, isUiLocale, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
 import { DROP_KEYS, rarityInterval, supportsDropField } from "./drop-conditions";
 import { displayPrice, itemPrice, marketSource, toDivines, toExalted } from "./pricing";
 import { restoreConditions, type StoredConditions } from "./saved-conditions";
 import { STASH_SEARCH_LIMIT, buildRegex } from "./stash-regex";
-import { REGEX_ITEMS, REGEX_ITEM_LABELS, STASH_REGEX_DATA, regexLocale, type RegexItem, type RegexLocale } from "./stash-regex-data";
-import { buildTradeQuery, tradeSearchUrl, type TradeStatus } from "./trade-link";
+import { REGEX_ITEMS, STASH_REGEX_DATA, getRegexDomainLabel, getRegexItemLabel, regexLocale, type RegexItem, type RegexLocale } from "./stash-regex-data";
+import { buildTradeQuery, getSkippedConditionLabel, tradeSearchUrl, type TradeStatus } from "./trade-link";
 import type { DropConditions, FilterProfile, GameServer, ItemDefinition, Locale, MarketSnapshot } from "./types";
 
 const PRICED_CATALOG: ItemDefinition[] = [...ITEM_CATALOG, ...UNIQUE_ITEMS];
@@ -29,9 +31,24 @@ function resolveServer(value: unknown): GameServer {
   return value === "tencent" ? "tencent" : "international";
 }
 
-function resolveRegexItem(value: unknown): RegexItem {
+function resolveRegexItem(value: unknown, uiLocale: UiLocale = DEFAULT_UI_LOCALE): RegexItem {
   if (value === "waystone" || value === "tablet") return value;
-  throw new Error("未知的正则物品类型，仅支持 waystone 或 tablet");
+  throw new Error(T.unknownRegexItem(uiLocale));
+}
+
+function resolveUiLocale(value: unknown): UiLocale {
+  return isUiLocale(value) ? value : DEFAULT_UI_LOCALE;
+}
+
+function isRegexLocale(value: unknown): value is RegexLocale {
+  return value === "cn" || value === "tw" || value === "us";
+}
+
+/** 正则语言：显式 `locale` > 界面语言 `uiLocale` > 服务器默认（兼容只传 `server` 的旧调用）。 */
+function resolveRegexLocale(input: { locale?: unknown; uiLocale?: unknown; server?: unknown }): RegexLocale {
+  if (isRegexLocale(input.locale)) return input.locale;
+  if (isUiLocale(input.uiLocale)) return uiLocaleToCatalogLocale(input.uiLocale);
+  return regexLocale(resolveServer(input.server));
 }
 
 /** 按关键字或分类路径搜索物品目录，返回可用于规则与跳过物品的标准 itemId。 */
@@ -107,14 +124,16 @@ export function marketQuery(input: {
   itemIds?: string[];
   limit?: number;
   locale?: Locale;
+  uiLocale?: UiLocale;
 }) {
   const locale = resolveLocale(input.locale);
+  const uiLocale = resolveUiLocale(input.uiLocale);
   const limit = clampLimit(input.limit, 25, 100);
   const snapshot = input.snapshot;
   if (!snapshot) {
     return {
       available: false,
-      message: "当前服务器与赛季暂无本地行情快照，可先调用 market_refresh 刷新行情。",
+      message: T.noLocalMarketSnapshot(uiLocale),
       items: [],
     };
   }
@@ -178,9 +197,11 @@ export function regexListMods(input: {
   limit?: number;
   server?: GameServer;
   locale?: RegexLocale;
+  uiLocale?: UiLocale;
 }) {
-  const item = resolveRegexItem(input.item);
-  const locale: RegexLocale = input.locale === "cn" || input.locale === "tw" ? input.locale : regexLocale(resolveServer(input.server));
+  const uiLocale = resolveUiLocale(input.uiLocale);
+  const item = resolveRegexItem(input.item, uiLocale);
+  const locale = resolveRegexLocale(input);
   const limit = clampLimit(input.limit, 40, 120);
   const table = REGEX_ITEMS[item];
   const query = (input.query ?? "").trim().toLowerCase();
@@ -194,10 +215,9 @@ export function regexListMods(input: {
     mods = mods.filter(
       (mod) =>
         mod.id.toLowerCase().includes(query) ||
-        mod.text.cn.toLowerCase().includes(query) ||
-        mod.text.tw.toLowerCase().includes(query) ||
-        mod.fragment.cn.toLowerCase().includes(query) ||
-        mod.fragment.tw.toLowerCase().includes(query),
+        (["cn", "tw", "us"] as const).some(
+          (key) => (mod.text[key] ?? "").toLowerCase().includes(query) || (mod.fragment[key] ?? "").toLowerCase().includes(query),
+        ),
     );
   }
 
@@ -220,10 +240,10 @@ export function regexListMods(input: {
 
   return {
     item,
-    label: REGEX_ITEM_LABELS[item],
+    label: getRegexItemLabel(item, uiLocale),
     version: STASH_REGEX_DATA.version,
     locale,
-    domains: table.domains,
+    domains: table.domains.map((entry) => ({ key: entry.key, label: getRegexDomainLabel(entry, locale) })),
     props,
     total: mods.length,
     truncated: mods.length > limit,
@@ -235,6 +255,7 @@ export function regexListMods(input: {
       text: mod.text[locale],
       textCn: mod.text.cn,
       textTw: mod.text.tw,
+      textUs: mod.text.us,
       tiers: mod.tiers,
       hasTrade: mod.trade.length > 0,
     })),
@@ -248,17 +269,20 @@ export function regexBuild(input: {
   conditions?: StoredConditions;
   status?: TradeStatus;
   league?: string;
+  locale?: RegexLocale;
+  uiLocale?: UiLocale;
 }) {
-  const item = resolveRegexItem(input.item);
+  const uiLocale = resolveUiLocale(input.uiLocale);
+  const item = resolveRegexItem(input.item, uiLocale);
   const server = resolveServer(input.server);
-  const locale = regexLocale(server);
+  const locale = resolveRegexLocale(input);
   const { conditions, dropped } = restoreConditions(item, input.conditions ?? {});
   const regex = buildRegex(item, locale, conditions);
   const status: TradeStatus =
     input.status === "available" || input.status === "onlineleague" || input.status === "online" || input.status === "any"
       ? input.status
       : "securable";
-  const trade = buildTradeQuery(item, server, conditions, status);
+  const trade = buildTradeQuery(item, server, conditions, status, uiLocale);
   const league = input.league?.trim();
   const url = league ? tradeSearchUrl(server, league, trade.query) : undefined;
   return {
@@ -270,14 +294,23 @@ export function regexBuild(input: {
     regex: { ...regex, limit: STASH_SEARCH_LIMIT },
     trade: {
       url,
-      skipped: trade.skipped.map((entry) => entry.label[locale]),
+      skipped: trade.skipped.map((entry) => entry.label[locale] ?? getSkippedConditionLabel(entry, uiLocale)),
     },
   };
 }
 
 /** 生成一份新的默认过滤器方案配置。 */
-export function defaultProfile(input: { server?: GameServer; league?: string; gameVersion?: string; useDefaultRules?: boolean } = {}): FilterProfile {
+export function defaultProfile(input: {
+  server?: GameServer;
+  league?: string;
+  gameVersion?: string;
+  useDefaultRules?: boolean;
+  locale?: Locale;
+  uiLocale?: UiLocale;
+} = {}): FilterProfile {
   const server = resolveServer(input.server);
+  const uiLocale = resolveUiLocale(input.uiLocale);
+  const catalogLocale: Locale = isRegexLocale(input.locale) ? input.locale : isUiLocale(input.uiLocale) ? uiLocaleToCatalogLocale(input.uiLocale) : regexLocale(server);
   const league = input.league?.trim() || "Standard";
   const base = JSON.parse(JSON.stringify(DEFAULT_PROFILE)) as FilterProfile;
   const gameVersion = input.gameVersion?.trim() || getCatalog(league).version;
@@ -287,8 +320,8 @@ export function defaultProfile(input: { server?: GameServer; league?: string; ga
     gameVersion,
     league,
     originalLeague: league,
-    locale: server === "tencent" ? "cn" : "tw",
-    rules: input.useDefaultRules === false ? [] : defaultRulesFor(gameVersion),
+    locale: catalogLocale,
+    rules: input.useDefaultRules === false ? [] : defaultRulesFor(gameVersion, isUiLocale(input.uiLocale) ? uiLocale : undefined),
   };
 }
 
@@ -322,18 +355,22 @@ export function expandCategoryPaths(input: {
   excludeCategoryPaths?: string[];
   dropConditions?: DropConditions;
   league?: string;
+  locale?: Locale;
+  uiLocale?: UiLocale;
 }) {
   const catalog = getCatalog(input.league);
+  const uiLocale = resolveUiLocale(input.uiLocale);
+  const itemLocale = resolveLocale(input.locale ?? uiLocaleToCatalogLocale(uiLocale));
   const excluded = new Set<string>();
   for (const rawPath of input.excludeCategoryPaths ?? []) {
     const items = itemsForCategoryPath(rawPath, input.league);
-    if (!items) throw new Error(`未找到排除分类路径：${rawPath}`);
+    if (!items) throw new Error(T.excludedCategoryNotFound(rawPath, uiLocale));
     for (const item of items) excluded.add(item.id);
   }
   const collected = new Map<string, ItemDefinition>();
   for (const rawPath of input.categoryPaths ?? []) {
     const items = itemsForCategoryPath(rawPath, input.league);
-    if (!items) throw new Error(`未找到分类路径「${rawPath}」，请先调用 catalog_categories 查看合法分类路径`);
+    if (!items) throw new Error(T.categoryNotFound(rawPath, uiLocale));
     for (const item of items) {
       if (!excluded.has(item.id)) collected.set(item.id, item);
     }
@@ -344,7 +381,7 @@ export function expandCategoryPaths(input: {
     if (compatibleWithDrop(item, input.dropConditions, catalog.equipmentClasses)) {
       itemIds.push(item.id);
     } else {
-      skippedUnsupported.push(itemLabel(item, "cn"));
+      skippedUnsupported.push(itemLabel(item, itemLocale));
     }
   }
   return {
@@ -359,7 +396,7 @@ export function expandCategoryPaths(input: {
  * 展开一条规则中的 `target.categoryPaths`（同时兼容把合法分类路径误填入 `target.itemIds` 的情况），
  * 并在启用掉落条件时自动过滤不兼容的基底（例如未鉴定阶级排除珠宝和圣物），输出标准的 FilterRule 对象。
  */
-export function expandRuleCategories(input: { rule: Record<string, unknown>; league?: string }) {
+export function expandRuleCategories(input: { rule: Record<string, unknown>; league?: string; locale?: Locale; uiLocale?: UiLocale }) {
   const catalog = getCatalog(input.league);
   const rule = JSON.parse(JSON.stringify(input.rule ?? {})) as Record<string, unknown>;
   const target = rule.target;
@@ -404,10 +441,12 @@ export function expandRuleCategories(input: { rule: Record<string, unknown>; lea
     excludeCategoryPaths: excludePaths,
     dropConditions: drop,
     league: input.league,
+    locale: input.locale,
+    uiLocale: input.uiLocale,
   });
   const merged = [...new Set([...keptIds, ...expanded.itemIds])];
   if (merged.length > 2000) {
-    throw new Error(`展开分类后共有 ${merged.length} 项物品，超过单条规则 2000 项上限，请缩小分类范围或拆分为多条规则`);
+    throw new Error(T.expandedCategoryTooMany(merged.length, resolveUiLocale(input.uiLocale)));
   }
   targetObj.itemIds = merged;
   if (targetObj.itemEnabled === undefined && merged.length > 0) {

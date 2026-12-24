@@ -5,6 +5,11 @@
     {
       "id": "default-exalted",
       "name": "崇高石价格档",
+      "localeNames": {
+        "zh-CN": "崇高石价格档",
+        "zh-TW": "崇高石價格檔",
+        "en-US": "Exalted Tier"
+      },
       "enabled": true,
       "hidden": false,
       "effectPresetId": "look-default-15",
@@ -42,6 +47,11 @@
     {
       "id": "default-chaos",
       "name": "混沌石价格档",
+      "localeNames": {
+        "zh-CN": "混沌石价格档",
+        "zh-TW": "混沌石價格檔",
+        "en-US": "Chaos Tier"
+      },
       "enabled": true,
       "hidden": false,
       "effectPresetId": "look-default-17",
@@ -79,6 +89,11 @@
     {
       "id": "default-annulment",
       "name": "剥离石价格档",
+      "localeNames": {
+        "zh-CN": "剥离石价格档",
+        "zh-TW": "剝離石價格檔",
+        "en-US": "Annulment Tier"
+      },
       "enabled": true,
       "hidden": false,
       "effectPresetId": "look-default-16",
@@ -116,6 +131,11 @@
     {
       "id": "default-divine",
       "name": "神圣石价格档",
+      "localeNames": {
+        "zh-CN": "神圣石价格档",
+        "zh-TW": "神聖石價格檔",
+        "en-US": "Divine Tier"
+      },
       "enabled": true,
       "hidden": false,
       "effectPresetId": "look-default-06",

@@ -1,3 +1,5 @@
+import { COPIED_RULE_SUFFIX_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { FilterRule, RuleTarget } from "./types";
 
 /** 可以单独复制、粘贴的匹配条件模块。 */
@@ -7,7 +9,6 @@ export type RuleModule = "item" | "price" | "drop";
 export type ModuleCopy = Partial<Pick<RuleTarget, "itemIds" | "itemEnabled" | "range" | "priceEnabled" | "dropConditions">>;
 
 const RULE_NAME_MAX_LENGTH = 100;
-const COPIED_RULE_SUFFIX = "副本";
 
 /** 去掉值为 undefined 的键，粘贴板里的内容和手工编辑得到的规则一个形状。 */
 function compact<T extends object>(value: T): T {
@@ -36,11 +37,12 @@ export function pasteRuleModule(rule: FilterRule, module: RuleModule, copied: Mo
  * 粘贴出来的规则的名字：方案里没有同名规则时沿用原名；重名时依次试「原名 副本」「原名 副本 2」……取第一个没被占用的，
  * 写法和复制方案一致。每个候选名字都不超过 `RULE_NAME_MAX_LENGTH` 个字符。
  */
-export function copiedRuleName(name: string, taken: Iterable<string>): string {
+export function copiedRuleName(name: string, taken: Iterable<string>, locale: UiLocale = DEFAULT_UI_LOCALE): string {
   const used = new Set(taken);
   if (!used.has(name)) return name;
+  const copySuffix = pickLocale(COPIED_RULE_SUFFIX_BY_LOCALE, locale);
   for (let number = 1; ; number += 1) {
-    const suffix = number === 1 ? ` ${COPIED_RULE_SUFFIX}` : ` ${COPIED_RULE_SUFFIX} ${number}`;
+    const suffix = number === 1 ? ` ${copySuffix}` : ` ${copySuffix} ${number}`;
     const candidate = (name.slice(0, RULE_NAME_MAX_LENGTH - suffix.length).trimEnd() + suffix).trim();
     if (!used.has(candidate)) return candidate;
   }

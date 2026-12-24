@@ -2,7 +2,8 @@
 
 import { Copy } from "lucide-react";
 
-import { SERVER_LABELS } from "../../../lib/desktop";
+import { getServerLabel } from "../../../lib/desktop";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/dialog";
@@ -15,6 +16,7 @@ import { SchemeInfoDialog } from "./scheme-info-dialog";
 
 /** 过滤器方案用到的全部对话框：名称和描述、卸载、删除、导入分享码、导入确认、手动复制分享码。 */
 export function SchemeDialogs() {
+  const { t, locale } = useI18n();
   const library = useAppStore((state) => state.library);
   const busy = useAppStore((state) => state.managerBusy);
   const error = useAppStore((state) => state.managerError);
@@ -40,10 +42,10 @@ export function SchemeDialogs() {
   const copyShare = async () => {
     try {
       await navigator.clipboard.writeText(shareOutput);
-      toast.success("分享码已复制");
+      toast.success(t("manager.dialogs.toastShareCopied"));
       patch({ shareOutput: "" });
     } catch {
-      toast.error("复制失败，请在文本框里全选后手动复制");
+      toast.error(t("manager.dialogs.toastShareCopyFailed"));
     }
   };
 
@@ -54,11 +56,11 @@ export function SchemeDialogs() {
         onOpenChange={(open) => {
           if (!open) closeDialog();
         }}
-        title="名称和描述"
-        description="方案名同时是游戏里的过滤器文件名。"
+        title={t("manager.dialogs.nameDescTitle")}
+        description={t("manager.dialogs.nameDescDescription")}
         initialName={scheme?.name ?? ""}
         initialDescription={scheme?.description ?? ""}
-        submitLabel="保存"
+        submitLabel={t("common.actions.save")}
         onSubmit={(name, description) => (scheme ? updateSchemeInfo(scheme.id, name, description) : Promise.resolve())}
       />
 
@@ -68,16 +70,16 @@ export function SchemeDialogs() {
           if (!open) closeDialog();
         }}
         busy={busy}
-        title={`卸载「${scheme?.name ?? ""}」的过滤器？`}
-        description="卸载后可在过滤器方案里重新安装。"
+        title={t("manager.dialogs.uninstallTitle", { name: scheme?.name ?? "" })}
+        description={t("manager.dialogs.uninstallDesc")}
         size="sm"
         footer={
           <>
             <Button disabled={busy} onClick={closeDialog}>
-              取消
+              {t("common.actions.cancel")}
             </Button>
             <Button variant="danger" disabled={busy} onClick={() => void confirm()}>
-              确认卸载
+              {t("manager.dialogs.confirmUninstall")}
             </Button>
           </>
         }
@@ -95,22 +97,22 @@ export function SchemeDialogs() {
           if (!open) closeDialog();
         }}
         busy={busy}
-        title={`删除「${scheme?.name ?? ""}」？`}
-        description="删除后无法恢复。"
+        title={t("manager.dialogs.removeTitle", { name: scheme?.name ?? "" })}
+        description={t("manager.dialogs.removeDesc")}
         size="sm"
         footer={
           <>
             <Button disabled={busy} onClick={closeDialog}>
-              取消
+              {t("common.actions.cancel")}
             </Button>
             <Button variant="danger" disabled={busy} onClick={() => void confirm()}>
-              确认删除
+              {t("common.actions.confirmDelete")}
             </Button>
           </>
         }
       >
         {scheme?.installed && (
-          <Switch label="同时删除游戏里的过滤器文件" checked={removeFile} disabled={busy} onCheckedChange={(checked) => patch({ removeFile: checked })} />
+          <Switch label={t("manager.dialogs.removeFileSwitch")} checked={removeFile} disabled={busy} onCheckedChange={(checked) => patch({ removeFile: checked })} />
         )}
         {error && (
           <p role="alert" className="text-sm text-ember">
@@ -125,15 +127,15 @@ export function SchemeDialogs() {
           if (!open) closeImport();
         }}
         busy={busy}
-        title="导入分享码"
-        description="粘贴分享码后，会在这里创建一个新的本地方案。"
+        title={t("manager.dialogs.importShareTitle")}
+        description={t("manager.dialogs.importShareDesc")}
         footer={
           <>
             <Button disabled={busy} onClick={closeImport}>
-              取消
+              {t("common.actions.cancel")}
             </Button>
             <Button variant="primary" type="submit" form="scheme-import" disabled={busy || !library || !shareCode.trim()}>
-              导入方案
+              {t("manager.dialogs.importAction")}
             </Button>
           </>
         }
@@ -146,18 +148,18 @@ export function SchemeDialogs() {
           }}
           className="grid gap-4"
         >
-          <Field label="分享码">
+          <Field label={t("manager.dialogs.shareCodeLabel")}>
             <Textarea
               required
               className="min-h-28 font-mono text-xs"
-              placeholder="粘贴 POE2F 开头的分享码"
+              placeholder={t("manager.dialogs.shareCodePlaceholder")}
               maxLength={1404096}
               value={shareCode}
               disabled={busy}
               onChange={(event) => patch({ shareCode: event.target.value })}
             />
           </Field>
-          <Field label="导入名称" hint="留空则使用分享码里的名称。">
+          <Field label={t("manager.dialogs.importNameLabel")} hint={t("manager.dialogs.importNameHint")}>
             <Input maxLength={80} value={importName} disabled={busy} onChange={(event) => patch({ importName: event.target.value })} />
           </Field>
           {error && (
@@ -174,16 +176,16 @@ export function SchemeDialogs() {
           if (!open) patch({ importTarget: null, managerError: "" });
         }}
         busy={busy}
-        title={`导入到${importTarget ? SERVER_LABELS[importTarget.server] : ""}`}
+        title={t("manager.dialogs.importTargetTitle", { server: importTarget ? getServerLabel(importTarget.server, locale) : "" })}
         description={importName.trim() || importTarget?.name}
         size="sm"
         footer={
           <>
             <Button disabled={busy} onClick={() => patch({ importTarget: null, managerError: "" })}>
-              取消
+              {t("common.actions.cancel")}
             </Button>
             <Button variant="primary" disabled={busy} onClick={() => importTarget && void importShare(importTarget.server, importLeague)}>
-              导入方案
+              {t("manager.dialogs.importAction")}
             </Button>
           </>
         }
@@ -202,13 +204,13 @@ export function SchemeDialogs() {
               <ImportLeagueField
                 catalog={importTarget.catalog}
                 value={importLeague}
-                hint="分享码里的赛季在目标服务器不存在，将改用所选赛季。"
+                hint={t("manager.dialogs.importShareLeagueHint")}
                 onChange={(value) => patch({ importLeague: value })}
               />
             ) : (
               <p className="text-sm text-ink-muted">
-                {importTarget.league ? `赛季：${importTarget.league}` : "待选赛季"}
-                {importTarget.gameVersion ? `（${importTarget.gameVersion}）` : ""}
+                {importTarget.league ? t("manager.dialogs.leagueDisplay", { league: importTarget.league }) : t("manager.list.pendingLeague")}
+                {importTarget.gameVersion ? ` (${importTarget.gameVersion})` : ""}
               </p>
             )}
             {importTarget.description && (
@@ -228,19 +230,19 @@ export function SchemeDialogs() {
         onOpenChange={(open) => {
           if (!open) patch({ shareOutput: "" });
         }}
-        title="手动复制分享码"
-        description="无法访问剪贴板。请复制下面的分享码发给对方。"
+        title={t("manager.dialogs.manualShareTitle")}
+        description={t("manager.dialogs.manualShareDesc")}
         footer={
           <>
-            <Button onClick={() => patch({ shareOutput: "" })}>关闭</Button>
+            <Button onClick={() => patch({ shareOutput: "" })}>{t("common.actions.close")}</Button>
             <Button variant="primary" onClick={() => void copyShare()}>
               <Copy aria-hidden="true" />
-              复制
+              {t("common.actions.copy")}
             </Button>
           </>
         }
       >
-        <Textarea aria-label="分享码" className="min-h-40 font-mono text-xs" value={shareOutput} readOnly onFocus={(event) => event.currentTarget.select()} />
+        <Textarea aria-label={t("manager.dialogs.shareCodeLabel")} className="min-h-40 font-mono text-xs" value={shareOutput} readOnly onFocus={(event) => event.currentTarget.select()} />
       </ConfirmDialog>
     </>
   );

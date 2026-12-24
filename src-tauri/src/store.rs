@@ -4,6 +4,7 @@ mod package;
 use crate::{
     base_filter::{self, BaseFilter, Baseline},
     engine::{self, Result},
+    i18n::{self, UiLocale},
     market,
     share_code::{self, DecodedShare, Share},
 };
@@ -37,6 +38,14 @@ pub struct Installed {
     pub market_captured_at: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SchemeStatusKind {
+    Ok,
+    Error,
+    Stale,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scheme {
@@ -48,6 +57,8 @@ pub struct Scheme {
     pub auto_refresh: bool,
     pub installed: Option<Installed>,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "statusKind")]
+    pub status_kind: Option<SchemeStatusKind>,
     #[serde(default)]
     sounds: BTreeMap<String, String>,
 }
@@ -80,6 +91,16 @@ impl Scheme {
     pub fn league(&self) -> &str {
         self.profile["league"].as_str().unwrap_or("Standard")
     }
+
+    pub fn set_status(&mut self, kind: Option<SchemeStatusKind>, status: impl Into<String>) {
+        self.status = status.into();
+        self.status_kind = if self.status.is_empty() { None } else { kind };
+    }
+
+    pub fn clear_status(&mut self) {
+        self.status.clear();
+        self.status_kind = None;
+    }
 }
 
 fn default_true() -> bool {
@@ -95,6 +116,8 @@ pub struct Settings {
     pub filter_directory: Option<PathBuf>,
     #[serde(default = "default_true")]
     pub auto_update: bool,
+    #[serde(default)]
+    pub locale: UiLocale,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -153,6 +176,7 @@ impl Default for Library {
                 paused: false,
                 filter_directory: None,
                 auto_update: true,
+                locale: UiLocale::default(),
             },
             tencent_settings: RefreshSettings::default(),
             server: Server::default(),
@@ -232,12 +256,13 @@ pub fn filter_zip(name: &str, filter: &str, sounds: BTreeMap<String, Vec<u8>>) -
 
 /// Check permissions with the same kind of temporary file used for atomic writes.
 pub fn writable_directory(path: &Path) -> Result<PathBuf> {
+    let locale = i18n::current_locale();
     if !path.is_absolute() || !path.is_dir() {
-        return Err(format!("请选择已存在的绝对目录: {}", path.display()));
+        return Err(i18n::err_dir_not_abs(locale, &path.display().to_string()));
     }
     let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
     tempfile::NamedTempFile::new_in(&path)
-        .map_err(|e| format!("目录不可写 {}: {e}", path.display()))?;
+        .map_err(|e| i18n::err_dir_not_writable(locale, &path.display().to_string(), &e.to_string()))?;
     Ok(path)
 }
 
@@ -307,7 +332,7 @@ pub(crate) fn valid_windows_name(name: &str) -> bool {
 pub(crate) fn scheme_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.encode_utf16().count() > 80 || !valid_windows_name(name) {
-        return Err("方案名需要 1–80 个字符，且能用作 Windows 文件名".into());
+        return Err(i18n::err_scheme_name_invalid(i18n::current_locale()).into());
     }
     Ok(name.to_owned())
 }
@@ -316,7 +341,7 @@ pub(crate) fn scheme_name(name: &str) -> Result<String> {
 pub(crate) fn scheme_description(raw: &str) -> Result<String> {
     let description = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if description.chars().count() > 200 || description.chars().any(char::is_control) {
-        return Err("描述最多 200 个字符，且不含控制字符".into());
+        return Err(i18n::err_scheme_desc_invalid(i18n::current_locale()).into());
     }
     Ok(description)
 }
@@ -545,6 +570,7 @@ impl Store {
             auto_refresh: true,
             installed: None,
             status: String::new(),
+            status_kind: None,
             sounds: BTreeMap::new(),
         };
         self.check_unique(library, scheme.server(), &scheme.name, None)?;
@@ -553,18 +579,15 @@ impl Store {
     }
 
     pub fn duplicate(&self, library: &mut Library, id: &str) -> Result<String> {
+        let locale = i18n::current_locale();
         let mut scheme = Self::get(library, id)?.clone();
         let base: String = scheme.name.chars().take(30).collect();
-        let mut number = 1;
+        let mut number = 1u32;
         loop {
-            let candidate = format!(
-                "{} 副本{}",
-                base,
-                if number == 1 {
-                    String::new()
-                } else {
-                    format!(" {number}")
-                }
+            let candidate = i18n::duplicate_name(
+                locale,
+                &base,
+                if number == 1 { None } else { Some(number) },
             );
             if self
                 .check_unique(library, scheme.server(), &candidate, None)
@@ -577,7 +600,7 @@ impl Store {
         }
         scheme.id = Uuid::new_v4().to_string();
         scheme.installed = None;
-        scheme.status.clear();
+        scheme.clear_status();
         let id = scheme.id.clone();
         library.schemes.push(scheme);
         self.persist(library)?;
@@ -589,7 +612,7 @@ impl Store {
             .schemes
             .iter()
             .find(|item| item.id == id)
-            .ok_or_else(|| "方案不存在".into())
+            .ok_or_else(|| i18n::err_scheme_not_found(i18n::current_locale()).into())
     }
 
     pub fn get_mut<'a>(library: &'a mut Library, id: &str) -> Result<&'a mut Scheme> {
@@ -597,7 +620,7 @@ impl Store {
             .schemes
             .iter_mut()
             .find(|item| item.id == id)
-            .ok_or_else(|| "方案不存在".into())
+            .ok_or_else(|| i18n::err_scheme_not_found(i18n::current_locale()).into())
     }
 
     fn check_unique(
@@ -612,7 +635,7 @@ impl Store {
                 && Some(scheme.id.as_str()) != id
                 && paths_same(&scheme.name, name)
         }) {
-            return Err("已有同名方案，请选择其他名称".into());
+            return Err(i18n::err_scheme_duplicate_name(i18n::current_locale()).into());
         }
         Ok(())
     }
@@ -659,7 +682,7 @@ impl Store {
         if scheme.profile["baseFilter"] != profile["baseFilter"]
             || scheme.profile["baseFilterHint"] != profile["baseFilterHint"]
         {
-            scheme.status.clear();
+            scheme.clear_status();
         }
         scheme.profile = profile;
         scheme.description = description;
@@ -676,8 +699,8 @@ impl Store {
         let (regenerated, error) = match self.install(&mut *scheme, market, None) {
             Ok(()) => (true, None),
             Err(reason) => {
-                scheme.status =
-                    format!("已保存，重新生成失败，游戏继续使用上一次的过滤器 · {reason}");
+                let msg = i18n::status_save_regen_failed(i18n::current_locale(), &reason);
+                scheme.set_status(Some(SchemeStatusKind::Error), msg);
                 (false, Some(scheme.status.clone()))
             }
         };
@@ -717,14 +740,17 @@ impl Store {
                     let from = Self::filter_path(&installed.directory, &installed.name)?;
                     let to = Self::filter_path(&installed.directory, &next)?;
                     if !paths_same(&installed.name, &next) && to.exists() {
-                        return Err("游戏目录已有同名过滤器，请改用其他方案名".into());
+                        return Err(i18n::err_game_dir_conflict(i18n::current_locale()).into());
                     }
                     move_file(&from, &to)?;
                     renamed = Some((from, to));
                     installed.name = next;
                 } else {
                     scheme.installed = None;
-                    scheme.status = "原过滤器已不存在，请重新安装".into();
+                    scheme.set_status(
+                        Some(SchemeStatusKind::Stale),
+                        i18n::status_original_filter_missing(i18n::current_locale()),
+                    );
                 }
             }
         }
@@ -772,7 +798,7 @@ impl Store {
         let scheme = Self::get_mut(library, id)?;
         let removed = Self::remove_installed(scheme.installed.as_ref())?;
         scheme.installed = None;
-        scheme.status.clear();
+        scheme.clear_status();
         self.persist_removal(library, removed)
     }
 
@@ -974,11 +1000,17 @@ impl Store {
             let baseline = self.load_baseline(base)?;
             self.prepare_sounds(&baseline.text, &baseline.text, Some(&baseline), Some(&updated))?;
         }
-        updated.status = if install {
-            format!("基础过滤器已更新至 {version} · {}", updated.status)
+        let locale = i18n::current_locale();
+        if install {
+            let inner = updated.status.clone();
+            let kind = updated.status_kind.or(Some(SchemeStatusKind::Ok));
+            updated.set_status(kind, i18n::status_base_updated(locale, version, &inner));
         } else {
-            format!("基础过滤器已就绪 · {version}")
-        };
+            updated.set_status(
+                Some(SchemeStatusKind::Ok),
+                i18n::status_base_ready(locale, version),
+            );
+        }
         *scheme = updated;
         Ok(())
     }
@@ -1347,7 +1379,7 @@ impl Store {
             return Err((*reason).into());
         }
         if result["safetyReport"]["passed"] != true {
-            return Err("规则未通过安全检查，请先查看预览报告".into());
+            return Err(i18n::err_safety_check_failed(i18n::current_locale()).into());
         }
         let market_issue = result["marketIssue"].as_str().map(str::to_owned);
         let text = result["filterFile"].as_str().ok_or("过滤器正文缺失")?;
@@ -1378,7 +1410,7 @@ impl Store {
         }
         match fs::read(&path) {
             Ok(bytes) if digest(&bytes) == installed.sha256 => Ok(Some(bytes)),
-            Ok(_) => Err("游戏目录中的过滤器已被外部修改，已保留该文件".into()),
+            Ok(_) => Err(i18n::err_external_modified(i18n::current_locale()).into()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
@@ -1446,7 +1478,7 @@ impl Store {
             None => None,
         };
         if previous.is_none() && output.exists() {
-            return Err("游戏目录已有同名过滤器，请改用其他方案名".into());
+            return Err(i18n::err_game_dir_conflict(i18n::current_locale()).into());
         }
         for (name, bytes) in assets {
             let path = directory.join(name);
@@ -1477,10 +1509,13 @@ impl Store {
             sha256: digest(filter.as_bytes()),
             market_captured_at,
         });
-        scheme.status = match market_issue {
-            Some(reason) => format!("已按普通规则安装（价格规则暂未生效）· {reason}"),
-            None => String::new(),
-        };
+        match market_issue {
+            Some(reason) => scheme.set_status(
+                Some(SchemeStatusKind::Stale),
+                i18n::status_installed_without_market(i18n::current_locale(), &reason),
+            ),
+            None => scheme.clear_status(),
+        }
         Ok(())
     }
 }
@@ -3328,5 +3363,31 @@ mod tests {
             .as_array()
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn persists_settings_locale_and_serializes_status_kind() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = fixture(temp.path());
+        let mut library = store.load().unwrap();
+        assert_eq!(library.settings.locale, UiLocale::ZhCn);
+
+        library.settings.locale = UiLocale::EnUs;
+        store.persist(&library).unwrap();
+        let reloaded = store.load().unwrap();
+        assert_eq!(reloaded.settings.locale, UiLocale::EnUs);
+
+        let id = store
+            .add(&mut library, "StatusCheck", "", profile(&store), BTreeMap::new())
+            .unwrap();
+        let scheme = Store::get_mut(&mut library, &id).unwrap();
+        assert_eq!(scheme.status_kind, None);
+        scheme.set_status(Some(SchemeStatusKind::Error), "failed");
+        let serialized = serde_json::to_value(&*scheme).unwrap();
+        assert_eq!(serialized["statusKind"], "error");
+        scheme.set_status(Some(SchemeStatusKind::Stale), "stale");
+        assert_eq!(serde_json::to_value(&*scheme).unwrap()["statusKind"], "stale");
+        scheme.clear_status();
+        assert!(serde_json::to_value(&*scheme).unwrap().get("statusKind").is_none());
     }
 }

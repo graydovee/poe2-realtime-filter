@@ -1,13 +1,15 @@
 import data055 from "../data/versions/0.5.5/stash-regex.json";
 import data100 from "../data/versions/1.0.0/stash-regex.json";
-import type { GameServer } from "./types";
+import { REGEX_ITEM_LABELS_BY_LOCALE, REGEX_LOCALE_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
+import type { GameServer, Locale } from "./types";
 import { CURRENT_GAME_VERSION, resolveGameVersion, type GameVersion } from "./versions";
 
 /** 地图碑牌工具支持的两类物品。 */
 export type RegexItem = "waystone" | "tablet";
 
-/** 正则用的语言：国际服是繁中 `tw`，腾讯服是简中 `cn`。 */
-export type RegexLocale = "tw" | "cn";
+/** 正则用的客户端语言：简中 `cn`、繁中 `tw`、英文 `us`。 */
+export type RegexLocale = Locale;
 
 /** 每种语言各一份的值。 */
 export type Localized<T = string> = Record<RegexLocale, T>;
@@ -48,7 +50,7 @@ export type TabletProps = {
 };
 
 type RegexItemData<P> = {
-  domains: Array<{ key: string; label: string }>;
+  domains: Array<{ key: string; label: string | Localized }>;
   props: P;
   mods: RegexMod[];
 };
@@ -74,8 +76,24 @@ export const STASH_REGEX_DATA = DATA_BY_VERSION[CURRENT_GAME_VERSION];
 export const REGEX_ITEMS: StashRegexItems = STASH_REGEX_DATA.items;
 export const REGEX_ITEM_LABELS: Record<RegexItem, string> = { waystone: "换界石", tablet: "碑牌" };
 
+export function getRegexItemLabel(item: RegexItem, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(REGEX_ITEM_LABELS_BY_LOCALE, uiLocale)[item];
+}
+
+export function getRegexDomainLabel(
+  domain: { key: string; label: string | Localized },
+  locale: RegexLocale = "cn",
+): string {
+  if (typeof domain.label === "string") return domain.label;
+  return domain.label[locale] ?? domain.label.cn ?? domain.key;
+}
+
 export function regexLocale(server: GameServer | undefined): RegexLocale {
   return server === "tencent" ? "cn" : "tw";
+}
+
+export function defaultRegexLocale(uiLocale: UiLocale = DEFAULT_UI_LOCALE): RegexLocale {
+  return uiLocaleToCatalogLocale(uiLocale);
 }
 
 const buildIndex = (items: StashRegexItems) =>
@@ -95,4 +113,8 @@ export function regexMod(item: RegexItem, id: string, versionOrLeague?: string |
   return MOD_INDEXES_BY_VERSION[resolveGameVersion(versionOrLeague)][item].get(id);
 }
 
-export const REGEX_LOCALE_LABELS: Record<RegexLocale, string> = { tw: "国际服 繁中", cn: "腾讯服 简中" };
+export const REGEX_LOCALE_LABELS: Record<RegexLocale, string> = { tw: "国际服 繁中", cn: "腾讯服 简中", us: "English" };
+
+export function getRegexLocaleLabel(regexLoc: RegexLocale, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(REGEX_LOCALE_LABELS_BY_LOCALE, uiLocale)[regexLoc];
+}

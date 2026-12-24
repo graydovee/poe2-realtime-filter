@@ -7,8 +7,10 @@ import { toast } from "sonner";
 import { blockKey, conditionLineIssue, MAX_CONDITIONS } from "../../../lib/base-overlays";
 import { describeEffects, describeIcon } from "../../../lib/effect-labels";
 import { customSoundOptions } from "../../../lib/sound-library";
+import type { UiLocale } from "../../../lib/i18n/locale";
 import type { BaseOverlay, RuleEffects, RuleFont } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
 import { useAppStore } from "../../state/store";
 import { Alert } from "../ui/alert";
@@ -24,26 +26,27 @@ const conditionField = (line: string) => /^([A-Za-z]+)\b/.exec(line.trim())?.[1]
 /** 特效的七项：光柱、地图图标、字号、三种颜色和音效。 */
 type EffectFieldKey = "beam" | "icon" | "fontSize" | "textColor" | "borderColor" | "backgroundColor" | "sound";
 
-const COLORS = [
-  ["textColor", "文字颜色"],
-  ["borderColor", "边框颜色"],
-  ["backgroundColor", "背景颜色"],
-] as const;
+const COLOR_KEYS = ["textColor", "borderColor", "backgroundColor"] as const;
 
 /** 没写的那一项，占位文字里写基础规则现在的值。 */
-function inheritedText(original: RuleEffects, key: EffectFieldKey): string {
+function inheritedText(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  locale: UiLocale,
+  original: RuleEffects,
+  key: EffectFieldKey,
+): string {
   const font = original.font ?? {};
-  const sound = original.sound ? (original.sound.type === "builtin" ? `内置音效 ${original.sound.id}` : original.sound.fileName) : "";
+  const sound = original.sound ? (original.sound.type === "builtin" ? t("editor.baseRule.builtinSound", { id: original.sound.id }) : original.sound.fileName) : "";
   const value = {
-    beam: original.beam ? describeEffects({ beam: original.beam }) : "",
-    icon: original.icon ? describeIcon(original.icon) : "",
-    fontSize: font.fontSize ? `${font.fontSize} 号` : "",
+    beam: original.beam ? describeEffects({ beam: original.beam }, locale) : "",
+    icon: original.icon ? describeIcon(original.icon, locale) : "",
+    fontSize: font.fontSize ? t("editor.baseRule.fontSize", { size: font.fontSize }) : "",
     textColor: font.textColor ?? "",
     borderColor: font.borderColor ?? "",
     backgroundColor: font.backgroundColor ?? "",
     sound,
   }[key];
-  return value ? `基础规则：${value}` : "基础规则未设置";
+  return value ? t("editor.baseRule.inheritedValue", { value }) : t("editor.baseRule.inheritedNone");
 }
 
 /**
@@ -51,6 +54,7 @@ function inheritedText(original: RuleEffects, key: EffectFieldKey): string {
  * 或者一处失效的修改，只能查看、启停和删除。
  */
 export function BaseRuleEditor() {
+  const { t, locale } = useI18n();
   const activeBase = useAppStore((state) => state.activeBase);
   const baseRules = useAppStore((state) => state.baseRules);
   const baseRulesError = useAppStore((state) => state.baseRulesError);
@@ -79,24 +83,24 @@ export function BaseRuleEditor() {
   const editingNow = editing && editsOn;
   const reading = activeBase?.kind === "rule" && !baseRules && !baseRulesError;
   if (!rule && !stale) {
-    return reading ? <p role="status" className="px-1 py-6 text-center text-sm text-ink-muted">正在读取基础过滤器的规则…</p> : null;
+    return reading ? <p role="status" className="px-1 py-6 text-center text-sm text-ink-muted">{t("editor.baseRule.reading")}</p> : null;
   }
 
   const conditions = view?.conditions ?? stale?.conditions ?? [];
-  const name = rule?.label ?? "失效的修改";
+  const name = rule?.label ?? t("editor.baseRuleList.staleName");
   const ruleIndex = rule?.index;
 
   /** 条件输入框里的草稿：每一行都没有格式问题时才写进方案。 */
   const commit = (next: string[]) => {
     setDraft(next);
-    if (ruleIndex !== undefined && next.every((line) => !conditionLineIssue(line))) {
+    if (ruleIndex !== undefined && next.every((line) => !conditionLineIssue(line, locale))) {
       editBaseRule(ruleIndex, { conditionLines: next.map((line) => line.trim()) });
     }
   };
   // 总开关关闭时各项按没写显示，占位文字是基础规则现在的值。
   const effects: RuleEffects = editsOn ? edit?.effects ?? {} : {};
   const font = effects.font ?? {};
-  const inherited = (key: EffectFieldKey) => (rule ? inheritedText(rule.effects, key) : "");
+  const inherited = (key: EffectFieldKey) => (rule ? inheritedText(t as never, locale, rule.effects, key) : "");
   const reset = (key: EffectFieldKey) => {
     if (ruleIndex === undefined || !edit) return;
     const next = { ...edit.effects };
@@ -128,7 +132,7 @@ export function BaseRuleEditor() {
   };
   const remove = (overlay: BaseOverlay) => {
     removeOverlay(overlay.id);
-    toast("已删除这处修改", { action: { label: "撤销", onClick: undoRemoveOverlay } });
+    toast(t("editor.baseRuleList.deletedEdit"), { action: { label: t("editor.rules.undo"), onClick: undoRemoveOverlay } });
   };
 
   return (
@@ -145,93 +149,93 @@ export function BaseRuleEditor() {
         </span>
         <div className="min-w-0 flex-1 basis-40">
           <h2 id={titleId} className="truncate text-sm font-semibold text-ink">{name}</h2>
-          <p className="truncate text-xs text-ink-muted">{rule?.section || "基础过滤器规则"}</p>
+          <p className="truncate text-xs text-ink-muted">{rule?.section || t("editor.baseRule.sectionDefault")}</p>
         </div>
         {stale ? (
           <>
-            <Badge tone="ember">已失效</Badge>
+            <Badge tone="ember">{t("editor.baseRuleList.invalidBadge")}</Badge>
             {editsOn && (
-              <IconButton label="删除这处修改" variant="danger" size="icon-sm" onClick={() => remove(stale)}>
+              <IconButton label={t("editor.baseRuleList.deleteEdit")} variant="danger" size="icon-sm" onClick={() => remove(stale)}>
                 <Trash2 aria-hidden="true" className="size-3.5" />
               </IconButton>
             )}
           </>
         ) : edit ? (
           <>
-            <Badge tone="muted">基础</Badge>
-            <Badge tone={editOn ? "gold" : "muted"}>{editOn ? "已修改" : "已关闭"}</Badge>
-            <Switch checked={edit.enabled} disabled={!editsOn} onCheckedChange={(enabled) => updateOverlay(edit.id, { enabled })} label="启用这处修改" />
+            <Badge tone="muted">{t("editor.baseRuleList.base")}</Badge>
+            <Badge tone={editOn ? "gold" : "muted"}>{editOn ? t("editor.baseRuleList.modified") : t("editor.baseRuleList.closed")}</Badge>
+            <Switch checked={edit.enabled} disabled={!editsOn} onCheckedChange={(enabled) => updateOverlay(edit.id, { enabled })} label={t("editor.baseRule.enableEdit")} />
             {editsOn && (
-              <IconButton label="还原这条规则" size="icon-sm" onClick={() => remove(edit)}>
+              <IconButton label={t("editor.baseRule.restoreRule")} size="icon-sm" onClick={() => remove(edit)}>
                 <Undo2 aria-hidden="true" className="size-3.5" />
               </IconButton>
             )}
           </>
         ) : (
-          <Badge tone="muted">基础</Badge>
+          <Badge tone="muted">{t("editor.baseRuleList.base")}</Badge>
         )}
       </header>
 
       {rule && !editsOn && (
         <Alert tone="muted" className="mt-3">
-          基础规则修改已关闭，这条规则按基础过滤器原样生效。要修改它，先点标题栏的「基础规则修改：关」。
+          {t("editor.baseRule.editsClosedNotice")}
         </Alert>
       )}
 
       {stale && (
         <Alert tone="ember" className="mt-3">
-          {`这处修改不生效，方案照常生成。${baseRules?.overlays[stale.id]?.state === "invalid" ? (baseRules.overlays[stale.id] as { reason: string }).reason : "当前基础过滤器里找不到它对应的规则。"}`}
+          {t("editor.baseRule.staleNotice", { reason: baseRules?.overlays[stale.id]?.state === "invalid" ? (baseRules.overlays[stale.id] as { reason: string }).reason : t("editor.baseRule.staleNoRule") })}
         </Alert>
       )}
 
       <section aria-labelledby={conditionsId} className="space-y-3 p-1 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 id={conditionsId} className="text-xs font-semibold tracking-wide text-ink-muted">匹配条件</h3>
+          <h3 id={conditionsId} className="text-xs font-semibold tracking-wide text-ink-muted">{t("editor.baseRule.conditionsTitle")}</h3>
           {rule && (editingNow ? (
             <div className="flex flex-wrap items-center gap-1">
               <Button size="sm" variant="ghost" disabled={draft.length >= MAX_CONDITIONS} onClick={() => commit([...draft, ""])}>
-                <Plus aria-hidden="true" />添加条件
+                <Plus aria-hidden="true" />{t("editor.baseRule.addCondition")}
               </Button>
               {edit?.conditionLines !== undefined && (
-                <Button size="sm" variant="ghost" onClick={() => editBaseRule(rule.index, { conditionLines: undefined })}>恢复原条件</Button>
+                <Button size="sm" variant="ghost" onClick={() => editBaseRule(rule.index, { conditionLines: undefined })}>{t("editor.baseRule.restoreOriginal")}</Button>
               )}
-              <Button size="sm" disabled={draft.some((line) => conditionLineIssue(line))} onClick={() => setEditing(false)}>完成</Button>
+              <Button size="sm" disabled={draft.some((line) => conditionLineIssue(line, locale))} onClick={() => setEditing(false)}>{t("editor.baseRule.done")}</Button>
             </div>
           ) : editsOn ? (
             <Button size="sm" onClick={() => { setDraft([...conditions]); setEditing(true); }}>
-              <PenLine aria-hidden="true" />修改条件
+              <PenLine aria-hidden="true" />{t("editor.baseRule.editConditions")}
             </Button>
           ) : null)}
         </div>
         <div className="rounded-md border border-line bg-surface-2/70 p-3">
           {conditions.length === 0 && !editingNow ? (
-            <p className="text-xs leading-relaxed text-ink-muted">没有条件，这条规则匹配所有物品。</p>
+            <p className="text-xs leading-relaxed text-ink-muted">{t("editor.baseRule.noConditions")}</p>
           ) : editingNow ? (
             <div className="space-y-2">
               {draft.map((line, index) => {
-                const issue = conditionLineIssue(line);
+                const issue = conditionLineIssue(line, locale);
                 const field = conditionField(line);
                 const unused = !issue && rule && field && !baseRules?.conditionNames.includes(field.toLowerCase());
                 return (
                   <div key={index} className="flex flex-col gap-1">
                     <div className="flex gap-2">
                       <Input
-                        aria-label={`第 ${index + 1} 行条件`}
+                        aria-label={t("editor.baseRule.conditionAria", { index: index + 1 })}
                         aria-invalid={issue ? true : undefined}
                         className="font-mono"
                         value={line}
                         onChange={(event) => commit(draft.map((entry, at) => (at === index ? event.target.value : entry)))}
                       />
-                      <IconButton label={`删除第 ${index + 1} 行条件`} size="icon-sm" onClick={() => commit(draft.filter((_, at) => at !== index))}>
+                      <IconButton label={t("editor.baseRule.deleteConditionAria", { index: index + 1 })} size="icon-sm" onClick={() => commit(draft.filter((_, at) => at !== index))}>
                         <X aria-hidden="true" className="size-3.5" />
                       </IconButton>
                     </div>
                     {issue && <p role="alert" className="text-xs leading-relaxed text-ember">{issue}</p>}
-                    {!issue && unused && <p className="text-xs leading-relaxed text-gold-bright">基础过滤器里没有用到条件「{field}」，请确认拼写。</p>}
+                    {!issue && unused && <p className="text-xs leading-relaxed text-gold-bright">{t("editor.baseRule.unusedCondition", { field })}</p>}
                   </div>
                 );
               })}
-              {draft.length === 0 && <p className="text-xs leading-relaxed text-ember">没有条件时，这条规则匹配所有物品。</p>}
+              {draft.length === 0 && <p className="text-xs leading-relaxed text-ember">{t("editor.baseRule.noConditionsWarn")}</p>}
             </div>
           ) : (
             <ul className="space-y-0.5 font-mono text-xs leading-relaxed text-ink">
@@ -243,7 +247,7 @@ export function BaseRuleEditor() {
         </div>
         {rule && !editingNow && (
           <p className="text-xs leading-relaxed text-ink-muted">
-            {editsOn ? "条件是基础过滤器原本的写法。改过的条件整组替换原来的，规则在列表里的位置不变。" : "这是基础过滤器原本的写法。"}
+            {editsOn ? t("editor.baseRule.conditionsHintEdit") : t("editor.baseRule.conditionsHintReadonly")}
           </p>
         )}
       </section>
@@ -252,16 +256,16 @@ export function BaseRuleEditor() {
         <>
           {view.hidden && (
             <p className="border-y border-line bg-ember/6 px-1 py-2 text-xs leading-relaxed text-ember">
-              这条规则会隐藏命中的物品；隐藏物品在游戏内按住 Alt 仍可见，所以下面的特效照样会生效。
+              {t("editor.rule.hiddenNote")}
             </p>
           )}
-          <section aria-label="显示与特效" className="p-1 pt-4">
+          <section aria-label={t("editor.rule.displayEffects")} className="p-1 pt-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-xs font-semibold tracking-wide text-ink-muted">显示与特效</h3>
-              <Switch checked={view.hidden} disabled={!editsOn} onCheckedChange={(hidden) => editBaseRule(rule.index, { hidden })} label="隐藏物品" />
+              <h3 className="text-xs font-semibold tracking-wide text-ink-muted">{t("editor.rule.displayEffects")}</h3>
+              <Switch checked={view.hidden} disabled={!editsOn} onCheckedChange={(hidden) => editBaseRule(rule.index, { hidden })} label={t("editor.rule.hideItems")} />
             </div>
             <p className="mb-3 text-xs leading-relaxed text-ink-muted">
-              {editsOn ? "留空的项沿用基础规则，占位文字是它现在的值；改过的项可以逐项恢复。" : "这是基础规则现在的显示和特效。"}
+              {editsOn ? t("editor.baseRule.effectsHint") : t("editor.baseRule.effectsHintReadonly")}
             </p>
             <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
               <MapIconField
@@ -290,11 +294,11 @@ export function BaseRuleEditor() {
                 disabled={!editsOn}
                 onChange={(fontSize) => editFont({ fontSize })}
               />
-              {COLORS.map(([key, label]) => (
+              {COLOR_KEYS.map((key) => (
                 <RgbColorField
                   key={key}
                   ruleName={name}
-                  label={label}
+                  label={t(`editor.effect.${key}`)}
                   value={font[key]}
                   inherited={inherited(key)}
                   onReset={font[key] !== undefined ? () => reset(key) : undefined}
@@ -319,15 +323,15 @@ export function BaseRuleEditor() {
       )}
 
       {stale && (
-        <section aria-label="这处修改的内容" className="border-t border-line p-1 pt-4">
-          <h3 className="mb-3 text-xs font-semibold tracking-wide text-ink-muted">这处修改的内容</h3>
+        <section aria-label={t("editor.baseRule.editContent")} className="border-t border-line p-1 pt-4">
+          <h3 className="mb-3 text-xs font-semibold tracking-wide text-ink-muted">{t("editor.baseRule.editContent")}</h3>
           <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
-            <dt className="text-ink-muted">显示</dt>
-            <dd className="text-ink">{stale.hidden === undefined ? "不改" : stale.hidden ? "隐藏物品" : "显示物品"}</dd>
-            <dt className="text-ink-muted">条件</dt>
-            <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{stale.conditionLines === undefined ? "不改" : stale.conditionLines.join(" · ")}</dd>
-            <dt className="text-ink-muted">特效</dt>
-            <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{Object.keys(stale.effects).length ? describeEffects(stale.effects) : "不改"}</dd>
+            <dt className="text-ink-muted">{t("editor.baseRule.display")}</dt>
+            <dd className="text-ink">{stale.hidden === undefined ? t("editor.baseRule.noChange") : stale.hidden ? t("editor.baseRule.hideItemsVal") : t("editor.baseRule.showItemsVal")}</dd>
+            <dt className="text-ink-muted">{t("editor.baseRule.conditions")}</dt>
+            <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{stale.conditionLines === undefined ? t("editor.baseRule.noChange") : stale.conditionLines.join(" · ")}</dd>
+            <dt className="text-ink-muted">{t("editor.baseRule.effects")}</dt>
+            <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{Object.keys(stale.effects).length ? describeEffects(stale.effects, locale) : t("editor.baseRule.noChange")}</dd>
           </dl>
         </section>
       )}

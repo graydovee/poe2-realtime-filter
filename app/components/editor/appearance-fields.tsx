@@ -4,17 +4,18 @@ import { useRef, type ReactNode } from "react";
 import { RotateCcw, Upload } from "lucide-react";
 
 import {
-  beamColors,
   beamColorValues,
+  getBeamColors,
+  getMapIconSizes,
   iconParts,
   isMapIconShape,
-  mapIconShapeNames,
+  mapIconShapeName,
   mapIconShapes,
-  mapIconSizes,
   withIconPart,
 } from "../../../lib/effect-labels";
 import type { PresetSound } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { buttonVariants, IconButton } from "../ui/button";
 import { ColorPaletteSelect, ColorPicker } from "../ui/color";
 import { Field } from "../ui/field";
@@ -43,9 +44,10 @@ type FieldProps = {
 
 /** 写了值的一项旁边的「恢复」按钮，回到基础规则的值。 */
 function ResetButton({ name, onClick }: { name: string; onClick?: () => void }) {
+  const { t } = useI18n();
   if (!onClick) return null;
   return (
-    <IconButton label={`恢复基础规则的${name}`} size="icon-sm" onClick={onClick}>
+    <IconButton label={t("editor.fields.restoreBase", { name })} size="icon-sm" onClick={onClick}>
       <RotateCcw aria-hidden="true" className="size-3.5" />
     </IconButton>
   );
@@ -61,32 +63,33 @@ export function BeamField({
   disabled,
   onChange,
 }: FieldProps & { value?: string; onChange: (value?: string) => void }) {
+  const { t, locale } = useI18n();
   const [color = "", modifier = ""] = (value ?? "").split(" ");
   const compose = (next: string, temporary: boolean) => (next ? next + (temporary ? " Temp" : "") : undefined);
   return (
-    <Field label="光柱">
+    <Field label={t("editor.fields.beam")}>
       <div className="flex gap-2">
         <ColorPaletteSelect
           className="min-w-0 flex-1"
-          ariaLabel={`${ruleName} 光柱`}
+          ariaLabel={t("editor.fields.beamAria", { rule: ruleName })}
           value={color}
           onValueChange={(next) => onChange(compose(next, modifier === "Temp"))}
-          colors={beamColors}
+          colors={getBeamColors(locale)}
           placeholder={inherited ?? defaultLabel ?? ""}
-          noneLabel={inherited ? "沿用基础规则" : defaultLabel}
+          noneLabel={inherited ? t("editor.fields.inheritBase") : defaultLabel}
           disabled={disabled}
         />
-        <Tooltip label="物品掉落时光柱只短暂显示">
+        <Tooltip label={t("editor.fields.tempTip")}>
           <div>
             <Switch
               checked={modifier === "Temp"}
               onCheckedChange={(temporary) => onChange(compose(color, temporary))}
-              label="临时"
+              label={t("editor.fields.temp")}
               disabled={disabled || !color}
             />
           </div>
         </Tooltip>
-        <ResetButton name="光柱" onClick={onReset} />
+        <ResetButton name={t("editor.fields.beam")} onClick={onReset} />
       </div>
     </Field>
   );
@@ -103,19 +106,20 @@ export function RgbColorField({
   disabled,
   onChange,
 }: FieldProps & { label: string; value?: string; onChange: (value: string) => void }) {
+  const { t } = useI18n();
   return (
     <Field label={label}>
       <div className="flex gap-2">
         <Input
-          aria-label={`${ruleName} ${label}`}
-          placeholder={`R G B (A)，${inherited ?? defaultLabel ?? ""}`}
+          aria-label={t("editor.fields.colorAria", { rule: ruleName, label })}
+          placeholder={t("editor.fields.rgbPlaceholder", { hint: inherited ?? defaultLabel ?? "" })}
           value={value ?? ""}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
         />
         <ColorPicker
-          ariaLabel={`${ruleName} ${label}调色盘`}
-          tooltip={`${label}调色盘`}
+          ariaLabel={t("editor.fields.paletteAria", { rule: ruleName, label })}
+          tooltip={t("editor.fields.paletteTip", { label })}
           value={value}
           onValueChange={onChange}
           disabled={disabled}
@@ -136,20 +140,21 @@ export function FontSizeField({
   disabled,
   onChange,
 }: FieldProps & { value?: number; onChange: (value?: number) => void }) {
+  const { t } = useI18n();
   return (
-    <Field label="字号" hint="18–45">
+    <Field label={t("editor.fields.fontSize")} hint={t("editor.fields.fontSizeHint")}>
       <div className="flex gap-2">
         <Input
           type="number"
           min={1}
           max={45}
-          aria-label={`${ruleName} 字号`}
+          aria-label={t("editor.fields.fontSizeAria", { rule: ruleName })}
           placeholder={inherited ?? defaultLabel}
           value={value ?? ""}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))}
         />
-        <ResetButton name="字号" onClick={onReset} />
+        <ResetButton name={t("editor.fields.fontSize")} onClick={onReset} />
       </div>
     </Field>
   );
@@ -173,19 +178,21 @@ export function MapIconField({
   onChange: (value: string) => void;
   className?: string;
 }) {
+  const { t, locale } = useI18n();
   const { size, color, shape } = iconParts(value);
   const defaults = { size: "1", color: beamColor ?? "Red", shape: "Star" };
   const edit = (part: "size" | "color" | "shape", next: string) => onChange(withIconPart(value, part, next, defaults));
   const glyphColor = beamColorValues[color ?? ""] ?? "#9a9a9a";
+  const mapIconSizes = getMapIconSizes(locale);
   const shapeOptions = [
-    { value: NONE, label: inherited ? "沿用基础规则" : defaultLabel ?? "" },
+    { value: NONE, label: inherited ? t("editor.fields.inheritBase") : defaultLabel ?? "" },
     ...(shape && !isMapIconShape(shape) ? [{ value: shape, label: shape }] : []),
     ...mapIconShapes.map((name) => ({
       value: name,
       label: (
         <span className="inline-flex items-center gap-1.5">
           <MapIconGlyph shape={name} color={glyphColor} className="size-4 shrink-0" />
-          {mapIconShapeNames[name]}
+          {mapIconShapeName(name, locale)}
         </span>
       ),
     })),
@@ -196,40 +203,40 @@ export function MapIconField({
     <Field
       label={
         <span className="flex min-w-0 items-center justify-between gap-2">
-          地图图标
-          <ResetButton name="地图图标" onClick={onReset} />
+          {t("editor.fields.mapIcon")}
+          <ResetButton name={t("editor.fields.mapIcon")} onClick={onReset} />
         </span>
       }
       hint={inherited}
       className={className}
     >
       <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-3 gap-y-1.5">
-        <Field label="形状">
+        <Field label={t("editor.fields.shape")}>
           <Select
-            ariaLabel={`${ruleName} 地图图标形状`}
+            ariaLabel={t("editor.fields.shapeAria", { rule: ruleName })}
             value={shape ?? NONE}
             onValueChange={(next) => edit("shape", next === NONE ? "" : next)}
             options={shapeOptions}
             disabled={disabled}
           />
         </Field>
-        <Field label="颜色">
+        <Field label={t("editor.fields.color")}>
           <ColorPaletteSelect
-            ariaLabel={`${ruleName} 地图图标颜色`}
+            ariaLabel={t("editor.fields.iconColorAria", { rule: ruleName })}
             value={color ?? ""}
             onValueChange={(next) => edit("color", next)}
-            colors={beamColors}
-            placeholder="先选形状"
+            colors={getBeamColors(locale)}
+            placeholder={t("editor.fields.pickShapeFirst")}
             disabled={disabled || !shape}
           />
         </Field>
-        <Field label="尺寸">
+        <Field label={t("editor.fields.size")}>
           <Select
-            ariaLabel={`${ruleName} 地图图标尺寸`}
+            ariaLabel={t("editor.fields.iconSizeAria", { rule: ruleName })}
             value={size ?? ""}
             onValueChange={(next) => edit("size", next)}
             options={sizeOptions}
-            placeholder="先选形状"
+            placeholder={t("editor.fields.pickShapeFirst")}
             disabled={disabled || !shape}
           />
         </Field>
@@ -264,6 +271,7 @@ export function SoundField({
   /** 下拉下面的提示。 */
   warning?: ReactNode;
 }) {
+  const { t } = useI18n();
   const fileInput = useRef<HTMLInputElement>(null);
   const soundValue = !value
     ? NONE
@@ -278,16 +286,16 @@ export function SoundField({
     ...(value?.type === "custom" && !customOptions.some((option) => option.fileName === value.fileName)
       ? [{ value: CUSTOM_PREFIX + value.fileName, label: value.fileName }]
       : []),
-    { value: PICK_FILE, label: "选择文件" },
+    { value: PICK_FILE, label: t("editor.fields.pickFile") },
   ];
 
   return (
-    <Field label="音效">
+    <Field label={t("editor.fields.sound")}>
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Select
             className="min-w-0 flex-1 basis-40"
-            ariaLabel={`${ruleName} 音效`}
+            ariaLabel={t("editor.fields.soundAria", { rule: ruleName })}
             value={soundValue}
             onValueChange={(next) => {
               if (next === NONE) onChange(undefined);
@@ -303,14 +311,14 @@ export function SoundField({
             options={[
               { value: NONE, label: inherited ?? defaultLabel ?? "" },
               ...(soundValue.startsWith("base:")
-                ? [{ value: soundValue, label: "基础过滤器音效 · " + soundValue.slice(5) }]
+                ? [{ value: soundValue, label: t("editor.fields.baseSound", { file: soundValue.slice(5) }) }]
                 : []),
             ]}
             groups={[
-              { label: "自定义音效", options: customItems },
+              { label: t("editor.fields.customGroup"), options: customItems },
               {
-                label: "内置音效",
-                options: Array.from({ length: 16 }, (_, index) => ({ value: "builtin:" + (index + 1), label: "内置音效 " + (index + 1) })),
+                label: t("editor.fields.builtinGroup"),
+                options: Array.from({ length: 16 }, (_, index) => ({ value: "builtin:" + (index + 1), label: t("editor.fields.builtinItem", { id: index + 1 }) })),
               },
             ]}
             disabled={disabled}
@@ -322,7 +330,7 @@ export function SoundField({
               type="file"
               className="peer sr-only"
               accept="audio/mpeg,audio/wav,audio/ogg"
-              aria-label={`${ruleName} 自定义音效`}
+              aria-label={t("editor.fields.customAria", { rule: ruleName })}
               disabled={disabled}
               onChange={(event) => {
                 onPickFile(event.target.files?.[0]);
@@ -337,10 +345,10 @@ export function SoundField({
               )}
             >
               <Upload aria-hidden="true" />
-              选择文件
+              {t("editor.fields.pickFile")}
             </span>
           </label>
-          <ResetButton name="音效" onClick={onReset} />
+          <ResetButton name={t("editor.fields.sound")} onClick={onReset} />
         </div>
         {warning}
       </div>

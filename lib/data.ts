@@ -8,6 +8,8 @@ import categories100 from "../data/versions/1.0.0/item-categories.json";
 import renames100 from "../data/versions/1.0.0/item-renames.json";
 import rulesData from "../data/default-rules.json";
 import { CLASS_ITEMS_BY_VERSION, deriveCatalogView, projectShareCatalog, type CategoryTreeData, type ClassMatch, type DropMetadata } from "./catalog-view";
+import { STRICTNESS_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { ItemRenamesFile } from "./item-renames";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot, Strictness } from "./types";
 import {
@@ -38,6 +40,10 @@ export const STRICTNESS_LABELS: Record<Strictness, string> = {
   5: "超级严格",
   6: "终极严格",
 };
+
+export function getStrictnessLabel(strictness: Strictness, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(STRICTNESS_LABELS_BY_LOCALE, locale)[strictness];
+}
 
 export const STYLE_LABELS = {
   default: "Classic",
@@ -183,8 +189,21 @@ export function allShareCatalogs() {
   return SUPPORTED_GAME_VERSIONS.map((version) => BUNDLES[version].shareCatalog());
 }
 
-export function defaultRulesFor(versionOrLeague?: string | null): FilterRule[] {
-  return JSON.parse(JSON.stringify(getCatalog(versionOrLeague).defaultRules));
+type RawDefaultRule = FilterRule & { localeNames?: Partial<Record<UiLocale, string>> };
+
+const DEFAULT_RULE_LOCALE_NAMES = new Map<string, Partial<Record<UiLocale, string>>>(
+  (rulesData as { rules: RawDefaultRule[] }).rules
+    .filter((rule) => rule.localeNames)
+    .map((rule) => [rule.id, rule.localeNames!]),
+);
+
+export function defaultRulesFor(versionOrLeague?: string | null, uiLocale: UiLocale = DEFAULT_UI_LOCALE): FilterRule[] {
+  const rules: FilterRule[] = JSON.parse(JSON.stringify(getCatalog(versionOrLeague).defaultRules));
+  if (uiLocale === DEFAULT_UI_LOCALE) return rules;
+  return rules.map((rule) => {
+    const localized = DEFAULT_RULE_LOCALE_NAMES.get(rule.id)?.[uiLocale];
+    return localized ? { ...rule, name: localized } : rule;
+  });
 }
 
 const CURRENT = BUNDLES[CURRENT_GAME_VERSION];

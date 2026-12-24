@@ -6,8 +6,11 @@ import { ChevronDown, Download, FileSearch, FolderOpen, PackageSearch, Trash2 } 
 import { itemLabel as itemName } from "../../../lib/catalog";
 import { displayDirectory, explain, local } from "../../../lib/desktop";
 import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
-import type { BaseFilter } from "../../../lib/types";
-import { DOWNLOAD_CANCELLED, subscribeDownloadProgress, type DownloadProgress } from "../../state/downloads";
+import { formatDate } from "../../../lib/i18n/locale";
+import type { BaseFilter, Locale } from "../../../lib/types";
+import { useI18n } from "../../hooks/use-i18n";
+import { i18n } from "../../i18n";
+import { isDownloadCancelled, subscribeDownloadProgress, type DownloadProgress } from "../../state/downloads";
 import { useAppStore } from "../../state/store";
 import { Alert } from "../ui/alert";
 import { Badge, Chip } from "../ui/badge";
@@ -21,14 +24,11 @@ import { Switch } from "../ui/switch";
 const sources = [{ id: "neversink", name: "NeverSink" }] as const;
 type Source = (typeof sources)[number];
 type Picker = { kind: "scan" } | { kind: "source" } | { kind: "versions"; source: Source };
-/** 方案包导入的副本在这一组里列出。版本名只含字母、数字和 `-._`，不会和它重名。 */
-const IMPORTED_GROUP = "方案包导入";
+/** 方案包导入的副本在这一组里列出，组名用内部标识，显示时再翻译。 */
+const IMPORTED_GROUP = "__imported__";
 /** 扫描结果比方案里存的来源多一个登记时间，只有副本带。 */
 type ScannedFilter = BaseFilter & { registeredAt?: number };
 
-function registeredDate(seconds: number) {
-  return new Date(seconds * 1000).toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
-}
 
 /** 收起时最多展示多少个跳过的物品。 */
 const PREVIEW_LIMIT = 12;
@@ -51,22 +51,22 @@ function filterLocation(base: BaseFilter) {
 function filterSource(base: BaseFilter) {
   switch (base.kind) {
     case "local":
-      return "本地文件";
+      return i18n.t("editor.base.sourceLocal");
     case "subscribed":
-      return base.source === "online" ? "国际服订阅" : "WeGame 订阅";
+      return base.source === "online" ? i18n.t("editor.base.sourceOnline") : i18n.t("editor.base.sourceWegame");
     case "downloaded":
       return `${sources.find((source) => source.id === base.source)?.name ?? base.source} · ${base.version}`;
     case "imported":
-      return "来自方案包";
+      return i18n.t("editor.base.sourceImported");
   }
 }
 
-function itemLabel(id: string) {
+function itemLabel(id: string, locale: Locale) {
   const item = FILTER_ITEMS_BY_ID.get(id);
-  return item ? itemName(item, "cn") : id;
+  return item ? itemName(item, locale) : id;
 }
 
-const CANCELLED_NOTICE = "已取消。可以重新检查，或先用已下载的版本。";
+const cancelledNotice = () => i18n.t("editor.base.cancelledNotice");
 
 function byteSize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.floor(bytes / 1024))} KB`;
@@ -74,17 +74,18 @@ function byteSize(bytes: number) {
 
 /** 检查新版本时的进度说明；正在下载且知道总大小时带百分比。 */
 function downloadStatus(progress: DownloadProgress | null): { text: string; percent?: number } {
-  if (!progress) return { text: "正在连接 GitHub…" };
-  if (progress.state === "checking") return { text: "正在检查 GitHub 上的最新版本…" };
-  if (progress.state === "extracting") return { text: "正在解压…" };
+  if (!progress) return { text: i18n.t("editor.base.connecting") };
+  if (progress.state === "checking") return { text: i18n.t("editor.base.checking") };
+  if (progress.state === "extracting") return { text: i18n.t("editor.base.extracting") };
   const received = byteSize(progress.received);
-  if (progress.total === null || progress.total <= 0) return { text: `正在下载，已收到 ${received}…` };
+  if (progress.total === null || progress.total <= 0) return { text: i18n.t("editor.base.downloadingUnknown", { received }) };
   const percent = Math.min(100, Math.floor((progress.received / progress.total) * 100));
-  return { text: `正在下载 ${received} / ${byteSize(progress.total)}（${percent}%）`, percent };
+  return { text: i18n.t("editor.base.downloading", { received, total: byteSize(progress.total), percent }), percent };
 }
 
 /** 选择基础过滤器的对话框：列出游戏目录和方案包导入的过滤器，或选一个下载来源再选版本。 */
 function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () => void }) {
+  const { t, locale } = useI18n();
   const setBaseFilter = useAppStore((state) => state.setBaseFilter);
   const [picker, setPicker] = useState<Picker>(initial);
   const [options, setOptions] = useState<ScannedFilter[]>([]);
@@ -137,8 +138,8 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
     } catch (cause) {
       if (!current()) return;
       const message = explain(cause);
-      if (message === DOWNLOAD_CANCELLED) {
-        setNotice(CANCELLED_NOTICE);
+      if (isDownloadCancelled(message)) {
+        setNotice(cancelledNotice());
         return;
       }
       setError(message);
@@ -148,7 +149,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
           const cached = await local<BaseFilter[]>("source_filters", { source: source.id, cachedOnly: true });
           if (!current()) return;
           setOptions(cached);
-          if (cached.length) setNotice("请从下方列表选择已下载的版本。");
+          if (cached.length) setNotice(t("editor.base.pickCached"));
         } catch {
           // 保留检查失败的错误信息。
         }
@@ -170,7 +171,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
     setBusy(false);
     setProgress(null);
     setStartedAt(null);
-    setNotice(CANCELLED_NOTICE);
+    setNotice(cancelledNotice());
     try {
       await local("base_download_cancel");
     } catch {
@@ -210,7 +211,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
     else optionGroups.set(version, [option]);
   }
 
-  const title = picker.kind === "scan" ? "选择已有过滤器" : picker.kind === "source" ? "选择下载来源" : picker.source.name;
+  const title = picker.kind === "scan" ? t("editor.base.titleScan") : picker.kind === "source" ? t("editor.base.titleSource") : picker.source.name;
   const checkingRelease = busy && startedAt !== null;
   const status = downloadStatus(progress);
   // 一直没有进展时说明原因，并提醒可以先取消。
@@ -232,7 +233,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
         <DialogHeader
           title={title}
           description={
-            picker.kind === "scan" ? "列出游戏目录里和方案包导入的过滤器。选中后替换当前的。" : undefined
+            picker.kind === "scan" ? t("editor.base.descScan") : undefined
           }
         />
         {picker.kind === "source" ? (
@@ -243,34 +244,34 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
                 void loadSource(source, false);
               }}>
                 <Download aria-hidden="true" />
-                从 {source.name} 下载
+                {t("editor.base.downloadFrom", { name: source.name })}
               </Button>
             ))}
           </div>
         ) : (
           <div className="grid gap-3">
             {picker.kind === "scan" && (
-              <Switch label="隐藏订阅过滤器" checked={hideSubscriptions} onCheckedChange={setHideSubscriptions} />
+              <Switch label={t("editor.base.hideSubscriptions")} checked={hideSubscriptions} onCheckedChange={setHideSubscriptions} />
             )}
             {busy &&
               (checkingRelease ? (
                 <div role="status" aria-live="polite" className="rounded-md border border-line bg-surface-2 px-3 py-2.5">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="min-w-0 text-sm text-ink">{status.text}</span>
-                    <span className="shrink-0 text-xs text-ink-faint tabular-nums">{elapsed} 秒</span>
+                    <span className="shrink-0 text-xs text-ink-faint tabular-nums">{t("editor.base.seconds", { count: elapsed })}</span>
                   </div>
                   {progress?.state === "downloading" && (
-                    <ProgressBar label="下载进度" value={status.percent} className="mt-2 h-1.5 w-full" />
+                    <ProgressBar label={t("editor.base.downloadProgress")} value={status.percent} className="mt-2 h-1.5 w-full" />
                   )}
                   {slow && (
                     <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
-                      GitHub 连接较慢。可以取消后先用已下载的版本，或稍后再试。
+                      {t("editor.base.slowGithub")}
                     </p>
                   )}
                 </div>
               ) : (
                 <p role="status" className="text-sm text-ink-muted">
-                  正在扫描…
+                  {t("editor.base.scanning")}
                 </p>
               ))}
             {error && <Alert tone="ember">{error}</Alert>}
@@ -279,9 +280,9 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
               <p className="text-sm text-ink-muted">
                 {picker.kind === "scan"
                   ? options.length
-                    ? "关闭「隐藏订阅过滤器」以查看订阅文件。"
-                    : "没有找到可用的过滤器。可以选择本地文件，或下载过滤器。"
-                  : "本机没有已下载的版本。点「重新检查」从 GitHub 下载。"}
+                    ? t("editor.base.showSubsHint")
+                    : t("editor.base.noneFound")
+                  : t("editor.base.noDownloaded")}
               </p>
             )}
             {(!busy || checkingRelease) && optionGroups.size > 0 && (
@@ -293,7 +294,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
                     <div key={group}>
                       {group && (
                         <h4 className="mb-2 text-xs font-medium text-ink-muted">
-                          {group === IMPORTED_GROUP ? group : `版本 ${group}`}
+                          {group === IMPORTED_GROUP ? t("editor.base.groupImported") : t("editor.base.versionGroup", { version: group })}
                         </h4>
                       )}
                       <ul className="space-y-1" role="list">
@@ -301,12 +302,12 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
                           const repeated = (names.get(option.name) ?? 0) > 1;
                           const detail =
                             option.kind === "subscribed"
-                              ? option.source === "online" ? "国际服订阅" : "WeGame 订阅"
+                              ? option.source === "online" ? t("editor.base.sourceOnline") : t("editor.base.sourceWegame")
                               : option.kind === "downloaded" && repeated
-                                ? option.entry.split("/").slice(0, -1).join("/") || "默认目录"
+                                ? option.entry.split("/").slice(0, -1).join("/") || t("editor.base.defaultDir")
                                 // 同名的两份副本用登记日期区分。
                                 : option.kind === "imported" && repeated && option.registeredAt
-                                  ? `导入于 ${registeredDate(option.registeredAt)}`
+                                  ? t("editor.base.importedOn", { date: formatDate(new Date(option.registeredAt * 1000).toISOString(), locale) })
                                 : undefined;
                           return (
                             <li key={filterLocation(option)}>
@@ -337,14 +338,14 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
         <DialogFooter>
           {picker.kind === "versions" &&
             (checkingRelease ? (
-              <Button onClick={() => void cancel()}>取消下载</Button>
+              <Button onClick={() => void cancel()}>{t("editor.base.cancelDownload")}</Button>
             ) : (
               <Button disabled={busy} onClick={() => void loadSource(picker.source, false)}>
-                重新检查
+                {t("editor.base.recheck")}
               </Button>
             ))}
           <Button disabled={busy && !checkingRelease} onClick={close}>
-            关闭
+            {t("editor.base.close")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -354,6 +355,7 @@ function BaseFilterDialog({ initial, onClose }: { initial: Picker; onClose: () =
 
 /** 模块 ②：基础过滤器 + 跳过物品。不常用，默认折叠；需要处理时自动展开。 */
 export function BaseFilterModule() {
+  const { t, catalogLocale } = useI18n();
   const base = useAppStore((state) => state.profile.baseFilter);
   const hint = useAppStore((state) => state.profile.baseFilterHint);
   const skipped = useAppStore((state) => state.profile.skippedItemIds);
@@ -390,56 +392,56 @@ export function BaseFilterModule() {
         id="module-base"
         open={open}
         onOpenChange={setBaseFilterOpen}
-        title="基础过滤器"
+        title={t("editor.base.moduleTitle")}
         summary={
           <span className={hint && !base ? "text-ember" : undefined} title={base ? filterLocation(base) : undefined}>
-            {base ? base.name : hint ? "待选择" : "仅自定义规则"}
+            {base ? base.name : hint ? t("editor.base.pending") : t("editor.base.customOnly")}
           </span>
         }
-        actions={base ? <Badge tone="muted">跳过 {skipped.length} 项</Badge> : undefined}
+        actions={base ? <Badge tone="muted">{t("editor.base.skipBadge", { count: skipped.length })}</Badge> : undefined}
         bodyClassName="space-y-4"
       >
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1 basis-80">
             <p className="text-sm font-medium break-all text-ink" title={base ? filterLocation(base) : undefined}>
-              {base?.name ?? (hint ? "选择基础过滤器" : "仅自定义规则")}
+              {base?.name ?? (hint ? t("editor.base.selectBase") : t("editor.base.customOnly"))}
             </p>
             <p className="mt-0.5 text-xs break-all text-ink-muted">
               {base
                 ? filterSource(base)
                 : hint
-                  ? `分享方案引用「${hint}」。请在下方重新选择。`
-                  : "自定义规则会叠加在游戏默认显示之上。"}
+                  ? t("editor.base.hintRef", { hint })
+                  : t("editor.base.customOnlyDesc")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" size="sm" onClick={() => setPicker({ kind: "scan" })}>
               <FileSearch aria-hidden="true" />
-              选择已有过滤器
+              {t("editor.base.pickExisting")}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm">
                   <FolderOpen aria-hidden="true" />
-                  其他来源
+                  {t("editor.base.otherSources")}
                   <ChevronDown aria-hidden="true" className="text-ink-muted" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent>
                 <DropdownMenuItem disabled={fileBusy} onSelect={() => void pickFile()}>
                   <FolderOpen aria-hidden="true" />
-                  选择本地文件
+                  {t("editor.base.pickLocal")}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setPicker({ kind: "source" })}>
                   <Download aria-hidden="true" />
-                  下载过滤器
+                  {t("editor.base.downloadFilter")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             {(base || hint) && (
               <Button size="sm" variant="ghost" onClick={() => setBaseFilter()}>
                 <Trash2 aria-hidden="true" />
-                清除基础过滤器
+                {t("editor.base.clearBase")}
               </Button>
             )}
           </div>
@@ -450,32 +452,32 @@ export function BaseFilterModule() {
           <div className="border-t border-line pt-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-72">
-                <h3 className="text-sm font-semibold text-ink">跳过物品</h3>
+                <h3 className="text-sm font-semibold text-ink">{t("editor.base.skipTitle")}</h3>
                 <p className="mt-0.5 text-sm leading-relaxed text-ink-muted">
-                  名单中的物品沿用基础过滤器的规则和特效，常用于不想被自定义规则覆盖的基础通货、任务物品或材料。
+                  {t("editor.base.skipDesc")}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <Badge tone="muted">已跳过 {skipped.length} 项</Badge>
+                <Badge tone="muted">{t("editor.base.skippedBadge", { count: skipped.length })}</Badge>
                 <Button size="sm" onClick={() => openPicker("skipped")}>
                   <PackageSearch aria-hidden="true" />
-                  编辑名单
+                  {t("editor.base.editList")}
                 </Button>
                 {skipped.length > 0 && (
                   <Button size="sm" variant="ghost" onClick={clearSkipped}>
-                    清空名单
+                    {t("editor.base.clearList")}
                   </Button>
                 )}
               </div>
             </div>
             {skipped.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5" aria-label="已跳过的物品">
+              <div className="mt-3 flex flex-wrap gap-1.5" aria-label={t("editor.base.skippedAria")}>
                 {skipped.slice(0, PREVIEW_LIMIT).map((id) => (
                   <Chip key={id} className="max-w-56">
-                    {itemLabel(id)}
+                    {itemLabel(id, catalogLocale)}
                   </Chip>
                 ))}
-                {skipped.length > PREVIEW_LIMIT && <Chip>另有 {skipped.length - PREVIEW_LIMIT} 项</Chip>}
+                {skipped.length > PREVIEW_LIMIT && <Chip>{t("editor.base.moreItems", { count: skipped.length - PREVIEW_LIMIT })}</Chip>}
               </div>
             )}
           </div>

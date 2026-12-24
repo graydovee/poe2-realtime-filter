@@ -1,3 +1,5 @@
+import { TRADE_LINK_ERRORS, TRADE_STATUS_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
+import { DEFAULT_UI_LOCALE, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
 import type { GameServer } from "./types";
 import { REGEX_ITEMS, regexMod, type Localized, type RegexItem, type RegexMod } from "./stash-regex-data";
 import { conditionGroups, modRange, type EnumSelection, type RegexConditions, type RegexRange } from "./stash-regex";
@@ -22,6 +24,14 @@ export const TRADE_STATUSES: Array<{ value: TradeStatus; label: string }> = [
   { value: "online", label: "当面交易（在线）" },
   { value: "any", label: "不限" },
 ];
+
+export function getTradeStatusLabel(status: TradeStatus, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return pickLocale(TRADE_STATUS_LABELS_BY_LOCALE, uiLocale)[status] ?? status;
+}
+
+export function getTradeStatuses(uiLocale: UiLocale = DEFAULT_UI_LOCALE): Array<{ value: TradeStatus; label: string }> {
+  return TRADE_STATUSES.map(({ value }) => ({ value, label: getTradeStatusLabel(value, uiLocale) }));
+}
 
 type NumberFilter = { min?: number; max?: number };
 type FilterGroup = { filters: Record<string, NumberFilter | Record<string, unknown>> };
@@ -48,6 +58,11 @@ export type TradeQuery = {
 
 /** 集市表达不了、没有带上的条件。`label` 是这个条件在地图碑牌工具里的名字。 */
 export type SkippedCondition = { label: Localized };
+
+export function getSkippedConditionLabel(condition: SkippedCondition, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  const catalogLocale = uiLocaleToCatalogLocale(uiLocale);
+  return condition.label[catalogLocale] ?? condition.label.cn;
+}
 
 /** 数值门槛在集市「终局」筛选里的字段。 */
 const THRESHOLD_FILTERS: Record<string, string> = {
@@ -103,7 +118,13 @@ function priceFilter(price: NonNullable<RegexConditions["price"]>): Record<strin
  * 多选或排除的稀有度和碑牌类型、碑牌的剩余次数、集市词缀库里没有的词缀。
  * 词缀按组合落成集市的 stat 组：且是 and，或是至少命中一条的 count，非是 not。
  */
-export function buildTradeQuery(item: RegexItem, server: GameServer, conditions: RegexConditions, status: TradeStatus = "securable"): { query: TradeQuery; skipped: SkippedCondition[] } {
+export function buildTradeQuery(
+  item: RegexItem,
+  server: GameServer,
+  conditions: RegexConditions,
+  status: TradeStatus = "securable",
+  uiLocale: UiLocale = DEFAULT_UI_LOCALE,
+): { query: TradeQuery; skipped: SkippedCondition[] } {
   const { props } = REGEX_ITEMS[item];
   const skipped: SkippedCondition[] = [];
   const typeFilters: FilterGroup["filters"] = { category: { option: item === "waystone" ? "map.waystone" : "map.tablet" } };
@@ -142,7 +163,7 @@ export function buildTradeQuery(item: RegexItem, server: GameServer, conditions:
     const filters: StatFilter[] = [];
     for (const selection of selections) {
       const mod = regexMod(item, selection.id);
-      if (!mod) throw new Error("词缀表里没有这条词缀：" + selection.id);
+      if (!mod) throw new Error(TRADE_LINK_ERRORS.unknownMod(selection.id, uiLocale));
       if (mod.trade.length) filters.push(...statFilters(mod, withBounds ? selection : {}));
       else skipped.push({ label: mod.text });
     }
@@ -162,7 +183,7 @@ export function buildTradeQuery(item: RegexItem, server: GameServer, conditions:
   if (Object.keys(price).length) filters.trade_filters = { filters: { price } };
 
   // 同一个条件只列一次（一条词缀可以在几组里）。
-  const unique = [...new Map(skipped.map((condition) => [condition.label.tw + "\n" + condition.label.cn, condition])).values()];
+  const unique = [...new Map(skipped.map((condition) => [condition.label.tw + "\n" + condition.label.cn + "\n" + (condition.label.us ?? ""), condition])).values()];
   return { query: { query: { status: { option: status }, ...(baseType ? { type: baseType } : {}), filters, stats }, sort: { price: "asc" }, engine: "new" }, skipped: unique };
 }
 
@@ -172,7 +193,7 @@ export function tradeSearchUrl(server: GameServer, league: string, query: TradeQ
 }
 
 /** 用哪个赛季搜：选了的赛季还在集市的赛季表里就用它，否则用表里的第一个，也就是最新赛季。 */
-export function tradeLeague(leagues: string[], chosen: string | undefined): string {
-  if (!leagues.length) throw new Error("集市没有返回赛季");
+export function tradeLeague(leagues: string[], chosen: string | undefined, uiLocale: UiLocale = DEFAULT_UI_LOCALE): string {
+  if (!leagues.length) throw new Error(TRADE_LINK_ERRORS.noLeagues(uiLocale));
   return chosen && leagues.includes(chosen) ? chosen : leagues[0];
 }

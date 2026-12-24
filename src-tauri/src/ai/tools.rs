@@ -2,8 +2,8 @@ use crate::{
     ai::{http, prompts},
     base_filter::{self, BaseFilter},
     engine::{self, Result},
-    market, saved_conditions,
-    store::{display_directory, Edit, Scheme, Server, Store},
+    i18n, market, saved_conditions,
+    store::{display_directory, Edit, Scheme, SchemeStatusKind, Server, Store},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -59,7 +59,10 @@ impl UiContext {
             lines.push(format!("- 当前视图：{label}"));
         }
         if let Some(id) = &self.active_scheme_id {
-            let name = self.active_scheme_name.as_deref().unwrap_or("未命名方案");
+            let name = self
+                .active_scheme_name
+                .as_deref()
+                .unwrap_or_else(|| i18n::untitled_scheme(i18n::current_locale()));
             let dirty = if self.active_scheme_dirty {
                 "（编辑器中有未保存的手动修改，请用 editor_draft_get / editor_draft_patch 编辑当前草稿）"
             } else {
@@ -67,7 +70,10 @@ impl UiContext {
             };
             lines.push(format!("- 当前选中方案：{name}（id: `{id}`）{dirty}"));
         } else if self.view.as_deref() == Some("editor") {
-            let name = self.active_scheme_name.as_deref().unwrap_or("未命名方案");
+            let name = self
+                .active_scheme_name
+                .as_deref()
+                .unwrap_or_else(|| i18n::untitled_scheme(i18n::current_locale()));
             let rule_count = self
                 .draft_profile
                 .as_ref()
@@ -757,64 +763,82 @@ pub fn classify_tier(name: &str, args: &Value, store: &Store) -> Option<ToolTier
     Some(spec.base_tier)
 }
 
-/// 为工具轨迹与手动确认卡片生成清晰的中文标题和影响说明。
+/// 为工具轨迹与手动确认卡片生成清晰的标题和影响说明。
 pub fn describe_action(name: &str, args: &Value, store: &Store) -> (String, String) {
-    let title = find_spec(name).map(|s| s.title).unwrap_or(name).to_owned();
+    let locale = i18n::current_locale();
+    let fallback_title = find_spec(name).map(|s| s.title).unwrap_or(name);
+    let title = i18n::ai_tool_title(locale, name, fallback_title);
     let scheme_label = |id: &str| -> String {
         store
             .load()
             .ok()
             .and_then(|lib| Store::get(&lib, id).ok().map(|s| (s.name.clone(), s.installed.is_some())))
-            .map(|(n, inst)| {
-                if inst {
+            .map(|(n, inst)| match (locale, inst) {
+                (i18n::UiLocale::ZhCn, true) => {
                     format!("方案「{n}」（已安装，保存后将同步更新游戏目录中的过滤器）")
-                } else {
-                    format!("方案「{n}」")
                 }
+                (i18n::UiLocale::ZhCn, false) => format!("方案「{n}」"),
+                (i18n::UiLocale::ZhTw, true) => {
+                    format!("方案「{n}」（已安裝，儲存後將同步更新遊戲目錄中的過濾器）")
+                }
+                (i18n::UiLocale::ZhTw, false) => format!("方案「{n}」"),
+                (i18n::UiLocale::EnUs, true) => {
+                    format!("Scheme \"{n}\" (installed; saving will regenerate the game filter)")
+                }
+                (i18n::UiLocale::EnUs, false) => format!("Scheme \"{n}\""),
             })
-            .unwrap_or_else(|| format!("方案 {id}"))
+            .unwrap_or_else(|| match locale {
+                i18n::UiLocale::EnUs => format!("Scheme {id}"),
+                _ => format!("方案 {id}"),
+            })
     };
     let detail = match name {
-        "scheme_install" => format!(
-            "将生成并写入游戏过滤器目录：{}",
-            args["schemeId"].as_str().map(scheme_label).unwrap_or_default()
+        "scheme_install" => i18n::ai_detail_install(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
         ),
-        "scheme_uninstall" => format!(
-            "将从游戏过滤器目录移除已安装的 .filter 文件：{}",
-            args["schemeId"].as_str().map(scheme_label).unwrap_or_default()
+        "scheme_uninstall" => i18n::ai_detail_uninstall(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
         ),
-        "scheme_remove" => {
-            let remove_file = args["removeFile"].as_bool().unwrap_or(false);
-            format!(
-                "将永久删除{}{}",
-                args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
-                if remove_file { "，并同时删除游戏目录中的过滤器文件" } else { "（保留游戏目录中的文件）" }
-            )
+        "scheme_remove" => i18n::ai_detail_remove(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
+            args["removeFile"].as_bool().unwrap_or(false),
+        ),
+        "rule_add" => i18n::ai_detail_rule_add(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
+            args["rule"]["name"]
+                .as_str()
+                .unwrap_or_else(|| i18n::untitled_rule(locale)),
+        ),
+        "rule_update" => i18n::ai_detail_rule_update(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
+            args["ruleId"].as_str().unwrap_or_default(),
+        ),
+        "rule_remove" => i18n::ai_detail_rule_remove(
+            locale,
+            &args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
+            args["ruleId"].as_str().unwrap_or_default(),
+        ),
+        "scheme_create" => {
+            i18n::ai_detail_scheme_create(locale, args["name"].as_str().unwrap_or_default())
         }
-        "rule_add" => format!(
-            "在 {} 新增规则「{}」",
-            args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
-            args["rule"]["name"].as_str().unwrap_or("未命名规则")
-        ),
-        "rule_update" => format!(
-            "在 {} 修改规则 {}",
-            args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
-            args["ruleId"].as_str().unwrap_or_default()
-        ),
-        "rule_remove" => format!(
-            "在 {} 删除规则 {}",
-            args["schemeId"].as_str().map(scheme_label).unwrap_or_default(),
-            args["ruleId"].as_str().unwrap_or_default()
-        ),
-        "scheme_create" => format!("新建方案「{}」", args["name"].as_str().unwrap_or_default()),
-        "regex_apply" => format!(
-            "填入{}正则条件",
-            if args["item"] == "tablet" { "碑牌" } else { "换界石" }
-        ),
-        "regex_saved_save" => format!("保存常用条件「{}」", args["name"].as_str().unwrap_or_default()),
-        _ if args["schemeId"].is_string() => scheme_label(args["schemeId"].as_str().unwrap_or_default()),
-        _ if args["query"].is_string() => format!("关键词：{}", args["query"].as_str().unwrap_or_default()),
-        _ if args["name"].is_string() => format!("名称：{}", args["name"].as_str().unwrap_or_default()),
+        "regex_apply" => i18n::ai_detail_regex_apply(locale, args["item"] == "tablet"),
+        "regex_saved_save" => {
+            i18n::ai_detail_saved_save(locale, args["name"].as_str().unwrap_or_default())
+        }
+        _ if args["schemeId"].is_string() => {
+            scheme_label(args["schemeId"].as_str().unwrap_or_default())
+        }
+        _ if args["query"].is_string() => {
+            i18n::ai_detail_query(locale, args["query"].as_str().unwrap_or_default())
+        }
+        _ if args["name"].is_string() => {
+            i18n::ai_detail_name(locale, args["name"].as_str().unwrap_or_default())
+        }
         _ => String::new(),
     };
     (title, detail)
@@ -1820,7 +1844,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                 .and_then(|m| m.snapshot(scheme.league()));
             let outcome = env.store.install(scheme, snapshot, directory.as_deref());
             if let Err(reason) = &outcome {
-                scheme.status = reason.to_owned();
+                scheme.set_status(Some(SchemeStatusKind::Error), reason.to_owned());
             }
             env.store.persist(&library)?;
             outcome?;

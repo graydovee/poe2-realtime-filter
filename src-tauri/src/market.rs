@@ -1,5 +1,6 @@
 use crate::{
     engine::{self, Result},
+    i18n,
     store::Server,
 };
 use rayon::prelude::*;
@@ -106,20 +107,21 @@ impl Market {
                 request = request.header(header::IF_MODIFIED_SINCE, modified);
             }
         }
+        let locale = i18n::current_locale();
         let source = if url.starts_with("https://poe.ninja/") {
             "poe.ninja"
         } else if url.starts_with("https://poe.game.qq.com/") || url.starts_with("https://www.pathofexile.com/") {
-            "集市"
+            i18n::market_trade_source(locale)
         } else {
             "poecurrency.top"
         };
         let response = request
             .send()
-            .map_err(|e| format!("{source} 请求失败 ({e})"))?;
+            .map_err(|e| i18n::err_market_request_failed(locale, source, &e.to_string()))?;
         if response.status() == StatusCode::NOT_MODIFIED {
             return previous
                 .cloned()
-                .ok_or_else(|| "没有可复用的行情缓存".into());
+                .ok_or_else(|| i18n::err_market_no_cache(locale).into());
         }
         if response.status() != StatusCode::OK {
             return Err(format!("{source} HTTP {}", response.status()));
@@ -140,9 +142,10 @@ impl Market {
             .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
         if bytes.len() as u64 > MAX_RESPONSE {
-            return Err("行情响应过大".into());
+            return Err(i18n::err_market_too_large(locale).into());
         }
-        let body = serde_json::from_slice(&bytes).map_err(|e| format!("行情格式无效 ({e})"))?;
+        let body = serde_json::from_slice(&bytes)
+            .map_err(|e| i18n::err_market_bad_format(locale, &e.to_string()))?;
         let quote_time = if track_quote_time {
             // Keep the original source time when HTTP 200 carries the same representation.
             previous
@@ -213,7 +216,8 @@ impl Market {
             Server::Tencent => TENCENT_TRADE_LEAGUES,
         };
         let fetched = self.request(endpoint, &[], cached.as_ref().map(|(response, _)| response), false).and_then(|response| {
-            let leagues = trade_league_ids(&response.body).ok_or_else(|| "集市没有返回赛季".to_string())?;
+            let leagues = trade_league_ids(&response.body)
+                .ok_or_else(|| i18n::err_trade_no_leagues(i18n::current_locale()).to_string())?;
             Ok((leagues, response))
         });
         match fetched {
@@ -288,7 +292,7 @@ impl Market {
             .as_array()
             .is_some_and(|items| items.iter().any(|item| item["id"] == league))
         {
-            return Err("国服赛季列表中找不到所选赛季".into());
+            return Err(i18n::err_tencent_league_not_found(i18n::current_locale()).into());
         }
         let current = catalog["defaultLeague"] == league;
         let mut query = vec![("version", "2")];
@@ -305,7 +309,7 @@ impl Market {
             self.request(TENCENT_SUMMARY, &query, previous_response, false)?
         };
         if current && self.catalog(true)?["defaultLeague"] != league {
-            return Err("国服当前赛季已变化，请重新选择赛季".into());
+            return Err(i18n::err_tencent_league_changed(i18n::current_locale()).into());
         }
         let stash = self.reference_stash(league, previous.as_ref());
         let update: MarketUpdate = engine::call(

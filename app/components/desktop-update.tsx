@@ -11,6 +11,7 @@ import {
   shouldAutoPromptUpdate,
   type DesktopUpdateState,
 } from "../../lib/desktop-update";
+import { useI18n } from "../hooks/use-i18n";
 import { useAppStore } from "../state/store";
 import { Alert } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -22,14 +23,9 @@ import { Tooltip } from "./ui/tooltip";
 
 const CHECK_EVENT = "poe2:check-update";
 
-const DEFAULT_HIGHLIGHTS = [
-  "同步最新赛季物品目录、基础过滤器兼容与规则修复。",
-  "修复已知稳定性问题，提升方案管理与实时刷新体验。",
-  "升级过程自动保留全部本地方案、规则配置与行情设置。",
-];
-
 /** 顶栏更新入口与推荐升级弹窗：支持启动与运行时检测、立即升级、下次再说和忽略当前版本。 */
 export function DesktopUpdate() {
+  const { t } = useI18n();
   const [update, setUpdate] = useState<DesktopUpdateState>();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [snoozedVersion, setSnoozedVersion] = useState<string | null>(null);
@@ -104,8 +100,8 @@ export function DesktopUpdate() {
     if (!hydrated || !autoUpdate || update?.phase !== "ready" || !update.version) return;
     if (notifiedReadyRef.current === update.version) return;
     notifiedReadyRef.current = update.version;
-    toast.success(`新版本 v${update.version} 已下载，下次重启客户端将自动更新`);
-  }, [hydrated, autoUpdate, update?.phase, update?.version]);
+    toast.success(t("common.update.toastDownloaded", { version: update.version }));
+  }, [hydrated, autoUpdate, update?.phase, update?.version, t]);
 
   async function check(manual = true) {
     setUpdate((current) => ({ ...current, phase: "checking", error: undefined }));
@@ -115,7 +111,7 @@ export function DesktopUpdate() {
       if (status.phase === "available" || status.phase === "ready") {
         if (manual) setDialogOpen(true);
       } else if (manual && status.phase === "current") {
-        toast.success("已是最新版本");
+        toast.success(t("common.update.toastUpToDate"));
       } else if (manual && status.error) {
         toast.error(status.error);
       }
@@ -174,7 +170,7 @@ export function DesktopUpdate() {
     setIgnoredVersion(update.version);
     setSnoozedVersion(update.version);
     setDialogOpen(false);
-    toast.message(`已忽略 v${update.version}，发布更新版本时会再次提醒`);
+    toast.message(t("common.update.toastIgnored", { version: update.version }));
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -184,10 +180,16 @@ export function DesktopUpdate() {
 
   const workingLabel =
     update.phase === "downloading"
-      ? "正在下载…"
+      ? t("common.update.phaseDownloading")
       : update.phase === "verifying"
-        ? "正在校验…"
-        : "正在安装…";
+        ? t("common.update.phaseVerifying")
+        : t("common.update.phaseInstalling");
+
+  const defaultHighlights = [
+    t("common.update.defaultHighlights.sync"),
+    t("common.update.defaultHighlights.stability"),
+    t("common.update.defaultHighlights.preserve"),
+  ];
 
   return (
     <>
@@ -197,12 +199,12 @@ export function DesktopUpdate() {
             variant="primary"
             size="sm"
             onClick={() => setDialogOpen(true)}
-            title={update.version ? `发现新版本 ${update.version}` : undefined}
+            title={update.version ? t("common.update.newVersionTitle", { version: update.version }) : undefined}
           >
             {ready ? (
               <>
                 <Download aria-hidden="true" />
-                {autoUpdate ? "重启完成更新" : "安装并重启"}
+                {autoUpdate ? t("common.update.restartToFinish") : t("common.update.installAndRestart")}
               </>
             ) : working ? (
               <>
@@ -212,19 +214,19 @@ export function DesktopUpdate() {
             ) : (
               <>
                 <Download aria-hidden="true" />
-                更新{update.version ? ` ${update.version}` : ""}
+                {update.version ? t("common.update.updateButtonVersion", { version: update.version }) : t("common.update.updateButton")}
               </>
             )}
           </Button>
         )}
         {update.phase === "downloading" && (
-          <ProgressBar label="更新下载进度" className="h-1 w-20" value={total ? (received / total) * 100 : undefined} />
+          <ProgressBar label={t("common.update.progressLabel")} className="h-1 w-20" value={total ? (received / total) * 100 : undefined} />
         )}
-        <Tooltip label={ready ? `新版本 ${update.version ?? ""} 已就绪` : working ? "正在更新…" : "检查更新"}>
+        <Tooltip label={ready ? t("common.update.tooltipReady", { version: update.version ?? "" }) : working ? t("common.update.tooltipWorking") : t("common.update.tooltipCheck")}>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="检查更新"
+            aria-label={t("common.update.tooltipCheck")}
             disabled={checking || working || ready}
             onClick={() => void check(true)}
             className="text-ink-muted"
@@ -244,9 +246,9 @@ export function DesktopUpdate() {
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="gold">
                 <Sparkles aria-hidden="true" className="size-3" />
-                发现新版本
+                {t("common.update.badgeNewVersion")}
               </Badge>
-              <Badge tone="sage">推荐升级</Badge>
+              <Badge tone="sage">{t("common.update.badgeRecommended")}</Badge>
               {update.version && (
                 <span className="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-2 px-2 py-0.5 font-mono text-xs text-ink-muted">
                   {update.currentVersion && (
@@ -262,22 +264,22 @@ export function DesktopUpdate() {
             <DialogTitle className="text-base font-semibold leading-snug text-ink">
               {ready
                 ? autoUpdate
-                  ? "新版本已就绪，重启后将自动完成更新"
-                  : "新版本已就绪，立即安装并重启"
-                : "检测到新版本，建议立即升级"}
+                  ? t("common.update.dialogTitleReadyAuto")
+                  : t("common.update.dialogTitleReadyManual")
+                : t("common.update.dialogTitleAvailable")}
             </DialogTitle>
             <DialogDescription className="text-sm leading-relaxed text-ink-muted">
-              保持客户端为最新版本可及时获得游戏目录适配、规则修复与体验优化，升级会完整保留你的全部本地方案与设置。
+              {t("common.update.dialogDescription")}
             </DialogDescription>
           </div>
 
           <section className="rounded-lg border border-line bg-surface-2/80 p-3.5">
             <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
               <span aria-hidden="true" className="size-1.5 rotate-45 bg-gold" />
-              <span>{notes.length ? "本次更新内容" : "为什么推荐升级"}</span>
+              <span>{notes.length ? t("common.update.sectionNotes") : t("common.update.sectionHighlights")}</span>
             </h3>
             <ul className="max-h-[34vh] space-y-1.5 overflow-y-auto pr-1 text-sm leading-relaxed text-ink-muted">
-              {(notes.length ? notes : DEFAULT_HIGHLIGHTS).map((line, index) => (
+              {(notes.length ? notes : defaultHighlights).map((line, index) => (
                 <li key={index} className="flex items-start gap-2">
                   <span aria-hidden="true" className="mt-2 size-1 shrink-0 rounded-full bg-gold/70" />
                   <span className="min-w-0">{line}</span>
@@ -292,10 +294,10 @@ export function DesktopUpdate() {
                 <span className="flex items-center gap-1.5 font-medium text-ink">
                   <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-gold-bright" />
                   {update.phase === "downloading"
-                    ? "正在下载更新包…"
+                    ? t("common.update.statusDownloading")
                     : update.phase === "verifying"
-                      ? "正在校验安装包签名…"
-                      : "正在启动安装程序…"}
+                      ? t("common.update.statusVerifying")
+                      : t("common.update.statusInstalling")}
                 </span>
                 {update.phase === "downloading" && (
                   <span className="font-mono text-ink-muted">
@@ -306,12 +308,12 @@ export function DesktopUpdate() {
                 )}
               </div>
               <ProgressBar
-                label="更新下载进度"
+                label={t("common.update.progressLabel")}
                 className="h-1.5 w-full"
                 value={update.phase === "downloading" ? (total ? (received / total) * 100 : undefined) : 100}
               />
               {update.phase === "downloading" && (
-                <p className="text-xs text-ink-faint">关闭窗口后仍会在后台继续下载，可在顶栏随时查看进度。</p>
+                <p className="text-xs text-ink-faint">{t("common.update.backgroundHint")}</p>
               )}
             </div>
           )}
@@ -321,8 +323,8 @@ export function DesktopUpdate() {
               <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-sage" />
               <span>
                 {autoUpdate
-                  ? "更新包已下载并完成签名校验，下次重启客户端时会自动完成更新，也可以现在点击「立即重启更新」。"
-                  : "更新包已下载并完成签名校验，点击「安装并重启」即可完成升级。"}
+                  ? t("common.update.readyAutoNotice")
+                  : t("common.update.readyManualNotice")}
               </span>
             </div>
           )}
@@ -338,13 +340,13 @@ export function DesktopUpdate() {
                   onClick={ignoreCurrentVersion}
                   className="px-2 text-xs text-ink-faint hover:text-ink"
                 >
-                  忽略当前版本
+                  {t("common.update.ignoreVersion")}
                 </Button>
               )}
             </div>
             <div className="flex items-center gap-2">
               <Button disabled={update.phase === "installing"} onClick={dismissLater}>
-                {working ? "后台下载" : ready && autoUpdate ? "稍后重启" : "下次再说"}
+                {working ? t("common.update.backgroundDownload") : ready && autoUpdate ? t("common.update.restartLater") : t("common.update.remindLater")}
               </Button>
               <Button variant="primary" disabled={working} onClick={() => void act()}>
                 {working ? (
@@ -355,12 +357,12 @@ export function DesktopUpdate() {
                 ) : ready ? (
                   <>
                     <Download aria-hidden="true" />
-                    {autoUpdate ? "立即重启更新" : "安装并重启"}
+                    {autoUpdate ? t("common.update.restartNow") : t("common.update.installAndRestart")}
                   </>
                 ) : (
                   <>
                     <Download aria-hidden="true" />
-                    立即升级
+                    {t("common.update.upgradeNow")}
                   </>
                 )}
               </Button>

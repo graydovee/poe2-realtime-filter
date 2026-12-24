@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, CircleCheck, CircleX, Loader2, ShieldCheck, 
 
 import type { AiToolTrace } from "../../../lib/ai";
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { Button } from "../ui/button";
 
 const STATUS_ICON = {
@@ -15,15 +16,6 @@ const STATUS_ICON = {
   denied: CircleX,
   error: CircleX,
 } as const;
-
-const STATUS_LABEL: Record<AiToolTrace["status"], string> = {
-  pending: "等待中",
-  awaiting_approval: "等待确认",
-  running: "执行中",
-  done: "已完成",
-  denied: "已拒绝",
-  error: "出错",
-};
 
 const STATUS_CLASS: Record<AiToolTrace["status"], string> = {
   pending: "text-ink-faint",
@@ -45,6 +37,7 @@ function summarizeOutput(output: unknown): string {
 
 /** 一条工具调用的轨迹卡片：默认只显示标题和状态，点开看说明、参数与结果。 */
 export function ToolTraceCard({ trace }: { trace: AiToolTrace }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const Icon = STATUS_ICON[trace.status];
   const spinning = trace.status === "running" || trace.status === "pending";
@@ -66,24 +59,24 @@ export function ToolTraceCard({ trace }: { trace: AiToolTrace }) {
         <span className="min-w-0 flex-1 truncate text-ink">{trace.title}</span>
         <span className={cn("flex shrink-0 items-center gap-1", STATUS_CLASS[trace.status])}>
           {spinning ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Icon aria-hidden="true" className="size-3.5" />}
-          {STATUS_LABEL[trace.status]}
+          {t(`ai.parts.status.${trace.status}`)}
         </span>
       </button>
       {open && (
         <dl className="space-y-2 border-t border-line px-2.5 py-2">
           {trace.detail && (
             <div>
-              <dt className="text-ink-faint">说明</dt>
+              <dt className="text-ink-faint">{t("ai.parts.detail")}</dt>
               <dd className="mt-0.5 text-ink">{trace.detail}</dd>
             </div>
           )}
           <div>
-            <dt className="text-ink-faint">参数</dt>
+            <dt className="text-ink-faint">{t("ai.parts.arguments")}</dt>
             <dd className="mt-0.5 max-h-40 overflow-auto rounded-sm border border-line bg-bg p-2 font-mono whitespace-pre-wrap select-text">{summarizeOutput(trace.arguments) || "{}"}</dd>
           </div>
           {trace.output !== null && trace.output !== undefined && (
             <div>
-              <dt className="text-ink-faint">结果</dt>
+              <dt className="text-ink-faint">{t("ai.parts.output")}</dt>
               <dd className={cn("mt-0.5 max-h-48 overflow-auto rounded-sm border border-line bg-bg p-2 font-mono whitespace-pre-wrap select-text", trace.status === "error" && "text-ember")}>
                 {summarizeOutput(trace.output)}
               </dd>
@@ -110,6 +103,7 @@ export function ThinkingStepsBlock({
   active?: boolean;
   startedAt?: number | null;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -124,27 +118,29 @@ export function ThinkingStepsBlock({
   if (!active && !trimmedReasoning && traces.length === 0) return null;
 
   const elapsed = active && startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : null;
-  const runningTrace = traces.find((t) => t.status === "running" || t.status === "pending");
-  const waitingTrace = traces.find((t) => t.status === "awaiting_approval");
-  const hasError = traces.some((t) => t.status === "error");
+  const runningTrace = traces.find((tr) => tr.status === "running" || tr.status === "pending");
+  const waitingTrace = traces.find((tr) => tr.status === "awaiting_approval");
+  const hasError = traces.some((tr) => tr.status === "error");
 
   let summary: string;
   if (active) {
     if (waitingTrace) {
-      summary = `等待确认：${waitingTrace.title}`;
+      summary = t("ai.parts.waitingApproval", { title: waitingTrace.title });
     } else if (runningTrace) {
-      summary = `执行中：${runningTrace.title}（第 ${traces.length} 步）`;
+      summary = t("ai.parts.runningStep", { title: runningTrace.title, count: traces.length });
     } else if (trimmedReasoning) {
-      summary = traces.length > 0 ? `正在思考 · 已完成 ${traces.length} 步` : `正在思考（${trimmedReasoning.length} 字）`;
+      summary = traces.length > 0
+        ? t("ai.parts.thinkingWithSteps", { count: traces.length })
+        : t("ai.parts.thinkingChars", { count: trimmedReasoning.length });
     } else {
-      summary = traces.length > 0 ? `正在整理结果 · 已完成 ${traces.length} 步` : "正在思考…";
+      summary = traces.length > 0 ? t("ai.parts.organizingWithSteps", { count: traces.length }) : t("ai.parts.thinkingEllipsis");
     }
   } else if (trimmedReasoning && traces.length > 0) {
-    summary = `思考过程与操作步骤 · ${traces.length} 步`;
+    summary = t("ai.parts.thinkingAndSteps", { count: traces.length });
   } else if (traces.length > 0) {
-    summary = `操作步骤 · ${traces.length} 步`;
+    summary = t("ai.parts.stepsCount", { count: traces.length });
   } else {
-    summary = "思考过程";
+    summary = t("ai.parts.thinkingProcess");
   }
 
   return (
@@ -178,18 +174,18 @@ export function ThinkingStepsBlock({
         <div className="space-y-2.5 border-t border-line px-2.5 py-2.5">
           {trimmedReasoning ? (
             <div className="space-y-1">
-              <p className="text-xs font-medium text-ink-faint">思考过程</p>
+              <p className="text-xs font-medium text-ink-faint">{t("ai.parts.thinkingProcess")}</p>
               <div className="max-h-56 overflow-y-auto rounded-sm border border-line bg-bg/80 px-2.5 py-2 leading-relaxed whitespace-pre-wrap text-ink-muted select-text">
                 {trimmedReasoning}
               </div>
             </div>
           ) : active && traces.length === 0 ? (
-            <p className="text-ink-faint">等待模型返回思考内容或工具调用…</p>
+            <p className="text-ink-faint">{t("ai.parts.waitingModel")}</p>
           ) : null}
 
           {traces.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-xs font-medium text-ink-faint">操作步骤（{traces.length}）</p>
+              <p className="text-xs font-medium text-ink-faint">{t("ai.parts.stepsHeading", { count: traces.length })}</p>
               <div className="flex flex-col gap-1.5">
                 {traces.map((trace) => (
                   <ToolTraceCard key={trace.callId} trace={trace} />
@@ -217,14 +213,15 @@ export function ApprovalCard({
   busy: boolean;
   onDecide: (approved: boolean) => void;
 }) {
+  const { t } = useI18n();
   const [showArgs, setShowArgs] = useState(false);
   return (
-    <div role="alertdialog" aria-label="确认高风险操作" className="rounded-md border border-gold/40 bg-gold/6 p-3">
+    <div role="alertdialog" aria-label={t("ai.parts.confirmHighRisk")} className="rounded-md border border-gold/40 bg-gold/6 p-3">
       <div className="flex items-start gap-2">
         <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-gold-bright" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-ink">需要确认：{title}</p>
-          <p className="mt-1 text-xs leading-relaxed text-ink-muted">{detail || "这项操作会改动方案或游戏目录里的过滤器。"}</p>
+          <p className="text-sm font-semibold text-ink">{t("ai.parts.confirmTitle", { title })}</p>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">{detail || t("ai.parts.confirmDefaultDetail")}</p>
         </div>
       </div>
       <button
@@ -233,16 +230,16 @@ export function ApprovalCard({
         aria-expanded={showArgs}
         className="mt-2 cursor-pointer text-xs text-ink-faint underline-offset-2 hover:text-gold-bright hover:underline"
       >
-        {showArgs ? "收起参数" : "查看参数"}
+        {showArgs ? t("ai.parts.hideArgs") : t("ai.parts.viewArgs")}
       </button>
       {showArgs && <pre className="mt-1 max-h-40 overflow-auto rounded-sm border border-line bg-bg p-2 font-mono text-xs text-ink select-text">{summarizeOutput(args) || "{}"}</pre>}
       <div className="mt-3 flex gap-2">
         <Button size="sm" className="flex-1" disabled={busy} onClick={() => onDecide(false)}>
           <X aria-hidden="true" />
-          拒绝
+          {t("ai.parts.deny")}
         </Button>
         <Button size="sm" variant="primary" className="flex-1" disabled={busy} onClick={() => onDecide(true)}>
-          批准并执行
+          {t("ai.parts.approveAndRun")}
         </Button>
       </div>
     </div>

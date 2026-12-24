@@ -1,7 +1,6 @@
 //! 地图碑牌工具保存的常用条件：安装目录 `data\saved-conditions.json`，每条记录一行。
 
-use crate::engine::Result;
-use crate::store::write_file;
+use crate::{engine::Result, i18n, store::write_file};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, io::ErrorKind, path::PathBuf};
@@ -51,12 +50,13 @@ impl File {
 
     /// 新增一条，或者按 `id` 原位更新；写盘后返回整张表。名字在同一件物品内唯一。
     pub fn put(&self, input: SavedInput) -> Result<Vec<SavedConditions>> {
+        let locale = i18n::current_locale();
         let name = checked_name(&input.name)?;
         if !ITEMS.contains(&input.item.as_str()) {
-            return Err("未知的物品".into());
+            return Err(i18n::err_saved_cond_unknown_item(locale).into());
         }
         if !input.conditions.is_object() {
-            return Err("条件格式不对".into());
+            return Err(i18n::err_saved_cond_bad_format(locale).into());
         }
         let mut list = self.load()?;
         let entry = SavedConditions {
@@ -66,7 +66,7 @@ impl File {
             conditions: input.conditions,
         };
         if list.iter().any(|other| other.id != entry.id && other.item == entry.item && other.name == entry.name) {
-            return Err("已经有同名的常用条件".into());
+            return Err(i18n::err_saved_cond_duplicate(locale).into());
         }
         match list.iter_mut().find(|other| other.id == entry.id) {
             Some(existing) => *existing = entry,
@@ -105,7 +105,7 @@ impl File {
 fn checked_name(raw: &str) -> Result<String> {
     let name = raw.trim();
     if name.is_empty() || name.chars().count() > NAME_MAX {
-        return Err(format!("名字需要 1–{NAME_MAX} 个字符"));
+        return Err(i18n::err_saved_cond_name_len(i18n::current_locale(), NAME_MAX));
     }
     Ok(name.to_owned())
 }

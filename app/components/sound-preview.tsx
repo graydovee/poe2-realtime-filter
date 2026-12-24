@@ -5,6 +5,7 @@ import { Square, Volume2 } from "lucide-react";
 
 import { readSound } from "../../lib/desktop";
 import type { BaseFilter, PresetSound } from "../../lib/types";
+import { useI18n } from "../hooks/use-i18n";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
 
@@ -35,6 +36,7 @@ export function SoundPreviewButton({
   base?: BaseFilter;
   className?: string;
 }) {
+  const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -112,11 +114,11 @@ export function SoundPreviewButton({
   const missingBuiltin = sound?.type === "builtin" && checked && !builtinSource;
   const disabled = !sound || missingBuiltin;
   const hint = !sound
-    ? "沿用基础过滤器的音效"
+    ? t("editor.sound.inheritBase")
     : sound.type === "builtin"
       ? missingBuiltin
-        ? `可在游戏内试听内置音效 ${sound.id}`
-        : `内置音效 ${sound.id}`
+        ? t("editor.sound.missingBuiltin", { id: sound.id })
+        : t("editor.sound.builtin", { id: sound.id })
       : sound.fileName;
 
   return (
@@ -127,10 +129,10 @@ export function SoundPreviewButton({
           size="sm"
           onClick={() => void play()}
           disabled={disabled || (sound?.type === "builtin" && !checked)}
-          aria-label={playing ? "停止试听" : "试听音效"}
+          aria-label={playing ? t("editor.sound.stopAria") : t("editor.sound.playAria")}
         >
           {playing ? <Square aria-hidden="true" className="size-3" /> : <Volume2 aria-hidden="true" />}
-          {playing ? "停止" : "试听"}
+          {playing ? t("editor.sound.stop") : t("editor.sound.play")}
         </Button>
       </Tooltip>
     </div>

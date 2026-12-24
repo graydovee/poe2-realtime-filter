@@ -35,8 +35,8 @@ const config: Config = {
         },
       },
       fontFamily: {
-        display: ["Cinzel", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", "serif"],
-        sans: ["Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
+        display: ["var(--font-display)", "Cinzel", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", "serif"],
+        sans: ["var(--font-sans)", "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "sans-serif"],
         mono: ["JetBrains Mono", "Cascadia Mono", "Consolas", "monospace"],
       },
       borderRadius: {

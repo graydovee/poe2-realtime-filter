@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, FileArchive, PackagePlus } from "lucide-reac
 import { cn } from "../../../lib/cn";
 import { type LocalScheme } from "../../../lib/desktop";
 import { groupSchemesByLeague } from "../../../lib/scheme-groups";
+import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import type { BaseDecision, BasePlan, PackageImport, SchemePlan } from "../../state/types";
 import { Badge } from "../ui/badge";
@@ -36,6 +37,7 @@ const note = "text-xs leading-relaxed text-ink-muted";
 
 /** 导出方案包：按赛季分组勾选方案，最新赛季排在最前，支持按赛季全选，随时显示将打包的内容。 */
 function ExportDialog() {
+  const { t, locale } = useI18n();
   const open = useAppStore((state) => state.exportOpen);
   const ids = useAppStore((state) => state.exportIds);
   const title = useAppStore((state) => state.exportTitle);
@@ -92,34 +94,34 @@ function ExportDialog() {
         if (!next) close();
       }}
       busy={busy}
-      title="导出方案包"
+      title={t("manager.package.exportTitle")}
       size="lg"
-      description="把选中的方案连同它们用到的基础过滤器和音效打成一个压缩包。对方导入后可以直接编辑和安装。"
+      description={t("manager.package.exportDesc")}
       footer={
         <>
           <Button disabled={busy} onClick={close}>
-            取消
+            {t("common.actions.cancel")}
           </Button>
           <Button variant="primary" disabled={busy || !selected.length} onClick={() => void exportSelected()}>
             <FileArchive aria-hidden="true" />
-            {busy ? "正在打包…" : "导出"}
+            {busy ? t("manager.package.exporting") : t("manager.package.exportAction")}
           </Button>
         </>
       }
     >
       <div className="min-w-0 space-y-4">
-        <Field label="包名称" hint="可选。留空时，单个方案用方案名，多个方案叫「方案包」。">
+        <Field label={t("manager.package.packageNameLabel")} hint={t("manager.package.packageNameHint")}>
           <Input
             maxLength={80}
             value={title}
             disabled={busy}
-            placeholder="例如：开荒到终局"
+            placeholder={t("manager.package.packageNamePlaceholder")}
             onChange={(event) => patch({ exportTitle: event.target.value })}
           />
         </Field>
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-medium text-ink-muted">方案</h4>
+            <h4 className="text-xs font-medium text-ink-muted">{t("manager.package.schemesHeading")}</h4>
             <div className="flex gap-3">
               <button
                 type="button"
@@ -127,20 +129,20 @@ function ExportDialog() {
                 onClick={() => pick(schemes.map((scheme) => scheme.id))}
                 className={link}
               >
-                全选
+                {t("manager.package.selectAll")}
               </button>
               <button type="button" disabled={busy || !ids.length} onClick={() => pick([])} className={link}>
-                清空
+                {t("manager.package.clearAll")}
               </button>
             </div>
           </div>
           <div
             role="group"
-            aria-label="要打包的方案"
+            aria-label={t("manager.package.schemesGroupAria")}
             className="max-h-[38dvh] space-y-2.5 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
           >
             {groups.map(({ league, schemes: groupSchemes }) => {
-              const leagueLabel = league || "待选赛季";
+              const leagueLabel = league || t("manager.list.pendingLeague");
               const isOpen = !collapsed.has(league);
               const selectedCount = groupSchemes.filter((scheme) => selectedSet.has(scheme.id)).length;
               const allSelected = selectedCount === groupSchemes.length && groupSchemes.length > 0;
@@ -154,7 +156,7 @@ function ExportDialog() {
                   <div className="flex items-center justify-between gap-2 px-1.5 py-1">
                     <div className="flex min-w-0 items-center gap-2">
                       <Checkbox
-                        aria-label={`选择 ${leagueLabel} 全部方案`}
+                        aria-label={t("manager.package.selectLeagueAllAria", { league: leagueLabel })}
                         checked={allSelected ? true : someSelected ? "indeterminate" : false}
                         disabled={busy}
                         onCheckedChange={() => toggleGroupSelection(groupSchemes, !allSelected)}
@@ -182,7 +184,7 @@ function ExportDialog() {
                       onClick={() => toggleGroupSelection(groupSchemes, !allSelected)}
                       className={link}
                     >
-                      {allSelected ? "取消本赛季" : "全选本赛季"}
+                      {allSelected ? t("manager.package.unselectLeague") : t("manager.package.selectLeague")}
                     </button>
                   </div>
                   {isOpen && (
@@ -208,8 +210,7 @@ function ExportDialog() {
                               <span className="min-w-0 flex-1 basis-0">
                                 <span className="block truncate text-sm text-ink">{scheme.name}</span>
                                 <span className="block truncate text-xs text-ink-faint">
-                                  {baseLabel(scheme.profile.baseFilter, scheme.profile.baseFilterHint)} ·{" "}
-                                  {scheme.profile.rules.length} 条规则
+                                  {t("manager.row.metaSummary", { base: baseLabel(scheme.profile.baseFilter, scheme.profile.baseFilterHint, locale), count: scheme.profile.rules.length })}
                                 </span>
                               </span>
                             </label>
@@ -224,7 +225,7 @@ function ExportDialog() {
           </div>
         </div>
         <p role="status" className={note}>
-          将打包：{selected.length} 个方案 · {bases} 份基础过滤器 · {sounds} 个音效
+          {t("manager.package.exportSummary", { schemes: selected.length, bases, sounds })}
         </p>
         {error && (
           <p role="alert" className="text-sm text-ember">
@@ -244,6 +245,7 @@ type RowProps = {
 
 /** 包里的一个方案；需要选择的地方就地选择。 */
 function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemePlan }) {
+  const { t } = useI18n();
   const index = scheme.index;
   const choice = (value: "skip" | "copy") =>
     update({ skips: toggle(state.skips, index, value === "skip"), copies: toggle(state.copies, index, value === "copy") });
@@ -258,7 +260,7 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
             <span className="min-w-0 flex-1 truncate text-sm text-ink" title={scheme.name}>
               {scheme.name}
             </span>
-            <Badge tone="sage">新导入</Badge>
+            <Badge tone="sage">{t("manager.package.scheme.badgeNew")}</Badge>
           </div>
           {scheme.conflict ? (
             <ImportNameField
@@ -267,7 +269,7 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
               onChange={(name) => update({ names: { ...state.names, [index]: name } })}
             />
           ) : (
-            <p className="text-xs text-ink-faint">{scheme.rules} 条规则</p>
+            <p className="text-xs text-ink-faint">{t("manager.package.scheme.rulesCount", { count: scheme.rules })}</p>
           )}
         </li>
       );
@@ -277,7 +279,7 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
           <span className="min-w-0 flex-1 truncate text-sm text-ink-muted" title={scheme.name}>
             {scheme.name}
           </span>
-          <Badge>已是最新</Badge>
+          <Badge>{t("manager.package.scheme.badgeLatest")}</Badge>
         </li>
       );
     case "update":
@@ -288,36 +290,36 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
               {scheme.name}
             </span>
             <Badge tone={skipped || scheme.blocked ? "muted" : "gold"}>
-              {copied ? "另存副本" : skipped ? "不改动" : scheme.blocked ? "不能更新" : "有更新"}
+              {copied ? t("manager.package.scheme.badgeCopy") : skipped ? t("manager.package.scheme.badgeSkip") : scheme.blocked ? t("manager.package.scheme.badgeBlocked") : t("manager.package.scheme.badgeUpdate")}
             </Badge>
           </div>
           {scheme.localName !== scheme.name && (
             <p className={note}>
-              名称：「{scheme.localName}」改为「{scheme.name}」
+              {t("manager.package.scheme.renameNote", { from: scheme.localName, to: scheme.name })}
             </p>
           )}
           {scheme.blocked ? (
             <p className="text-xs leading-relaxed text-ember">
-              名称「{scheme.name}」已被本机另一个方案占用，不能更新。
+              {t("manager.package.scheme.blockedNote", { name: scheme.name })}
             </p>
           ) : (
-            !skipped && <p className="text-xs leading-relaxed text-ink-faint">用包里的内容替换本机的方案。</p>
+            !skipped && <p className="text-xs leading-relaxed text-ink-faint">{t("manager.package.scheme.updateNote")}</p>
           )}
           <SegmentedControl
-            ariaLabel={`方案「${scheme.name}」的处理方式`}
+            ariaLabel={t("manager.package.scheme.actionAria", { name: scheme.name })}
             disabled={busy}
             value={scheme.blocked ? (copied ? "copy" : "skip") : copied ? "copy" : skipped ? "skip" : "update"}
             onValueChange={(value) => (value === "update" ? update({ skips: toggle(state.skips, index, false), copies: toggle(state.copies, index, false) }) : choice(value))}
             options={
               scheme.blocked
                 ? [
-                    { value: "skip", label: "跳过" },
-                    { value: "copy", label: "另存副本" },
+                    { value: "skip", label: t("manager.package.scheme.optSkip") },
+                    { value: "copy", label: t("manager.package.scheme.optCopy") },
                   ]
                 : [
-                    { value: "update", label: "更新" },
-                    { value: "skip", label: "跳过" },
-                    { value: "copy", label: "另存副本" },
+                    { value: "update", label: t("manager.package.scheme.optUpdate") },
+                    { value: "skip", label: t("manager.package.scheme.optSkip") },
+                    { value: "copy", label: t("manager.package.scheme.optCopy") },
                   ]
             }
           />
@@ -330,19 +332,19 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
             <span className="min-w-0 flex-1 truncate text-sm text-ink" title={scheme.name}>
               {scheme.name}
             </span>
-            <Badge>{copied ? "另存副本" : "不改动"}</Badge>
+            <Badge>{copied ? t("manager.package.scheme.badgeCopy") : t("manager.package.scheme.badgeSkip")}</Badge>
           </div>
           <p className="text-xs leading-relaxed text-ink-faint">
-            本机有同一个方案，它在另一个服务器上。
+            {t("manager.package.scheme.foreignNote")}
           </p>
           <SegmentedControl
-            ariaLabel={`方案「${scheme.name}」的处理方式`}
+            ariaLabel={t("manager.package.scheme.actionAria", { name: scheme.name })}
             disabled={busy}
             value={copied ? "copy" : "skip"}
             onValueChange={choice}
             options={[
-              { value: "skip", label: "跳过" },
-              { value: "copy", label: "另存副本" },
+              { value: "skip", label: t("manager.package.scheme.optSkip") },
+              { value: "copy", label: t("manager.package.scheme.optCopy") },
             ]}
           />
         </li>
@@ -352,6 +354,7 @@ function SchemeRow({ scheme, state, busy, update }: RowProps & { scheme: SchemeP
 
 /** 同名基础过滤器的处理方式：使用本机、覆盖本机，或重命名另存。 */
 function BaseRow({ base, state, busy, update }: RowProps & { base: FilterChoice }) {
+  const { t } = useI18n();
   const index = base.index;
   const decision: BaseDecision = state.baseDecisions[index] ?? { mode: "local" };
   const setDecision = (next: BaseDecision) =>
@@ -359,30 +362,30 @@ function BaseRow({ base, state, busy, update }: RowProps & { base: FilterChoice 
 
   const options = base.canOverwrite
     ? ([
-        { value: "local", label: "使用本机" },
-        { value: "overwrite", label: "覆盖" },
-        { value: "rename", label: "重命名" },
+        { value: "local", label: t("manager.package.base.optLocal") },
+        { value: "overwrite", label: t("manager.package.base.optOverwrite") },
+        { value: "rename", label: t("manager.package.base.optRename") },
       ] as const)
     : ([
-        { value: "local", label: "使用本机" },
-        { value: "rename", label: "重命名" },
+        { value: "local", label: t("manager.package.base.optLocal") },
+        { value: "rename", label: t("manager.package.base.optRename") },
       ] as const);
 
   const badge =
     decision.mode === "overwrite"
-      ? { tone: "ember" as const, label: "覆盖本机" }
+      ? { tone: "ember" as const, label: t("manager.package.base.badgeOverwrite") }
       : decision.mode === "rename"
-        ? { tone: "sage" as const, label: "重命名存入" }
-        : { tone: "gold" as const, label: "使用本机" };
+        ? { tone: "sage" as const, label: t("manager.package.base.badgeRename") }
+        : { tone: "gold" as const, label: t("manager.package.base.badgeLocal") };
 
   const hint =
     decision.mode === "overwrite"
-      ? "用方案包里的内容覆盖本机同名基础过滤器，引用它的现有方案也会生效。"
+      ? t("manager.package.base.hintOverwrite")
       : decision.mode === "rename"
-        ? "以新名称另存为独立副本，不影响本机原有的同名过滤器。"
+        ? t("manager.package.base.hintRename")
         : base.canOverwrite
-          ? "方案绑定本机的基础过滤器，跟随你自己的更新与修改。"
-          : "方案绑定本机的基础过滤器，跟随你自己的更新与修改；游戏订阅由客户端托管，不提供覆盖。";
+          ? t("manager.package.base.hintLocalCanOverwrite")
+          : t("manager.package.base.hintLocalSub");
 
   return (
     <li className={cn(card, "space-y-2")}>
@@ -392,9 +395,9 @@ function BaseRow({ base, state, busy, update }: RowProps & { base: FilterChoice 
         </span>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
-      <p className={note}>本机已有同名的{base.source}，内容和包里的不同。</p>
+      <p className={note}>{t("manager.package.base.conflictNote", { source: base.source })}</p>
       <SegmentedControl
-        ariaLabel={`基础过滤器「${base.name}」的处理方式`}
+        ariaLabel={t("manager.package.base.actionAria", { name: base.name })}
         disabled={busy}
         value={decision.mode}
         onValueChange={(mode) => {
@@ -410,7 +413,7 @@ function BaseRow({ base, state, busy, update }: RowProps & { base: FilterChoice 
         options={[...options]}
       />
       {decision.mode === "rename" && (
-        <Field label="新基础过滤器名称">
+        <Field label={t("manager.package.base.newNameLabel")}>
           <Input
             maxLength={80}
             value={decision.name}
@@ -426,6 +429,7 @@ function BaseRow({ base, state, busy, update }: RowProps & { base: FilterChoice 
 
 /** 导入方案包的确认：列出每个方案的去向，需要选择的地方就地选择。 */
 function ImportDialog() {
+  const { t } = useI18n();
   const state = useAppStore((current) => current.packageImport);
   const busy = useAppStore((current) => current.managerBusy);
   const error = useAppStore((current) => current.managerError);
@@ -447,10 +451,10 @@ function ImportDialog() {
     else pending += 1;
   }
   const summary = [
-    added ? `导入 ${added} 个新方案` : "",
-    updated ? `更新 ${updated} 个方案` : "",
-    pending ? `${pending} 个需要你决定` : "",
-    latest ? `${latest} 个已是最新` : "",
+    added ? t("manager.package.summary.added", { count: added }) : "",
+    updated ? t("manager.package.summary.updated", { count: updated }) : "",
+    pending ? t("manager.package.summary.pending", { count: pending }) : "",
+    latest ? t("manager.package.summary.latest", { count: latest }) : "",
   ].filter(Boolean);
   const choices = plan?.bases.filter((base): base is FilterChoice => base.state === "conflict") ?? [];
 
@@ -462,16 +466,16 @@ function ImportDialog() {
       }}
       busy={busy}
       size="lg"
-      title={state?.title ? `导入方案包「${state.title}」` : "导入方案包"}
-      description={summary.length ? `${summary.join("，")}。` : "包里没有方案。"}
+      title={state?.title ? t("manager.package.importTitleNamed", { title: state.title }) : t("manager.package.importTitle")}
+      description={summary.length ? t("manager.package.summary.sentence", { parts: summary.join(t("manager.package.summary.joiner")) }) : t("manager.package.importEmptyDesc")}
       footer={
         <>
           <Button disabled={busy} onClick={close}>
-            取消
+            {t("common.actions.cancel")}
           </Button>
           <Button variant="primary" disabled={busy} onClick={() => void importPackage()}>
             <PackagePlus aria-hidden="true" />
-            {busy ? "正在导入…" : "导入"}
+            {busy ? t("manager.package.importing") : t("manager.package.importAction")}
           </Button>
         </>
       }
@@ -483,14 +487,14 @@ function ImportDialog() {
             <ImportLeagueField
               catalog={state.catalog}
               value={state.league}
-              hint="包里的赛季在本机已经不存在，这些方案改为所选的赛季。"
+              hint={t("manager.package.importLeagueHint")}
               onChange={(league) => update({ league })}
             />
           )}
           <div className="space-y-1.5">
-            <h4 className="text-xs font-medium text-ink-muted">方案</h4>
+            <h4 className="text-xs font-medium text-ink-muted">{t("manager.package.schemesHeading")}</h4>
             <ul
-              aria-label="包里的方案"
+              aria-label={t("manager.package.importSchemesAria")}
               className="max-h-[40dvh] space-y-1 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
             >
               {plan.schemes.map((scheme) => (
@@ -500,15 +504,15 @@ function ImportDialog() {
           </div>
           {choices.length > 0 && (
             <div className="space-y-1.5">
-              <h4 className="text-xs font-medium text-ink-muted">基础过滤器</h4>
-              <ul aria-label="需要选择的基础过滤器" className="space-y-1">
+              <h4 className="text-xs font-medium text-ink-muted">{t("manager.package.importBasesHeading")}</h4>
+              <ul aria-label={t("manager.package.importBasesAria")} className="space-y-1">
                 {choices.map((base) => (
                   <BaseRow key={base.index} base={base} state={state} busy={busy} update={update} />
                 ))}
               </ul>
             </div>
           )}
-          {plan.sounds > 0 && <p className={note}>另含 {plan.sounds} 个自定义音效。</p>}
+          {plan.sounds > 0 && <p className={note}>{t("manager.package.importSoundsNote", { count: plan.sounds })}</p>}
           {error && (
             <p role="alert" className="text-sm text-ember">
               {error}

@@ -2,6 +2,7 @@
 
 import { ClipboardPaste, Copy } from "lucide-react";
 
+import { useI18n } from "../../hooks/use-i18n";
 import type { RuleClipboardModule } from "../../state/editor";
 import { useAppStore } from "../../state/store";
 import { IconButton } from "../ui/button";
@@ -20,6 +21,7 @@ export function CopyPasteButtons({
   title: string;
   copyDisabled?: boolean;
 }) {
+  const { t } = useI18n();
   const copied = useAppStore((state) => state.ruleClipboard[module]);
   const copyRuleModule = useAppStore((state) => state.copyRuleModule);
   const pasteRuleModule = useAppStore((state) => state.pasteRuleModule);
@@ -27,22 +29,22 @@ export function CopyPasteButtons({
   return (
     <div className="flex items-center gap-1">
       <IconButton
-        label={`复制${title}`}
+        label={t("editor.copyPaste.copyAria", { title })}
         size="icon-sm"
         disabled={copyDisabled}
         onClick={() => {
           copyRuleModule(ruleId, module);
-          toast.success(`已复制${title}`);
+          toast.success(t("editor.copyPaste.copied", { title }));
         }}
       >
         <Copy aria-hidden="true" className="size-3.5" />
       </IconButton>
       <IconButton
-        label={`粘贴${title}`}
+        label={t("editor.copyPaste.pasteAria", { title })}
         size="icon-sm"
         disabled={!copied}
         onClick={() => {
-          if (pasteRuleModule(ruleId, module)) toast.success(`已粘贴${title}`);
+          if (pasteRuleModule(ruleId, module)) toast.success(t("editor.copyPaste.pasted", { title }));
         }}
       >
         <ClipboardPaste aria-hidden="true" className="size-3.5" />

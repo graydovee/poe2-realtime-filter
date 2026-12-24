@@ -7,6 +7,8 @@ import { generateFilter } from "../lib/filter-engine";
 import { inspectBaseFilter } from "../lib/baseline-effects";
 import { inspectBaseRules } from "../lib/base-overlays";
 import { CURRENT_GAME_VERSION, FALLBACK_SNAPSHOT, allShareCatalogs, getCatalog, profileGameVersion, resolveGameVersion, shareCatalog } from "../lib/data";
+import { DESKTOP_ENGINE_TEXT as T } from "../lib/i18n/domain";
+import { DEFAULT_UI_LOCALE, isUiLocale, type UiLocale } from "../lib/i18n/locale";
 import { normalizeLeague } from "../lib/profile";
 import { validateProfile } from "../lib/profile-validation";
 import type { BaseOverlay, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
@@ -14,14 +16,19 @@ import { internationalSnapshot } from "../worker/international-market";
 import { NINJA_TYPES } from "../worker/market-adapter.mjs";
 import { NINJA_STASH_TYPES } from "../worker/unique-market";
 
-function catalog(input: { economyLeagues?: Array<{ name: string; displayName?: string; hardcore?: boolean; isPrivate?: boolean }> }): LeagueCatalog {
+const localeOf = (input: unknown): UiLocale => {
+  const value = input && typeof input === "object" ? (input as { uiLocale?: unknown }).uiLocale : undefined;
+  return isUiLocale(value) ? value : DEFAULT_UI_LOCALE;
+};
+
+function catalog(input: { economyLeagues?: Array<{ name: string; displayName?: string; hardcore?: boolean; isPrivate?: boolean }>; uiLocale?: UiLocale }): LeagueCatalog {
   const leagues = new Map<string, LeagueOption>();
   for (const entry of input.economyLeagues ?? []) {
     if (entry.isPrivate) continue;
     const id = normalizeLeague(entry.name);
     leagues.set(id, { id, label: entry.displayName || id, hardcore: Boolean(entry.hardcore || /^HC\b|^Hardcore$/i.test(id)), permanent: id === "Standard" || id === "Hardcore" });
   }
-  if (!leagues.size) throw new Error("poe.ninja 没有返回可用赛季");
+  if (!leagues.size) throw new Error(T.ninjaNoLeagues(localeOf(input)));
   for (const id of ["Standard", "Hardcore"]) {
     if (!leagues.has(id)) leagues.set(id, { id, label: id, hardcore: id === "Hardcore", permanent: true });
   }
@@ -47,12 +54,12 @@ const api = {
   referenceLeague: ({ league, catalog }: { league: string; catalog: LeagueCatalog }) => referenceLeague(league, catalog),
   tencentCatalog,
   tencentSnapshot: (input: Parameters<typeof tencentSnapshot>[0]) => tencentSnapshot(input, pricedCatalog(input.league)),
-  validate: validateProfile,
-  baseStyles: ({ text, audio, gameVersion, league }: { text: string; audio: Record<string, string>; gameVersion?: string; league?: string }) =>
-    inspectBaseFilter(text, audio, gameVersion ?? league),
+  validate: (input: unknown) => validateProfile(input, localeOf(input)),
+  baseStyles: ({ text, audio, gameVersion, league, uiLocale }: { text: string; audio: Record<string, string>; gameVersion?: string; league?: string; uiLocale?: UiLocale }) =>
+    inspectBaseFilter(text, audio, gameVersion ?? league, localeOf({ uiLocale })),
   // 草稿里的修改可以还没填完，这里只读它的结构，不跑方案校验。
-  baseRules: ({ text, audio, baseName, overlays }: { text: string; audio: Record<string, string>; baseName: string; overlays: unknown }) =>
-    inspectBaseRules(text, audio, baseName, Array.isArray(overlays) ? overlays as BaseOverlay[] : []),
+  baseRules: ({ text, audio, baseName, overlays, uiLocale }: { text: string; audio: Record<string, string>; baseName: string; overlays: unknown; uiLocale?: UiLocale }) =>
+    inspectBaseRules(text, audio, baseName, Array.isArray(overlays) ? overlays as BaseOverlay[] : [], localeOf({ uiLocale })),
   catalogSearch,
   catalogCategories,
   expandCategoryPaths,
@@ -61,9 +68,10 @@ const api = {
   regexListMods,
   regexBuild,
   defaultProfile,
-  requiresMarket: (input: unknown) => validateProfile(input).rules.some((rule) => rule.enabled && rule.target.priceEnabled !== false && Boolean(rule.target.range)),
-  generate: ({ profile, baseline, baselineName, market }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot }) => {
-    const valid = validateProfile(profile);
+  requiresMarket: (input: unknown) => validateProfile(input, localeOf(input)).rules.some((rule) => rule.enabled && rule.target.priceEnabled !== false && Boolean(rule.target.range)),
+  generate: ({ profile, baseline, baselineName, market, uiLocale: rawLocale }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot; uiLocale?: UiLocale }) => {
+    const uiLocale = localeOf({ uiLocale: rawLocale });
+    const valid = validateProfile(profile, uiLocale);
     const server = valid.server ?? "international";
     const quote = market?.league === valid.league && (market.server ?? "international") === server && Date.parse(market.expiresAt) >= Date.now()
       ? market : { ...FALLBACK_SNAPSHOT, server, league: valid.league };
@@ -77,11 +85,11 @@ const api = {
       .flatMap((rule) => [rule.target.range?.min, rule.target.range?.max].map((point) => ({ rule, point })))
       .find(({ point }) => point && toExalted(point, quote.rates, quote.prices) === undefined);
     const marketIssue = priceRules.length && !quote.rates
-      ? "等待当前服务器和赛季的有效行情"
+      ? T.waitingValidMarket(uiLocale)
       : unpricedBound
-        ? `「${unpricedBound.rule.name}」的价格区间按${unpricedBound.point?.currency === "annulment" ? "剥离石" : "所选通货"}计价，但缺少它的行情报价（锚点）`
+        ? T.missingBoundPrice(unpricedBound.rule.name, unpricedBound.point?.currency === "annulment", uiLocale)
         : undefined;
-    const bundle = generateFilter(valid, baseline, quote, { includeMarketTimestamp: false, baselineName: baselineName ?? undefined, distinguishCustom: true });
+    const bundle = generateFilter(valid, baseline, quote, { includeMarketTimestamp: false, baselineName: baselineName ?? undefined, distinguishCustom: true, uiLocale });
     if (marketIssue) bundle.safetyReport.warnings.push(marketIssue);
     return { ...bundle, market: quote, marketIssue };
   },

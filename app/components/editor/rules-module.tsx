@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { ChevronDown, ClipboardPaste, Copy, Plus, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
+import { useI18n } from "../../hooks/use-i18n";
 import { useActiveEntry } from "../../state/active-entry";
 import { useAppStore, useEditorMarket } from "../../state/store";
 import { Button } from "../ui/button";
@@ -27,6 +28,7 @@ import { RuleList, RuleStrip } from "./rule-list";
 
 /** 模块 ③：自定义规则。左边是规则顺序，右边是选中规则的编辑器。 */
 export function RulesModule() {
+  const { t } = useI18n();
   const rules = useAppStore((state) => state.profile.rules);
   const base = useAppStore((state) => state.profile.baseFilter);
   const overlays = useAppStore((state) => state.profile.overlays);
@@ -69,26 +71,26 @@ export function RulesModule() {
     if (!active) return;
     const name = active.name;
     removeRule(active.id);
-    toast(`已删除规则「${name}」`, { action: { label: "撤销", onClick: undoRemoveRule } });
+    toast(t("editor.rules.deletedRule", { name }), { action: { label: t("editor.rules.undo"), onClick: undoRemoveRule } });
   }
 
   // 总开关。按下时每处修改按自己的启用状态生效；不按下时全部不生效，下面这一组操作也不显示。
   // 按钮文字里带着「开 / 关」，数量和失效的说明放在悬停提示里。
-  const invalidText = editsOn && invalidEdits > 0 ? `有 ${invalidEdits} 处修改在当前基础过滤器上失效。` : "";
-  const countText = overlays.length ? `共 ${overlays.length} 处修改，${enabledEdits} 处启用。` : "";
+  const invalidText = editsOn && invalidEdits > 0 ? t("editor.rules.invalidText", { count: invalidEdits }) : "";
+  const countText = overlays.length ? t("editor.rules.countText", { total: overlays.length, enabled: enabledEdits }) : "";
   const edits = (base || overlays.length > 0) && (
-    <Tooltip label={`基础规则修改${editsOn ? "已启用" : "已关闭"}。点一下${editsOn ? "关闭，全部修改不生效，基础规则只读" : "启用，每处修改按各自的启用状态生效"}。${countText}${invalidText}`}>
+    <Tooltip label={t(editsOn ? "editor.rules.tooltipOn" : "editor.rules.tooltipOff", { detail: `${countText}${invalidText}` })}>
       <Button
         size="sm"
         aria-pressed={editsOn}
-        aria-label={`基础规则修改${editsOn ? "已启用" : "已关闭"}，点一下${editsOn ? "关闭" : "启用"}`}
+        aria-label={t(editsOn ? "editor.rules.ariaOn" : "editor.rules.ariaOff")}
         className={cn("text-ink-muted", editsOn && "border-gold/35 bg-gold/10 text-gold-bright hover:border-gold/50 hover:bg-gold/15")}
         onClick={() => {
           setEditsEnabled(!editsOn);
-          toast(editsOn ? "已关闭基础规则修改" : "已启用基础规则修改");
+          toast(editsOn ? t("editor.rules.toastEditsOff") : t("editor.rules.toastEditsOn"));
         }}
       >
-        {`基础规则修改：${editsOn ? "开" : "关"}`}
+        {editsOn ? t("editor.rules.toggleOn") : t("editor.rules.toggleOff")}
         {invalidText && <TriangleAlert aria-hidden="true" className="size-3.5 text-ember" />}
       </Button>
     </Tooltip>
@@ -101,34 +103,34 @@ export function RulesModule() {
         disabled={!overlays.length}
         onSelect={() => {
           copyOverlays();
-          toast.success(`已复制 ${overlays.length} 处基础规则修改`);
+          toast.success(t("editor.rules.copiedEdits", { count: overlays.length }));
         }}
       >
         <Copy aria-hidden="true" />
-        复制基础规则修改
+        {t("editor.rules.copyEdits")}
       </DropdownMenuItem>
       <DropdownMenuItem
         disabled={!clipboard?.length}
         onSelect={() => {
           const result = pasteOverlays();
           if (!result) return;
-          if (result.invalid) toast(`已粘贴 ${result.pasted} 处修改，${result.invalid} 处在当前基础过滤器上不生效`);
-          else toast.success(`已粘贴 ${result.pasted} 处修改`);
+          if (result.invalid) toast(t("editor.rules.pastedEditsInvalid", { pasted: result.pasted, invalid: result.invalid }));
+          else toast.success(t("editor.rules.pastedEdits", { pasted: result.pasted }));
         }}
       >
         <ClipboardPaste aria-hidden="true" />
-        粘贴基础规则修改
+        {t("editor.rules.pasteEdits")}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem
         disabled={!overlays.length}
         onSelect={() => {
           const count = restoreBaseRules();
-          if (count) toast(`已还原基础规则，去掉 ${count} 处修改`, { action: { label: "撤销", onClick: undoRestoreBaseRules } });
+          if (count) toast(t("editor.rules.restored", { count }), { action: { label: t("editor.rules.undo"), onClick: undoRestoreBaseRules } });
         }}
       >
         <Undo2 aria-hidden="true" />
-        还原基础规则
+        {t("editor.rules.restoreBase")}
       </DropdownMenuItem>
     </>
   );
@@ -139,7 +141,7 @@ export function RulesModule() {
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="ghost" className="text-ink-muted">
           <Copy aria-hidden="true" />
-          批量操作
+          {t("editor.rules.batch")}
           <ChevronDown aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -149,21 +151,21 @@ export function RulesModule() {
           onSelect={() => {
             if (!active) return;
             copyRule(active.id);
-            toast.success(`已复制规则「${active.name}」`);
+            toast.success(t("editor.rules.copiedRule", { name: active.name }));
           }}
         >
           <Copy aria-hidden="true" />
-          复制规则
+          {t("editor.rules.copyRule")}
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!ruleClipboard.rule}
           onSelect={() => {
             const pasted = pasteRule();
-            if (pasted) toast.success(`已粘贴规则「${pasted.name}」`);
+            if (pasted) toast.success(t("editor.rules.pastedRule", { name: pasted.name }));
           }}
         >
           <ClipboardPaste aria-hidden="true" />
-          粘贴规则
+          {t("editor.rules.pasteRule")}
         </DropdownMenuItem>
         {editItems}
       </DropdownMenuContent>
@@ -173,16 +175,16 @@ export function RulesModule() {
   return (
     <Panel
       id="module-rules"
-      title="自定义规则"
-      description="按列表顺序匹配，首条命中的规则生效。"
+      title={t("editor.rules.title")}
+      description={t("editor.rules.description")}
       actions={
         <div className="flex items-center gap-2">
           <Switch
             checked={showBaseRules}
             onCheckedChange={setShowBaseRules}
             disabled={!base}
-            label="显示基础规则"
-            title="在规则列表下面显示基础过滤器的规则"
+            label={t("editor.rules.showBase")}
+            title={t("editor.rules.showBaseTip")}
           />
           {edits}
           {batch && (
@@ -224,12 +226,12 @@ export function RulesModule() {
           ) : (
             <EmptyState
               icon={<Sparkles className="size-5" aria-hidden="true" />}
-              title="还没有自定义规则"
-              description="新增一条规则，为指定物品或价格区间设置掉落效果。"
+              title={t("editor.rules.emptyTitle")}
+              description={t("editor.rules.emptyDesc")}
               action={
                 <Button variant="primary" onClick={addRule}>
                   <Plus aria-hidden="true" />
-                  新增规则
+                  {t("editor.rules.addRule")}
                 </Button>
               }
             />

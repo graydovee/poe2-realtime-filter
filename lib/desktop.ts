@@ -1,5 +1,6 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import type { AiConfigPatch, AiConfigView, AiModelOption, AiSession, AiSessionSummary, AiUiContext } from "./ai";
+import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { SavedConditions, SavedConditionsInput } from "./saved-conditions";
 import type { BaseFilter, FilterProfile, GameServer } from "./types";
 
@@ -17,9 +18,11 @@ export type LocalScheme = {
     marketCapturedAt?: string | null;
   } | null;
   status: string;
+  statusKind?: "ok" | "error" | "stale";
 };
 
-export type Settings = { intervalMinutes: number; paused: boolean };
+export type Settings = { intervalMinutes: number; paused: boolean; locale?: UiLocale };
+export type DesktopSettings = Settings;
 /** 保存方案的结果。已安装的方案保存后马上重新生成；没能重新生成时 `error` 是写进方案状态的说明。 */
 export type SavedScheme = { id: string; regenerated: boolean; error: string | null };
 export type Library = {
@@ -32,8 +35,20 @@ export type Library = {
   autostart: boolean | null;
   /** 是否开启自动更新：开启后后台自动下载并在下次重启客户端时自动安装。 */
   autoUpdate: boolean;
+  /** 界面语言（顶层暴露，与 `autoUpdate` 同级）。 */
+  locale?: UiLocale;
 };
 export const SERVER_LABELS: Record<GameServer, string> = { international: "国际服 POE2", tencent: "腾讯服 POE2" };
+
+const SERVER_LABELS_BY_LOCALE: Record<UiLocale, Record<GameServer, string>> = {
+  "zh-CN": { international: "国际服 POE2", tencent: "腾讯服 POE2" },
+  "zh-TW": { international: "國際服 POE2", tencent: "騰訊服 POE2" },
+  "en-US": { international: "Global PoE2", tencent: "Tencent PoE2" },
+};
+
+export function getServerLabel(server: GameServer, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  return SERVER_LABELS_BY_LOCALE[locale]?.[server] ?? SERVER_LABELS[server];
+}
 export function displayDirectory(path: string): string {
   if (path.startsWith("\\\\?\\UNC\\")) return "\\\\" + path.slice(8);
   if (/^\\\\\?\\[A-Za-z]:/.test(path)) return path.slice(4);
@@ -61,6 +76,15 @@ export async function local<T>(cmd: string, args?: InvokeArgs, options?: InvokeO
     return mockInvoke<T>(cmd, args as Record<string, unknown> | undefined);
   }
   return invoke<T>(cmd, args, options);
+}
+
+export async function setDesktopLocale(locale: UiLocale): Promise<void> {
+  if (!isDesktop()) return;
+  try {
+    await local<void>("set_locale", { locale });
+  } catch {
+    // Ignore when backend/mock does not implement set_locale yet.
+  }
 }
 
 export async function fileToBase64(file: File): Promise<string> {
