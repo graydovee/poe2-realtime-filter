@@ -110,6 +110,9 @@ jobs:
           rustup update stable
           rustup default stable
           rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cli-${{ matrix.platform }}
       - name: Test core and CLI
         run: cargo test --locked -p poe2-filter-core -p poe2rf --target ${{ matrix.target }}
       - name: Build CLI release binary

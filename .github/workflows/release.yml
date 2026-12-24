@@ -35,6 +35,9 @@ jobs:
           rustup update stable
           rustup default stable
           rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-windows
       - run: npm ci
       - run: npm test
       - run: npm run build:engine

@@ -43,6 +43,9 @@ jobs:
           rustup update stable
           rustup default stable
           rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-windows
       - name: Test core and Windows desktop crate
         run: cargo test --locked -p poe2-realtime-filter -p poe2-filter-core --target x86_64-pc-windows-msvc
 
@@ -93,6 +96,9 @@ jobs:
           rustup update stable
           rustup default stable
           rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: cli-${{ matrix.platform }}
       - name: Test core and CLI
         run: cargo test --locked -p poe2-filter-core -p poe2rf --target ${{ matrix.target }}
       - name: Build CLI release binary
