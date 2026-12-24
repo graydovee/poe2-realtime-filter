@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 const POERF_SKILL_NAME: &str = "poe2rf";
-const POERF_SKILL_MD: &str = include_str!("../../skills/poe2rf/SKILL.md");
+const POERF_SKILL_MD: &str = include_str!("../../../.agents/skills/poe2rf/SKILL.md");
 
 #[derive(Args)]
 pub struct SkillsArgs {

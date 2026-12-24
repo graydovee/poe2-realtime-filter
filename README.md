@@ -117,7 +117,7 @@ npm run build:engine
 cargo build --release -p poe2rf --locked
 ```
 
-将 `cli/skills/poe2rf` 安装到外部 Agent 技能目录：
+将 `.agents/skills/poe2rf` 安装到外部 Agent 技能目录：
 
 ```powershell
 target\release\poe2rf.exe skills install
