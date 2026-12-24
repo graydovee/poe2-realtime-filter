@@ -428,14 +428,14 @@ fn collect_referenced_sounds(profile: &Value) -> BTreeSet<String> {
     for list_key in ["rules", "overlays"] {
         if let Some(entries) = profile.get(list_key).and_then(Value::as_array) {
             for entry in entries {
-                if let Some(custom) = entry
-                    .get("effects")
-                    .and_then(|e| e.get("sound"))
-                    .and_then(|s| s.get("custom"))
-                    .and_then(Value::as_str)
-                {
-                    if !custom.is_empty() {
-                        names.insert(custom.to_owned());
+                let sound = entry.get("effects").and_then(|e| e.get("sound"));
+                if sound.and_then(|s| s.get("type")).and_then(Value::as_str) == Some("custom") {
+                    if let Some(file) = sound
+                        .and_then(|s| s.get("fileName"))
+                        .and_then(Value::as_str)
+                        .filter(|f| !f.is_empty())
+                    {
+                        names.insert(file.to_owned());
                     }
                 }
             }

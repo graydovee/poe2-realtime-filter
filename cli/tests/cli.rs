@@ -433,7 +433,7 @@ fn catalog_market_regex_trade_and_skills() {
         "--item",
         "tablet",
         "--conditions",
-        r#"{"uses":[3,null],"rarity":{"mode":"any","values":["magic","rare"]}}"#,
+        r#"{"uses":[3,null],"rarity":{"selected":["magic","rare"],"mode":"include"}}"#,
         "--server",
         "international",
         "--league",
@@ -484,8 +484,12 @@ fn catalog_market_regex_trade_and_skills() {
 
     let skills = run_ok(&["skills", "list"]);
     assert_eq!(skills["skills"][0]["name"], json!("poe2rf"));
+    assert!(!skills["skills"][0]["description"].as_str().unwrap().is_empty());
+    assert_eq!(skills["skills"][0]["references"].as_array().unwrap().len(), 3);
     let shown = run_ok(&["skills", "show", "poe2rf"]);
     assert!(shown["content"].as_str().unwrap().contains("name: poe2rf"));
+    let shown_ref = run_ok(&["skills", "show", "poe2rf", "--ref", "scheme-schema.md"]);
+    assert!(shown_ref["content"].as_str().unwrap().contains("baselineEffectItemId"));
     let skill_dir = tmp.path().join("agent-skills");
     let installed = run_ok(&[
         "skills",
@@ -494,6 +498,9 @@ fn catalog_market_regex_trade_and_skills() {
         skill_dir.to_str().unwrap(),
     ]);
     assert!(PathBuf::from(installed["path"].as_str().unwrap()).exists());
+    assert!(skill_dir.join("poe2rf/references/commands.md").exists());
+    assert!(skill_dir.join("poe2rf/references/scheme-schema.md").exists());
+    assert!(skill_dir.join("poe2rf/references/regex-trade-schema.md").exists());
 
     // Usage error returns exit code 2.
     let err = run_err(&["catalog", "search", "--locale", "invalid"], 2);
