@@ -1,8 +1,8 @@
 "use client";
 
 import { scrollToModule } from "../../hooks/navigation";
-import { blockKey } from "../../../lib/base-overlays";
-import { resolveCustomSoundFile } from "../../../lib/sound-library";
+import { hasCustomSound, resolveCustomSoundFile } from "../../../lib/sound-library";
+import { overlayBlockKey as blockKey } from "../../state/catalog-view";
 import { useI18n } from "../../hooks/use-i18n";
 import { useActiveEntry } from "../../state/active-entry";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
@@ -22,6 +22,7 @@ function Summary() {
   const profile = useAppStore((state) => state.profile);
   const baseRules = useAppStore((state) => state.baseRules);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const setBaseFilterOpen = useAppStore((state) => state.setBaseFilterOpen);
   const setSoundModuleOpen = useAppStore((state) => state.setSoundModuleOpen);
   const rules = profile.rules ?? [];
@@ -30,7 +31,7 @@ function Summary() {
   const unifiedEntries = unified?.entries ?? [];
   const activeUnified = unifiedEntries.filter((entry) => entry.enabled);
   const missingUnified = activeUnified.filter(
-    (entry) => !entry.muted && entry.sound?.type === "custom" && !resolveCustomSoundFile(customSounds, entry.id, entry.sound),
+    (entry) => !entry.muted && entry.sound?.type === "custom" && !hasCustomSound(customSounds, storedSoundMeta, entry.id, entry.sound),
   ).length;
   const invalidEdits = (baseRules ? Object.values(baseRules.overlays) : []).filter((status) => status.state === "invalid").length;
   const jumpToBase = () => {

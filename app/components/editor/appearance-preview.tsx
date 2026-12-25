@@ -2,8 +2,6 @@
 
 import { EyeOff } from "lucide-react";
 
-import { itemLabel } from "../../../lib/catalog";
-import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
 import {
   beamColorName,
   beamColorValues,
@@ -13,18 +11,20 @@ import {
   rgba,
   rgbaFromHex,
 } from "../../../lib/effect-labels";
-import type { Locale } from "../../../lib/types";
-import type { BaseFilter, RuleEffects } from "../../../lib/types";
+import type { BaseFilter, Locale, RuleEffects } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
 import { mapIconPath } from "../../../lib/map-icon";
 import { useI18n } from "../../hooks/use-i18n";
+import { catalogItemLabel, profileVersionKey } from "../../state/catalog-view";
+import { useAppStore } from "../../state/store";
 import { SoundPreviewButton } from "../sound-preview";
 import { Badge } from "../ui/badge";
 
 /** 物品名跟随界面语言对应的物品目录语言。 */
 export function effectSourceLabel(itemId: string, locale: Locale = "cn") {
-  const item = FILTER_ITEMS_BY_ID.get(itemId);
-  return item ? itemLabel(item, locale) : itemId;
+  const state = useAppStore.getState();
+  const view = state.catalogViews[profileVersionKey(state.profile)] ?? Object.values(state.catalogViews)[0];
+  return catalogItemLabel(view?.itemsById.get(itemId), locale, itemId);
 }
 
 /** 没有设置光柱时，预览里用一条暗淡的暖色光表示「沿用基础样式」。 */

@@ -1,23 +1,19 @@
 "use client";
 
-import { getCatalog, profileGameVersion } from "../../lib/data";
-import {
-  DROP_FIELDS,
-  DROP_KEYS,
-  DROP_OPERATORS,
-  RARITIES,
-  dropConditionsIssue,
-  getDropFieldLabel,
-  getRarityLabel,
-  supportsDropField,
-} from "../../lib/drop-conditions";
 import type { DropConditions, DropField, DropNumber, DropOperator, FilterRule, ItemRarity } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
+import {
+  DROP_FIELD_KEYS,
+  DROP_OPERATORS,
+  ITEM_RARITIES,
+  dropFieldLabel,
+  itemRarityLabel,
+  profileVersionKey,
+} from "../state/catalog-view";
 import { useAppStore } from "../state/store";
 import { CopyPasteButtons } from "./editor/copy-paste-buttons";
 import { Button } from "./ui/button";
 import { Disclosure } from "./ui/collapsible";
-import { applyTargetItemsDelta, resolveRuleItemIds } from "../../lib/rule-target";
 import { Input } from "./ui/input";
 import { Select } from "./ui/select";
 import { Switch } from "./ui/switch";
@@ -31,13 +27,15 @@ export function DropConditionsEditor({
   onChange: (patch: Partial<FilterRule["target"]>) => void;
 }) {
   const { t, locale } = useI18n();
-  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
-  const catalog = getCatalog(gameVersion);
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const ruleView = useAppStore((state) => state.editorSnapshot?.ruleViews[rule.id]);
+  const mutateRuleTarget = useAppStore((state) => state.mutateRuleTarget);
   const drop = rule.target.dropConditions ?? {};
-  const resolvedItemIds = resolveRuleItemIds(rule.target, catalog);
-  const issue = dropConditionsIssue(rule, gameVersion, locale);
+  const resolvedItemIds = ruleView?.resolvedItemIds ?? rule.target.itemIds ?? [];
+  const issue = ruleView?.dropIssue;
   const invalidStackIds = drop.stackSize?.enabled
-    ? resolvedItemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
+    ? resolvedItemIds.filter((id) => !catalogView?.itemsById.get(id)?.stackable)
     : [];
 
   function update(patch: DropConditions) {
@@ -45,17 +43,14 @@ export function DropConditionsEditor({
   }
 
   function numberControl(field: DropField) {
-    const label = getDropFieldLabel(field, locale);
+    const label = dropFieldLabel(field, locale);
     const setting = drop[field];
     const enabled = setting?.enabled ?? false;
     const bounds = setting?.bounds.length ? setting.bounds : [{ op: ">=" as const, value: 1 }];
     const setNumber = (next: DropNumber) => update({ [field]: next });
     const allSupported =
       resolvedItemIds.length > 0 &&
-      resolvedItemIds.every((id) => {
-        const item = catalog.filterItemsById.get(id);
-        return item && supportsDropField(item, field, catalog.equipmentClasses);
-      });
+      resolvedItemIds.every((id) => catalogView?.itemsById.get(id)?.supportedDropFields?.includes(field));
     return (
       <div key={field} className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface p-2.5">
         <Switch label={label} checked={enabled} onCheckedChange={(checked) => setNumber({ enabled: checked, bounds })} />
@@ -125,7 +120,7 @@ export function DropConditionsEditor({
       </div>
       <Disclosure
         summary={t("editor.drop.advanced")}
-        defaultOpen={DROP_KEYS.slice(2).some((field) => drop[field]?.enabled) || drop.rarity?.enabled}
+        defaultOpen={DROP_FIELD_KEYS.slice(2).some((field) => drop[field]?.enabled) || drop.rarity?.enabled}
         contentClassName="pt-2"
       >
         <div className="grid gap-2 sm:grid-cols-2">
@@ -139,12 +134,12 @@ export function DropConditionsEditor({
               <Select
                 value={drop.rarity.value}
                 ariaLabel={t("editor.drop.rarityAria")}
-                options={RARITIES.map((value) => ({ value, label: getRarityLabel(value, locale) }))}
+                options={ITEM_RARITIES.map((value) => ({ value, label: itemRarityLabel(value, locale) }))}
                 onValueChange={(value) => update({ rarity: { enabled: true, value: value as ItemRarity } })}
               />
             )}
           </div>
-          {DROP_KEYS.slice(2).map(numberControl)}
+          {DROP_FIELD_KEYS.slice(2).map(numberControl)}
         </div>
       </Disclosure>
       {issue && (
@@ -156,7 +151,7 @@ export function DropConditionsEditor({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => onChange(applyTargetItemsDelta(rule.target, invalidStackIds, false, catalog))}
+          onClick={() => void mutateRuleTarget(rule.id, { type: "applyItemsDelta", ids: invalidStackIds, checked: false })}
         >
           {t("editor.drop.removeNonStackable", { count: invalidStackIds.length })}
         </Button>

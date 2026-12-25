@@ -6,7 +6,14 @@ const UNBIASED = 248;
 const ATTEMPTS = 100;
 
 type RandomBytes = (length: number) => Uint8Array;
-const randomBytes: RandomBytes = (length) => globalThis.crypto.getRandomValues(new Uint8Array(length));
+const randomBytes: RandomBytes = (length) => {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    return globalThis.crypto.getRandomValues(bytes);
+  }
+  for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  return bytes;
+};
 
 /** 生成一个不在 `taken` 里的规则 id；撞上就重新抽。 */
 export function newRuleId(taken: Iterable<string>, random: RandomBytes = randomBytes): string {

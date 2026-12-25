@@ -291,22 +291,18 @@ function evaluateBaseBlockMatch(block: FilterBlock, item: ItemDefinition, catalo
     && !item.matcher.rarity && !item.matcher.nonUnique;
   let unconditional = !block.continue;
 
-  for (const cond of block.conditions) {
-    const [field, ...rest] = tokenize(cond);
-    if (!field) continue;
-    const op = BASE_OPERATORS.has(rest[0]) ? rest.shift()! : "=";
-    if (!rest.length) {
+  for (const cond of block.parsedConditions) {
+    const { field, op, values: vals, lowerValues: lowers, lowerSet } = cond;
+    if (!vals.length) {
       unconditional = false;
       continue;
     }
-    const vals = rest.map(unquoteWord);
     if (field === "BaseType") {
       if (!baseLower) return { canMatch: false, unconditional: false };
-      const lowers = vals.map((v) => v.toLowerCase());
       if (op === "==") {
-        if (!lowers.includes(baseLower)) return { canMatch: false, unconditional: false };
+        if (!(lowerSet ? lowerSet.has(baseLower) : lowers.includes(baseLower))) return { canMatch: false, unconditional: false };
       } else if (op === "!=") {
-        if (lowers.includes(baseLower)) return { canMatch: false, unconditional: false };
+        if (lowerSet ? lowerSet.has(baseLower) : lowers.includes(baseLower)) return { canMatch: false, unconditional: false };
       } else if (op === "=") {
         if (!lowers.some((v) => baseLower.includes(v))) return { canMatch: false, unconditional: false };
       } else {
@@ -315,17 +311,14 @@ function evaluateBaseBlockMatch(block: FilterBlock, item: ItemDefinition, catalo
     } else if (field === "Class") {
       if (!classLower) {
         unconditional = false;
+      } else if (op === "==") {
+        if (!(lowerSet ? lowerSet.has(classLower) : lowers.includes(classLower))) return { canMatch: false, unconditional: false };
+      } else if (op === "!=") {
+        if (lowerSet ? lowerSet.has(classLower) : lowers.includes(classLower)) return { canMatch: false, unconditional: false };
+      } else if (op === "=") {
+        if (!lowers.some((v) => classLower.includes(v))) return { canMatch: false, unconditional: false };
       } else {
-        const lowers = vals.map((v) => v.toLowerCase());
-        if (op === "==") {
-          if (!lowers.includes(classLower)) return { canMatch: false, unconditional: false };
-        } else if (op === "!=") {
-          if (lowers.includes(classLower)) return { canMatch: false, unconditional: false };
-        } else if (op === "=") {
-          if (!lowers.some((v) => classLower.includes(v))) return { canMatch: false, unconditional: false };
-        } else {
-          unconditional = false;
-        }
+        unconditional = false;
       }
     } else if (field === "Rarity") {
       const choices = vals.map((v) => BASE_RARITIES.indexOf(v));
@@ -627,8 +620,10 @@ function renamedConditionIssues(
 ): string[] {
   const entries = Object.entries(renamed);
   if (!entries.length) return [];
+  const present = entries.filter(([previous]) => filterFile.includes(previous));
+  if (!present.length) return [];
   const used = conditionLineNumbers(filterFile, keyword);
-  return entries.flatMap(([previous, current]) => {
+  return present.flatMap(([previous, current]) => {
     const found = used.get(previous);
     if (!found) return [];
     return [T.renamedConditionIssue(found[0], label, previous, current, current.includes(" / "), found.length, uiLocale)];
@@ -671,13 +666,7 @@ function validateSafety(
   baselineIssues: string[],
   editedHidden: Array<{ item: ItemDefinition; exaltedValue?: number }>,
 ): SafetyReport {
-  const baseTypes = new Set<string>();
-  const classes = new Set<string>();
-  for (const line of baseline.matchAll(/^\s*(BaseType|Class) == (.+)$/gm)) {
-    for (const value of line[2].matchAll(/"([^"\n]+)"/g)) {
-      (line[1] === "BaseType" ? baseTypes : classes).add(value[1]);
-    }
-  }
+  const coveredItems = baseline ? parseFilterBlocks(baseline).coveredItems : 0;
   const divineFloor = divineToExalted === undefined ? Number.POSITIVE_INFINITY : lowerEdge(divineToExalted);
   const hiddenHighValueItems = [...new Set(
     [...hidden, ...editedHidden]
@@ -689,7 +678,7 @@ function validateSafety(
     sourceVersion: "PoE2 client catalog",
     baselineFile,
     catalogSize: catalog.itemCatalog.length,
-    coveredItems: baseTypes.size + classes.size,
+    coveredItems,
     unknownItems: catalog.itemCatalog.filter((item) => !item.known).length,
     unpricedItems: 0,
     ambiguousItems: catalog.itemCatalog.filter((item) => item.ambiguous && !item.matcher.class).length,

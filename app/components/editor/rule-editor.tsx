@@ -5,12 +5,16 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, Layers, PackageSearch, Share2, Trash2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
-import { groupName, itemLabel } from "../../../lib/catalog";
-import { getCatalog, profileGameVersion } from "../../../lib/data";
-import { PRICE_UNITS, formatPrice, toExalted } from "../../../lib/pricing";
-import { clearTargetSelection, removeTargetCategory, summarizeRuleTarget, toggleTargetItem, type CategoryChipSummary } from "../../../lib/rule-target";
 import type { BaseFilter, EffectPreset, FilterRule, MarketSnapshot, PriceCurrency, PricePoint } from "../../../lib/types";
 import { useI18n } from "../../hooks/use-i18n";
+import {
+  PRICE_UNIT_LIST,
+  catalogGroupLabel,
+  catalogItemLabel,
+  profileVersionKey,
+  type EditorRuleView,
+  type IndexedCatalogView,
+} from "../../state/catalog-view";
 import { useAppStore } from "../../state/store";
 import { CurrencyIcon } from "../currency-icon";
 import { DropConditionsEditor } from "../drop-conditions-editor";
@@ -29,18 +33,17 @@ const CHIPS_LIMIT = 8;
 function ItemChips({
   categories,
   extraIds,
-  gameVersion,
+  catalogView,
   onRemoveCategory,
   onRemoveItem,
 }: {
-  categories: CategoryChipSummary[];
+  categories: EditorRuleView["targetSummary"]["categories"];
   extraIds: string[];
-  gameVersion: string;
+  catalogView?: IndexedCatalogView;
   onRemoveCategory: (path: string[]) => void;
   onRemoveItem: (id: string) => void;
 }) {
   const { t, catalogLocale } = useI18n();
-  const catalog = getCatalog(gameVersion);
   const shownCategories = categories.slice(0, CHIPS_LIMIT);
   const remainingSlots = Math.max(0, CHIPS_LIMIT - shownCategories.length);
   const shownExtras = extraIds.slice(0, remainingSlots);
@@ -49,17 +52,14 @@ function ItemChips({
   return (
     <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t("editor.rule.selectedItemsAria")}>
       {shownCategories.map((cat) => {
-        const name = groupName(cat.path, catalogLocale, gameVersion);
+        const name = catalogGroupLabel(catalogView, cat.path, catalogLocale);
         const label = cat.excludedCount > 0
           ? t("editor.rule.categoryExcluded", { name, count: cat.excludedCount })
           : t("editor.rule.categoryAll", { name });
         const excludedPreview = cat.excludedCount > 0
           ? cat.excludedIds
             .slice(0, 6)
-            .map((id) => {
-              const item = catalog.filterItemsById.get(id);
-              return item ? itemLabel(item, catalogLocale) : id;
-            })
+            .map((id) => catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id))
             .join("、") + (cat.excludedIds.length > 6 ? "…" : "")
           : "";
         const chip = (
@@ -83,8 +83,7 @@ function ItemChips({
         ) : chip;
       })}
       {shownExtras.map((id) => {
-        const item = catalog.filterItemsById.get(id);
-        const label = item ? itemLabel(item, catalogLocale) : id;
+        const label = catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id);
         return (
           <Chip
             key={id}
@@ -135,7 +134,7 @@ function PriceUnitSelect({
           className="z-dropdown min-w-[8.5rem] overflow-hidden rounded-lg border border-line-strong/60 bg-surface-2 shadow-overlay"
         >
           <SelectPrimitive.Viewport className="p-1">
-            {PRICE_UNITS.map(({ value: unit }) => (
+            {PRICE_UNIT_LIST.map((unit) => (
               <SelectPrimitive.Item
                 key={unit}
                 value={unit}
@@ -160,13 +159,13 @@ function PriceUnitSelect({
 }
 
 /** 价格区间的一个端点：数值 + 计价单位图标。剥离石没有固定汇率，按它的行情报价折算。 */
-function PriceBoundEditor({ label, point, market, onChange }: {
+function PriceBoundEditor({ label, point, onChange }: {
   label: string;
   point?: PricePoint;
   market: MarketSnapshot;
   onChange: (point?: PricePoint) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const currency = point?.currency ?? "divine";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface px-2.5 py-2">
@@ -189,11 +188,6 @@ function PriceBoundEditor({ label, point, market, onChange }: {
           onValueChange={(next) => onChange({ amount: point?.amount ?? 0, currency: next })}
         />
       </div>
-      {point?.currency === "annulment" && point.amount !== 0 && (
-        <span className="truncate font-mono text-xs text-ink-faint" title={t("editor.rule.convertedTip")}>
-          {formatPrice(point, market, locale)}
-        </span>
-      )}
     </div>
   );
 }
@@ -219,20 +213,27 @@ export function RuleEditor({
   const { t } = useI18n();
   const openPicker = useAppStore((state) => state.openPicker);
   const copySingleRuleCode = useAppStore((state) => state.copySingleRuleCode);
-  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
-  const catalog = getCatalog(gameVersion);
+  const mutateRuleTarget = useAppStore((state) => state.mutateRuleTarget);
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const ruleView = useAppStore((state) => state.editorSnapshot?.ruleViews[rule.id]);
   const conditionId = useId();
 
-  const selection = summarizeRuleTarget(rule.target, catalog);
-  const hasItems = selection.totalCount > 0;
+  const selection = ruleView?.targetSummary ?? {
+    categories: (rule.target.categoryPaths ?? []).map((path) => ({
+      path,
+      key: path.join("/"),
+      excludedIds: [],
+      excludedCount: 0,
+    })),
+    extraItemIds: rule.target.itemIds ?? [],
+    totalCount: (rule.target.itemIds ?? []).length,
+  };
+  const hasItems = selection.totalCount > 0 || selection.categories.length > 0;
   const hasPrice = Boolean(rule.target.range?.min || rule.target.range?.max);
   const itemConditionOn = rule.target.itemEnabled !== false && hasItems;
   const priceConditionOn = rule.target.priceEnabled !== false && hasPrice;
-  // 换算成崇高石比较，两个端点单位不同（比如 1 C 对 1 枚剥离石）时也能看出区间是否反了。
-  const inExalted = (point: PricePoint | undefined) => (point ? toExalted(point, market.rates, market.prices) : undefined);
-  const lower = inExalted(rule.target.range?.min);
-  const upper = inExalted(rule.target.range?.max);
-  const inverted = priceConditionOn && lower !== undefined && upper !== undefined && lower >= upper;
+  const inverted = priceConditionOn && ruleView?.priceBoundsValid === false;
 
   function editTarget(patch: Partial<FilterRule["target"]>) {
     onChange({ target: { ...rule.target, ...patch } });
@@ -333,7 +334,7 @@ export function RuleEditor({
                   {hasItems ? t("editor.rule.selectedCount", { count: selection.totalCount }) : t("editor.rule.selectItems")}
                 </Button>
                 {hasItems && (
-                  <Button size="sm" variant="ghost" onClick={() => onChange({ target: clearTargetSelection(rule.target) })}>
+                  <Button size="sm" variant="ghost" onClick={() => void mutateRuleTarget(rule.id, { type: "clear" })}>
                     {t("editor.rule.clear")}
                   </Button>
                 )}
@@ -342,9 +343,9 @@ export function RuleEditor({
                 <ItemChips
                   categories={selection.categories}
                   extraIds={selection.extraItemIds}
-                  gameVersion={gameVersion}
-                  onRemoveCategory={(path) => onChange({ target: removeTargetCategory(rule.target, path, catalog) })}
-                  onRemoveItem={(id) => onChange({ target: toggleTargetItem(rule.target, id, catalog) })}
+                  catalogView={catalogView}
+                  onRemoveCategory={(path) => void mutateRuleTarget(rule.id, { type: "removeCategory", path })}
+                  onRemoveItem={(id) => void mutateRuleTarget(rule.id, { type: "toggleItem", itemId: id, checked: false })}
                 />
               )}
             </div>

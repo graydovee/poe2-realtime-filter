@@ -192,25 +192,31 @@ function buildBundle(version: GameVersion): CatalogBundle {
   };
 }
 
-const BUNDLES: Record<GameVersion, CatalogBundle> = {
-  "0.5.5": buildBundle("0.5.5"),
-  "1.0.0": buildBundle("1.0.0"),
-};
+const BUNDLES = new Map<GameVersion, CatalogBundle>();
 
-/** 按版本号或市场赛季别名取得对应游戏大版本的独立目录包。 */
+function bundleFor(version: GameVersion): CatalogBundle {
+  let bundle = BUNDLES.get(version);
+  if (!bundle) {
+    bundle = buildBundle(version);
+    BUNDLES.set(version, bundle);
+  }
+  return bundle;
+}
+
+/** 按版本号或市场赛季别名取得对应游戏大版本的独立目录包（按版本懒加载）。 */
 export function getCatalog(versionOrLeague?: string | null): CatalogBundle {
-  return BUNDLES[resolveGameVersion(versionOrLeague)];
+  return bundleFor(resolveGameVersion(versionOrLeague));
 }
 
 /** 按分享码协议头里的 catalogVersion 取得对应目录包。 */
 export function getCatalogByVersionNumber(catalogVersion: number): CatalogBundle | undefined {
   const version = gameVersionByCatalogNumber(catalogVersion);
-  return version ? BUNDLES[version] : undefined;
+  return version ? bundleFor(version) : undefined;
 }
 
 /** 所有已注册游戏版本的分享码目录表，供 Rust 分享码编解码器一次性加载。 */
 export function allShareCatalogs() {
-  return SUPPORTED_GAME_VERSIONS.map((version) => BUNDLES[version].shareCatalog());
+  return SUPPORTED_GAME_VERSIONS.map((version) => bundleFor(version).shareCatalog());
 }
 
 type RawDefaultRule = FilterRule & { localeNames?: Partial<Record<UiLocale, string>> };
@@ -230,7 +236,7 @@ export function defaultRulesFor(versionOrLeague?: string | null, uiLocale: UiLoc
   });
 }
 
-const CURRENT = BUNDLES[CURRENT_GAME_VERSION];
+const CURRENT = bundleFor(CURRENT_GAME_VERSION);
 export const ITEM_CATALOG = CURRENT.itemCatalog;
 export const FILTER_ITEMS = CURRENT.filterItems;
 export const CLASS_MATCHES = CURRENT.classMatches;

@@ -3,8 +3,20 @@
  * 只在开发构建且地址带 ?mock=1 时接入（见 lib/desktop.ts）：界面逻辑走真实的 lib/，
  * Tauri 命令返回内存里的演示数据。生产构建不会包含这个文件。
  */
+import { defaultProfile as buildDefaultProfile } from "../../lib/ai-engine";
 import { inspectBaseRules } from "../../lib/base-overlays";
 import { inspectBaseFilter } from "../../lib/baseline-effects";
+import {
+  catalogBootstrap,
+  editorSnapshot,
+  pickerMutateTarget,
+  pickerSearch,
+  profileMutate,
+  regexBootstrap,
+  regexMutate,
+  validateOverlayCondition,
+} from "../../lib/profile-ops";
+import { validateProfile } from "../../lib/profile-validation";
 import type { AiConfigView, AiSession, AiToolTrace } from "../../lib/ai";
 import { groupName } from "../../lib/catalog";
 import type {
@@ -726,6 +738,59 @@ const handlers: Record<string, Handler> = {
   base_styles: ({ base }) => inspectBaseFilter(mockBaseline(base as BaseFilter), {}),
   base_rules: ({ base, profile }) =>
     inspectBaseRules(mockBaseline(base as BaseFilter), {}, (base as BaseFilter).name, (profile as FilterProfile).overlays ?? []),
+  catalog_bootstrap: ({ gameVersion, league }) =>
+    catalogBootstrap({
+      gameVersion: (gameVersion as string | null) ?? undefined,
+      league: (league as string | null) ?? undefined,
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
+  editor_snapshot: ({ profile, market: snap }) =>
+    editorSnapshot({
+      profile: profile as FilterProfile,
+      market: (snap as MarketSnapshot | null) ?? undefined,
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
+  profile_mutate: ({ profile, op, ops, includeSnapshot }) =>
+    profileMutate({
+      profile,
+      op: (op as Parameters<typeof profileMutate>[0]["op"]) ?? undefined,
+      ops: (ops as Parameters<typeof profileMutate>[0]["ops"]) ?? undefined,
+      includeSnapshot: Boolean(includeSnapshot),
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
+  picker_search: ({ gameVersion, league, query }) =>
+    pickerSearch({
+      gameVersion: (gameVersion as string | null) ?? undefined,
+      league: (league as string | null) ?? undefined,
+      query: String(query ?? ""),
+    }),
+  picker_mutate_target: ({ gameVersion, league, target, action }) =>
+    pickerMutateTarget({
+      gameVersion: (gameVersion as string | null) ?? undefined,
+      league: (league as string | null) ?? undefined,
+      target: target as Parameters<typeof pickerMutateTarget>[0]["target"],
+      action: action as Parameters<typeof pickerMutateTarget>[0]["action"],
+    }),
+  validate_overlay_condition: ({ line }) =>
+    validateOverlayCondition({ line: String(line ?? ""), uiLocale: useAppStore.getState().uiLocale }),
+  default_profile: ({ server, league, gameVersion }) =>
+    buildDefaultProfile({
+      server: (server as GameServer | null) ?? undefined,
+      league: (league as string | null) ?? undefined,
+      gameVersion: (gameVersion as string | null) ?? undefined,
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
+  validate_profile: ({ profile }) => validateProfile(profile, useAppStore.getState().uiLocale),
+  regex_bootstrap: ({ locale }) =>
+    regexBootstrap({
+      locale: (locale as "cn" | "tw" | "us" | null) ?? undefined,
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
+  regex_mutate: ({ payload }) =>
+    regexMutate({
+      ...(payload as Parameters<typeof regexMutate>[0]),
+      uiLocale: useAppStore.getState().uiLocale,
+    }),
   preview: ({ profile: value }) => {
     const profile = value as FilterProfile;
     const baseline = profile.baseFilter ? mockBaseline(profile.baseFilter) : null;
@@ -741,9 +806,26 @@ const handlers: Record<string, Handler> = {
       sounds?: Record<string, string>;
       retainSounds?: string[];
       baseFilterChanged?: boolean;
+      confirmHighValueHide?: boolean;
     };
     const existing = value.id ? schemeById(value.id) : undefined;
     const draft = clone(value.profile);
+    if (value.confirmHighValueHide === false) {
+      const server = draft.server ?? "international";
+      const snapshot = market(draft.league, server);
+      const baseline = draft.baseFilter ? mockBaseline(draft.baseFilter) : null;
+      const generated = generateFilter(draft, baseline, snapshot);
+      const hiddenHighValue = generated.safetyReport?.hiddenHighValueItems ?? [];
+      if (hiddenHighValue.length > 0) {
+        return {
+          id: existing?.id ?? "",
+          regenerated: false,
+          error: null,
+          needsConfirm: true,
+          hiddenHighValueItems: hiddenHighValue,
+        };
+      }
+    }
     const persistSounds = (schemeId: string) => {
       const table = { ...(mockSchemeSounds[schemeId] ?? {}) };
       for (const [fileName, b64] of Object.entries(value.sounds ?? {})) {

@@ -1,15 +1,12 @@
 use crate::io::{
     block_key_from_value, collect_taken_ids, new_rule_id, parse_locale, parse_server,
-    parse_string_list, read_json_input, read_json_path, read_profile_arg, read_text_file,
+    parse_string_list, read_json_input, read_json_path, read_profile_arg,
     server_name, write_json_file, write_text_file, CliError, CliResult,
 };
 use clap::{Args, Subcommand};
-use poe2_filter_core::{base_filter_types, engine};
+use poe2_filter_core::{engine, profile_ops, store};
 use serde_json::{json, Map, Value};
-use std::{
-    collections::{BTreeSet, HashSet},
-    path::PathBuf,
-};
+use std::{collections::HashSet, path::PathBuf};
 
 #[derive(Args)]
 pub struct SchemeArgs {
@@ -697,111 +694,70 @@ pub fn add_rule(
     rule_input: Value,
     index: Option<usize>,
 ) -> CliResult<(String, Value)> {
-    if !rule_input.is_object() {
-        return Err(CliError::validation("rule 必须是 JSON 对象"));
+    let mut op = json!({ "kind": "addRule", "rule": rule_input });
+    if let Some(pos) = index {
+        op["index"] = json!(pos);
     }
-    let league = profile["league"].as_str().map(str::to_owned);
-    let expanded: Value = engine::call(
-        "expandRuleCategories",
-        json!({ "rule": rule_input, "league": league }),
-    )
-    .map_err(CliError::validation)?;
-    let mut rule = expanded["rule"].clone();
-    let used = collect_scheme_ids(profile);
-    let rule_obj = rule
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("rule 必须是 JSON 对象"))?;
-    let assigned_id = match rule_obj.get("id").and_then(Value::as_str) {
-        Some(existing) if !existing.trim().is_empty() => existing.trim().to_owned(),
-        _ => {
-            let id = new_rule_id(&used)?;
-            rule_obj.insert("id".into(), Value::String(id.clone()));
-            id
-        }
-    };
-    let rules = profile
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("方案必须是 JSON 对象"))?
-        .entry("rules")
-        .or_insert_with(|| json!([]));
-    let list = rules
-        .as_array_mut()
-        .ok_or_else(|| CliError::validation("rules 必须是数组"))?;
-    let pos = index.map_or(list.len(), |idx| idx.min(list.len()));
-    list.insert(pos, rule);
-    Ok((assigned_id, expanded))
+    let out = profile_ops::mutate(profile, op, false).map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
+    let details = out["details"].clone();
+    let assigned_id = details["ruleId"].as_str().unwrap_or_default().to_owned();
+    Ok((assigned_id, details))
 }
 
 pub fn update_rule(profile: &mut Value, id: &str, patch_input: Value) -> CliResult<Value> {
-    let patch_obj = patch_input
-        .as_object()
-        .ok_or_else(|| CliError::validation("patch 必须是 JSON 对象"))?;
-    let league = profile["league"].as_str().map(str::to_owned);
-    let rules = profile
-        .get_mut("rules")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| CliError::validation("方案缺少 rules 数组"))?;
-    let entry = rules
-        .iter_mut()
-        .find(|item| item["id"].as_str() == Some(id))
-        .ok_or_else(|| CliError::not_found(format!("未找到规则 ID：{id}")))?;
-    let merged_obj = entry
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("规则必须是 JSON 对象"))?;
-    merge_json(merged_obj, patch_obj);
-    merged_obj.insert("id".into(), Value::String(id.to_owned()));
-    let expanded: Value = engine::call(
-        "expandRuleCategories",
-        json!({ "rule": Value::Object(merged_obj.clone()), "league": league }),
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "updateRule", "ruleId": id, "patch": patch_input }),
+        false,
     )
-    .map_err(CliError::validation)?;
-    *entry = expanded["rule"].clone();
-    Ok(expanded)
+    .map_err(|err| {
+        if err.contains("未找到规则") {
+            CliError::not_found(err)
+        } else {
+            CliError::validation(err)
+        }
+    })?;
+    *profile = out["profile"].clone();
+    Ok(out["details"].clone())
 }
 
 pub fn remove_rule(profile: &mut Value, id: &str) -> CliResult<()> {
-    let rules = profile
-        .get_mut("rules")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| CliError::validation("方案缺少 rules 数组"))?;
-    let before = rules.len();
-    rules.retain(|item| item["id"].as_str() != Some(id));
-    if rules.len() == before {
-        return Err(CliError::not_found(format!("未找到规则 ID：{id}")));
-    }
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "removeRule", "ruleId": id }),
+        false,
+    )
+    .map_err(|err| {
+        if err.contains("未找到规则") {
+            CliError::not_found(err)
+        } else {
+            CliError::validation(err)
+        }
+    })?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 
 pub fn reorder_rules(profile: &mut Value, ids: &[String]) -> CliResult<()> {
-    let rules = profile
-        .get_mut("rules")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| CliError::validation("方案缺少 rules 数组"))?;
-    if ids.len() != rules.len() {
-        return Err(CliError::validation(format!(
-            "规则数量不一致：当前 {} 条，传入 {} 个 ID",
-            rules.len(),
-            ids.len()
-        )));
-    }
-    let mut remaining = std::mem::take(rules);
-    let mut ordered = Vec::with_capacity(remaining.len());
-    for target_id in ids {
-        let pos = remaining
-            .iter()
-            .position(|item| item["id"].as_str() == Some(target_id.as_str()))
-            .ok_or_else(|| CliError::validation(format!("规则 ID 缺失或重复：{target_id}")))?;
-        ordered.push(remaining.remove(pos));
-    }
-    *rules = ordered;
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "reorderRules", "ruleIds": ids }),
+        false,
+    )
+    .map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 
 pub fn set_skipped(profile: &mut Value, ids: Vec<String>) -> CliResult<()> {
-    let obj = profile
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("方案必须是 JSON 对象"))?;
-    obj.insert("skippedItemIds".into(), json!(ids));
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "setSkippedItems", "itemIds": ids }),
+        false,
+    )
+    .map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 
@@ -910,22 +866,26 @@ pub fn upsert_overlay(profile: &mut Value, mut overlay_input: Value) -> CliResul
 }
 
 pub fn remove_overlay(profile: &mut Value, id: &str) -> CliResult<()> {
-    let overlays = profile
-        .get_mut("overlays")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| CliError::validation("方案缺少 overlays 数组"))?;
-    let before = overlays.len();
-    overlays.retain(|item| item["id"].as_str() != Some(id));
-    if overlays.len() == before {
-        return Err(CliError::not_found(format!("未找到基础规则修改 ID：{id}")));
-    }
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "removeOverlay", "overlayId": id }),
+        false,
+    )
+    .map_err(|err| {
+        if err.contains("未找到") {
+            CliError::not_found(err)
+        } else {
+            CliError::validation(err)
+        }
+    })?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 
 fn read_base_filter(path: &PathBuf) -> CliResult<String> {
-    let text = read_text_file(path)?;
-    let display = path.display().to_string();
-    base_filter_types::filter_text(text.as_bytes(), &display).map_err(CliError::validation)
+    store::load_expanded_filter_file(path)
+        .map(|baseline| baseline.text)
+        .map_err(CliError::validation)
 }
 
 fn merge_json(target: &mut Map<String, Value>, patch: &Map<String, Value>) {
@@ -1054,168 +1014,31 @@ fn run_sound(args: SoundArgs, pretty: bool) -> CliResult<Value> {
     }
 }
 
-fn ensure_unified_sounds_mut(profile: &mut Value) -> CliResult<&mut Map<String, Value>> {
-    let root = profile
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("方案必须是 JSON 对象"))?;
-    let val = root
-        .entry("unifiedSounds")
-        .or_insert_with(|| json!({ "enabled": true, "entries": [] }));
-    if !val.is_object() {
-        *val = json!({ "enabled": true, "entries": [] });
-    }
-    let obj = val.as_object_mut().expect("object");
-    obj.entry("enabled").or_insert(Value::Bool(true));
-    if !obj.get("entries").is_some_and(Value::is_array) {
-        obj.insert("entries".into(), json!([]));
-    }
-    Ok(obj)
-}
-
 pub fn set_unified_sounds_enabled(profile: &mut Value, enabled: bool) -> CliResult<()> {
-    let unified = ensure_unified_sounds_mut(profile)?;
-    unified.insert("enabled".into(), Value::Bool(enabled));
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "setUnifiedSoundsEnabled", "enabled": enabled }),
+        false,
+    )
+    .map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 
 pub fn upsert_unified_sound(profile: &mut Value, entry_input: Value) -> CliResult<(String, usize)> {
-    let obj = entry_input
-        .as_object()
-        .ok_or_else(|| CliError::validation("自定义音效条目必须是 JSON 对象"))?;
-    let league = profile["league"].as_str().map(str::to_owned);
-    let mut item_ids = Vec::<String>::new();
-    let mut seen = BTreeSet::<String>::new();
-    if let Some(arr) = obj.get("itemIds").and_then(Value::as_array) {
-        for v in arr {
-            let s = v
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| CliError::validation("itemIds 元素必须是非空字符串"))?;
-            if seen.insert(s.to_owned()) {
-                item_ids.push(s.to_owned());
-            }
-        }
-    }
-    let mut expanded_count = 0usize;
-    if let Some(cats) = obj.get("categoryPaths").and_then(Value::as_array) {
-        if !cats.is_empty() {
-            let exclude = obj
-                .get("excludeCategoryPaths")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let expanded: Value = engine::call(
-                "expandCategoryPaths",
-                json!({
-                    "categoryPaths": cats,
-                    "excludeCategoryPaths": exclude,
-                    "league": league,
-                }),
-            )
-            .map_err(CliError::validation)?;
-            expanded_count = expanded["expandedCount"].as_u64().unwrap_or(0) as usize;
-            if let Some(arr) = expanded["itemIds"].as_array() {
-                for v in arr.iter().filter_map(Value::as_str) {
-                    if seen.insert(v.to_owned()) {
-                        item_ids.push(v.to_owned());
-                    }
-                }
-            }
-        }
-    }
-    if item_ids.is_empty() {
-        return Err(CliError::validation(
-            "自定义音效条目需要提供至少一个物品 ID（itemIds）或分类路径（categoryPaths）",
-        ));
-    }
-
-    let used = collect_scheme_ids(profile);
-    let explicit_id = obj
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-    let muted = obj.get("muted").and_then(Value::as_bool).unwrap_or(false);
-    let sound = obj.get("sound").cloned();
-    if !muted && sound.as_ref().is_none_or(Value::is_null) {
-        return Err(CliError::validation(
-            "自定义音效条目未静音时必须提供 sound 对象",
-        ));
-    }
-
-    let unified = ensure_unified_sounds_mut(profile)?;
-    let entries = unified
-        .get_mut("entries")
-        .and_then(Value::as_array_mut)
-        .expect("entries array");
-
-    let target_id = if let Some(ref eid) = explicit_id {
-        if entries.iter().any(|e| e["id"].as_str() == Some(eid.as_str())) {
-            eid.clone()
-        } else if used.contains(eid) {
-            return Err(CliError::validation(format!("ID「{eid}」已被其他规则占用")));
-        } else {
-            eid.clone()
-        }
-    } else {
-        new_rule_id(&used)?
-    };
-
-    // Deduplicate target itemIds out of all other entries so each item maps to a single unified sound.
-    let mut updated_in_place = false;
-    let mut next_entries = Vec::with_capacity(entries.len() + 1);
-    for existing in entries.drain(..) {
-        if existing["id"].as_str() == Some(target_id.as_str()) {
-            let mut built = Map::new();
-            built.insert("id".into(), Value::String(target_id.clone()));
-            built.insert("enabled".into(), Value::Bool(enabled));
-            built.insert("itemIds".into(), json!(item_ids));
-            if muted {
-                built.insert("muted".into(), Value::Bool(true));
-            } else if let Some(ref snd) = sound {
-                built.insert("sound".into(), snd.clone());
-            }
-            next_entries.push(Value::Object(built));
-            updated_in_place = true;
-            continue;
-        }
-        let kept: Vec<Value> = existing["itemIds"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter(|v| v.as_str().is_some_and(|s| !seen.contains(s)))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        if kept.is_empty() {
-            continue;
-        }
-        let mut cloned = existing;
-        if let Some(m) = cloned.as_object_mut() {
-            m.insert("itemIds".into(), Value::Array(kept));
-        }
-        next_entries.push(cloned);
-    }
-
-    if !updated_in_place {
-        let mut built = Map::new();
-        built.insert("id".into(), Value::String(target_id.clone()));
-        built.insert("enabled".into(), Value::Bool(enabled));
-        built.insert("itemIds".into(), json!(item_ids));
-        if muted {
-            built.insert("muted".into(), Value::Bool(true));
-        } else if let Some(snd) = sound {
-            built.insert("sound".into(), snd);
-        }
-        next_entries.push(Value::Object(built));
-    }
-
-    *entries = next_entries;
-    Ok((target_id, expanded_count))
+    let out = profile_ops::mutate(
+        profile,
+        json!({ "kind": "upsertUnifiedSound", "entry": entry_input }),
+        false,
+    )
+    .map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
+    let entry_id = out["details"]["entryId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let expanded_count = out["details"]["expandedCount"].as_u64().unwrap_or(0) as usize;
+    Ok((entry_id, expanded_count))
 }
 
 pub fn remove_unified_sound(
@@ -1223,46 +1046,23 @@ pub fn remove_unified_sound(
     entry_id: Option<&str>,
     remove_items: &[String],
 ) -> CliResult<()> {
-    let Some(entries) = profile
-        .get_mut("unifiedSounds")
-        .and_then(|u| u.get_mut("entries"))
-        .and_then(Value::as_array_mut)
-    else {
-        if let Some(id) = entry_id {
-            return Err(CliError::not_found(format!("未找到自定义音效条目 ID：{id}")));
+    let out = profile_ops::mutate(
+        profile,
+        json!({
+            "kind": "removeUnifiedSound",
+            "entryId": entry_id,
+            "removeItems": remove_items,
+        }),
+        false,
+    )
+    .map_err(|err| {
+        if err.contains("未找到") {
+            CliError::not_found(err)
+        } else {
+            CliError::validation(err)
         }
-        return Ok(());
-    };
-    if let Some(id) = entry_id {
-        let before = entries.len();
-        entries.retain(|e| e["id"].as_str() != Some(id));
-        if entries.len() == before {
-            return Err(CliError::not_found(format!("未找到自定义音效条目 ID：{id}")));
-        }
-    }
-    if !remove_items.is_empty() {
-        let remove_set: BTreeSet<&str> = remove_items.iter().map(String::as_str).collect();
-        let mut next = Vec::with_capacity(entries.len());
-        for mut entry in entries.drain(..) {
-            let kept: Vec<Value> = entry["itemIds"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter(|v| v.as_str().is_some_and(|s| !remove_set.contains(s)))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-            if kept.is_empty() {
-                continue;
-            }
-            if let Some(obj) = entry.as_object_mut() {
-                obj.insert("itemIds".into(), Value::Array(kept));
-            }
-            next.push(entry);
-        }
-        *entries = next;
-    }
+    })?;
+    *profile = out["profile"].clone();
     Ok(())
 }
 

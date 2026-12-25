@@ -7,7 +7,6 @@ import {
   aiListModels as fetchModels, aiSessionCreate as createSession, aiSessionDelete as deleteSession, aiSessionGet as getSession,
   aiSessionsList as listSessions, aiSendMessage as sendMessage, aiTestConnection as testConnection, aiTestWebSearch as testWebSearch, explain,
 } from "../../lib/desktop";
-import { normalizeProfile } from "../../lib/profile";
 import { i18n } from "../i18n";
 import type { AppState } from "./store";
 
@@ -320,7 +319,8 @@ export const createAiSlice: StateCreator<AppState, [], [], AiSlice> = (set, get)
           if (scheme) state.openDraft(scheme, scheme.profile.server ?? "international");
         }
       } else if (change.kind === "editor-draft") {
-        const nextProfile = normalizeProfile(change.profile);
+        // 后端 AI 工具在发出 EditorDraft 前已完成 validate 规范化。
+        const nextProfile = change.profile;
         const keepActive = nextProfile.rules.some((rule) => rule.id === state.activeRuleId)
           ? state.activeRuleId
           : (nextProfile.rules[0]?.id ?? null);

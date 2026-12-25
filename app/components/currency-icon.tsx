@@ -3,10 +3,10 @@
 import { useState } from "react";
 
 import { cn } from "../../lib/cn";
-import { getCatalog } from "../../lib/data";
-import { getPriceUnitFallback, getPriceUnitName, PRICE_UNIT_ITEMS } from "../../lib/pricing";
 import type { PriceCurrency } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
+import { priceUnitFallback, priceUnitName, profileVersionKey } from "../state/catalog-view";
+import { useAppStore } from "../state/store";
 import { CachedItemImage } from "./cached-item-image";
 
 /** 已加载成功的通货图标地址缓存，避免虚拟列表或重渲染时闪烁。 */
@@ -24,10 +24,11 @@ export function CurrencyIcon({
   decorative?: boolean;
   className?: string;
 }) {
-  const { locale, catalogLocale } = useI18n();
-  const item = getCatalog().filterItemsById.get(PRICE_UNIT_ITEMS[currency]);
-  const src = item?.iconUrl;
-  const label = item?.localeNames[catalogLocale] ?? getPriceUnitName(currency, locale);
+  const { locale } = useI18n();
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const unitView = useAppStore((state) => state.catalogViews[versionKey]?.currencyUnitByUnit.get(currency));
+  const src = unitView?.icon;
+  const label = unitView?.name ?? priceUnitName(currency, locale);
   const [status, setStatus] = useState<{ src?: string; state: "loading" | "loaded" | "failed" }>({ state: "loading" });
   const state: "loading" | "loaded" | "failed" =
     src && loadedIcons.has(src)
@@ -61,7 +62,7 @@ export function CurrencyIcon({
       )}
       {state !== "loaded" && (
         <span aria-hidden="true" className="col-start-1 row-start-1 font-mono text-xs leading-none text-ink-muted">
-          {getPriceUnitFallback(currency, locale)}
+          {unitView?.fallback ?? priceUnitFallback(currency)}
         </span>
       )}
     </span>

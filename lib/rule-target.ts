@@ -238,6 +238,34 @@ function compactSelection(
   return next;
 }
 
+/** 用路径 key Set 做 O(depth) 的分类覆盖判断，避免线性遍历整选分类列表。 */
+function isCoveredByKeySet(
+  itemId: string,
+  coveredKeys: ReadonlySet<string>,
+  catalog: RuleTargetCatalog,
+): boolean {
+  if (coveredKeys.size === 0) return false;
+  const item = catalog.filterItemsById.get(itemId);
+  if (!item) return false;
+  const full = item.categoryPath;
+  let prefix = "";
+  for (let depth = 0; depth < full.length; depth += 1) {
+    prefix = depth === 0 ? full[0] : `${prefix}/${full[depth]}`;
+    if (coveredKeys.has(prefix)) return true;
+  }
+  return false;
+}
+
+function isPathCoveredByKeySet(path: readonly string[], coveredKeys: ReadonlySet<string>): boolean {
+  if (coveredKeys.size === 0) return false;
+  let prefix = "";
+  for (let depth = 0; depth < path.length; depth += 1) {
+    prefix = depth === 0 ? path[0] : `${prefix}/${path[depth]}`;
+    if (coveredKeys.has(prefix)) return true;
+  }
+  return false;
+}
+
 /**
  * 规范化规则目标的物品选择：
  * 1. 合并整选分类（去重、去冗余子路径、父子折叠）。
@@ -259,6 +287,7 @@ export function normalizeRuleTargetSelection(
   const hadExplicitCategories = target.categoryPaths !== undefined || target.excludedItemIds !== undefined;
 
   let categories = dedupeAndCollapsePaths(target.categoryPaths ?? [], index);
+  const categoryKeys = new Set(categories.map(pathKey));
   const rawItemSet = new Set(target.itemIds);
   const rawExcluded = new Set<string>();
   for (const id of target.excludedItemIds ?? []) {
@@ -267,35 +296,39 @@ export function normalizeRuleTargetSelection(
       rawItemSet.delete(id);
       continue;
     }
-    if (isCoveredByCategories(id, categories, catalog)) {
+    if (isCoveredByKeySet(id, categoryKeys, catalog)) {
       rawExcluded.add(id);
     }
   }
 
-  // 移除已被整选分类覆盖的散选项。
-  const extraItems: string[] = [];
+  // 移除已被整选分类覆盖的散选项并保序去重（通过消费 rawItemSet 实现 O(1) 判重）。
+  let extraItems: string[] = [];
   for (const id of target.itemIds) {
-    if (!rawItemSet.has(id)) continue;
-    if (isCoveredByCategories(id, categories, catalog)) continue;
-    if (!extraItems.includes(id)) extraItems.push(id);
+    if (!rawItemSet.delete(id)) continue;
+    if (isCoveredByKeySet(id, categoryKeys, catalog)) continue;
+    extraItems.push(id);
   }
 
   // 若启用折叠（或存在散选填满某分类的情况），自底向上把全选的分类折叠进 categoryPaths。
   const collapse = options?.collapseFullCategories ?? true;
   if (collapse && extraItems.length > 0) {
-    const extraSet = new Set(extraItems);
+    const selectedIds = new Set<string>(extraItems);
+    for (const path of categories) {
+      const members = index.byPath.get(pathKey(path));
+      if (!members) continue;
+      for (const id of members) {
+        if (!rawExcluded.has(id)) selectedIds.add(id);
+      }
+    }
+
     const additionsSet = !hadExplicitCategories && options?.patchAdditions?.length
       ? new Set(options.patchAdditions)
       : undefined;
     const newlyCovered: string[][] = [];
-
-    // 已经选中的集合（用于判断子分类是否完整覆盖）。
-    const isCoveredNow = (path: readonly string[]) =>
-      categories.some((anc) => isAncestorOrSame(anc, path))
-      || newlyCovered.some((anc) => isAncestorOrSame(anc, path));
+    const coveredKeys = new Set<string>(categoryKeys);
 
     for (const path of index.bottomUpPaths) {
-      if (isCoveredNow(path)) continue;
+      if (isPathCoveredByKeySet(path, coveredKeys)) continue;
       const members = index.byPath.get(pathKey(path));
       if (!members?.length) continue;
 
@@ -305,9 +338,7 @@ export function normalizeRuleTargetSelection(
       let allNonAddedSelected = true;
 
       for (const id of members) {
-        const selected = extraSet.has(id)
-          || (isCoveredByCategories(id, categories, catalog) && !rawExcluded.has(id))
-          || isCoveredByCategories(id, newlyCovered, catalog);
+        const selected = selectedIds.has(id);
         if (!selected) allSelected = false;
         if (additionsSet?.has(id)) {
           addedCount += 1;
@@ -315,21 +346,24 @@ export function normalizeRuleTargetSelection(
           nonAddedCount += 1;
           if (!selected) allNonAddedSelected = false;
         }
+        if (!allSelected && (!additionsSet || !allNonAddedSelected)) break;
       }
 
       if (allSelected || (additionsSet && addedCount > 0 && nonAddedCount > 0 && allNonAddedSelected)) {
         newlyCovered.push(path);
+        coveredKeys.add(pathKey(path));
+        for (const id of members) selectedIds.add(id);
       }
     }
 
     if (newlyCovered.length > 0) {
       categories = dedupeAndCollapsePaths([...categories, ...newlyCovered], index);
+      const finalCategoryKeys = new Set(categories.map(pathKey));
+      const newlyCoveredKeys = new Set(newlyCovered.map(pathKey));
       // 折叠后清理已落入整选分类的散选项与被重新覆写的排除项。
-      for (let i = extraItems.length - 1; i >= 0; i -= 1) {
-        if (isCoveredByCategories(extraItems[i], categories, catalog)) extraItems.splice(i, 1);
-      }
+      extraItems = extraItems.filter((id) => !isCoveredByKeySet(id, finalCategoryKeys, catalog));
       for (const id of [...rawExcluded]) {
-        if (isCoveredByCategories(id, newlyCovered, catalog)) rawExcluded.delete(id);
+        if (isCoveredByKeySet(id, newlyCoveredKeys, catalog)) rawExcluded.delete(id);
       }
     }
   }
@@ -348,7 +382,12 @@ export function normalizeRuleTargetSelection(
     categories = surviving;
   }
 
-  const excludedList = [...rawExcluded].filter((id) => isCoveredByCategories(id, categories, catalog));
+  const finalKeys = categories.length > 0 && rawExcluded.size > 0
+    ? new Set(categories.map(pathKey))
+    : undefined;
+  const excludedList = finalKeys
+    ? [...rawExcluded].filter((id) => isCoveredByKeySet(id, finalKeys, catalog))
+    : [];
   return compactSelection(target, categories, extraItems, excludedList);
 }
 

@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { Check, Copy, Eraser, ExternalLink, Languages } from "lucide-react";
 
 import { isDesktop } from "../../../lib/desktop";
-import { STASH_SEARCH_LIMIT, buildRegex, hasConditions } from "../../../lib/stash-regex";
-import { REGEX_ITEM_LABELS, type RegexItem, type RegexLocale } from "../../../lib/stash-regex-data";
+import { REGEX_ITEM_KEYS, STASH_SEARCH_LIMIT, type RegexLocale } from "../../state/regex-types";
 import { useI18n } from "../../hooks/use-i18n";
 import { aiShownForViewport, effectiveRegexLocale, revealInspector, useAppStore, useDockedInspector, useDualRightDock } from "../../state/store";
 import { Badge } from "../ui/badge";
@@ -61,21 +60,27 @@ export function RegexWorkspace() {
   const { t } = useI18n();
   const item = useAppStore((state) => state.regexItem);
   const conditions = useAppStore((state) => state.regexConditions[item]);
-  const hasAny = useMemo(() => hasConditions(conditions), [conditions]);
+  const result = useAppStore((state) => state.regexResults[item]);
+  const hasAny = result.hasConditions;
   const setItem = useAppStore((state) => state.setRegexItem);
   const reset = useAppStore((state) => state.resetRegex);
   const copy = useAppStore((state) => state.copyRegex);
   const openTradeMarket = useAppStore((state) => state.openTradeMarket);
+  const loadRegexBootstrap = useAppStore((state) => state.loadRegexBootstrap);
+  const refreshRegexResult = useAppStore((state) => state.refreshRegexResult);
   const locale = useAppStore(effectiveRegexLocale);
-  const result = useMemo(() => buildRegex(item, locale, conditions), [item, locale, conditions]);
   const docked = useDockedInspector();
   const dual = useDualRightDock();
-  const items = (Object.keys(REGEX_ITEM_LABELS) as RegexItem[]).map((value) => ({ value, label: t(`regex.toolbar.items.${value}`) }));
+  const items = REGEX_ITEM_KEYS.map((value) => ({ value, label: t(`regex.toolbar.items.${value}`) }));
 
   // 顶栏的服务器控件要等过滤器方案读到才能切换：还没读到时补读一次。
   useEffect(() => {
     if (isDesktop() && !useAppStore.getState().library) void useAppStore.getState().reloadLibrary();
   }, []);
+  useEffect(() => {
+    void loadRegexBootstrap();
+    void refreshRegexResult();
+  }, [locale, loadRegexBootstrap, refreshRegexResult]);
 
   // 宽窗口进来且不会挤掉已打开的 AI 助手时展开检查器；窄窗口或单栏模式下不打断正在进行的 AI 对话。
   useEffect(() => {

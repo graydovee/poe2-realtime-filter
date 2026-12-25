@@ -1,7 +1,7 @@
 //! Desktop store integration for standalone Sound Packs (`音效包`) and base filter sound extraction.
 
 use super::*;
-use poe2_filter_core::sound_pack::{
+use crate::sound_pack::{
     self, PackSoundFile, PackSoundInput, SoundPack, SoundPackEntry, SoundPackOrigin,
     SoundPackSource,
 };

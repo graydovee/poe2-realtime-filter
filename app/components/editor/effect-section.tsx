@@ -33,6 +33,7 @@ export function EffectSection({
   const overlays = useAppStore((state) => state.profile.overlays);
   const customFile = useAppStore((state) => state.customSounds[rule.id]);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const galleryOpen = useAppStore((state) => state.presetGalleryOpen);
   const setGalleryOpen = useAppStore((state) => state.setPresetGalleryOpen);
   const openPicker = useAppStore((state) => state.openPicker);
@@ -53,7 +54,7 @@ export function EffectSection({
   const summary = Object.keys(shownEffects).length ? describeEffects(shownEffects, locale) : t("editor.effect.styleSuffix", { label: defaultStyleLabel });
   const sound = shownEffects.sound;
   // 方案里的规则和修改已经选过的自定义音效。
-  const customOptions = customSoundOptions(rules, customSounds, overlays);
+  const customOptions = customSoundOptions(rules, customSounds, overlays, undefined, storedSoundMeta);
 
   function applyPreset(preset: EffectPreset) {
     const sources = preset.sourceItemIds ?? [];

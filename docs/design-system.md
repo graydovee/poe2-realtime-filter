@@ -180,6 +180,11 @@ AI 助手（`ai-panel`）的交互约定：
 - 助手的写操作完成后界面立即跟上：方案列表刷新，编辑器里打开的未保存草稿经 `editor_draft_patch` 直接实时更新到左侧编辑器，已保存且无未保存修改的方案自动重新载入，正则条件填入后切到地图碑牌工具并 toast 提示。
 - 设置对话框管理连接与模型清单：API 地址（默认 DeepSeek 官方接口 `https://api.deepseek.com`）、密钥（DPAPI 加密，只显示脱敏摘要，留空保持不变，可勾选清除）、「测试连接」、「模型列表」卡片（展示上下文/原生联网/思考档位徽标，支持「从接口同步」与「添加模型」；添加/编辑弹窗含模型 ID、展示名、上下文窗口、最大输出 Token 与可折叠高级配置：输入类型、模型能力、推理等级与推理参数映射 JSON）、「联网搜索」卡片（启用开关、独立网络 API 地址与密钥、测试联网 API），以及底部只读的「PoE2 Filter MCP」信息卡片（运行状态、本机地址、「复制 MCP 配置」「复制地址」和折叠 JSON 预览）。
 
+## 架构分层
+
+- **单一业务真源（`crates/poe2-filter-core`）**：桌面端、`poe2rf` CLI 与 AI/MCP 工具共用 `poe2-filter-core`（含常驻单线程 QuickJS 引擎、`store`、`base_filter`、`profile_ops`、分享码/规则码、方案包与音效包）。
+- **薄前端视图层（`app/`）**：仅负责界面渲染、交互状态与只读字典展示，不直接导入 `data/versions/*` 或领域计算模块（由 `.eslintrc.json` 的 `no-restricted-imports` 门禁约束）；全部方案变更、规则摘要、整选分类折叠、正则与集市链接均通过 `lib/desktop.ts` 经统一后端接口计算。
+
 ## 开发预览
 
 开发构建下用 `http://localhost:3000/?mock=1` 打开，可以在不启动桌面壳的浏览器里走完整套界面：界面逻辑是真实的，Tauri 命令由 `app/dev/mock-bridge.ts` 返回演示数据，AI 助手的流式回复、工具轨迹和确认卡片由同一个文件里的演示脚本通过 `app/dev/mock-events.ts` 发出。

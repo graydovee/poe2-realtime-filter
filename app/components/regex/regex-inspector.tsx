@@ -1,8 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 
-import { STASH_SEARCH_LIMIT, buildRegex } from "../../../lib/stash-regex";
-import { tradeLeague } from "../../../lib/trade-link";
+import { STASH_SEARCH_LIMIT, pickTradeLeague } from "../../state/regex-types";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRegexLocale, useAppStore } from "../../state/store";
@@ -16,6 +15,7 @@ export function RegexInspector() {
   const { t } = useI18n();
   const item = useAppStore((state) => state.regexItem);
   const conditions = useAppStore((state) => state.regexConditions[item]);
+  const result = useAppStore((state) => state.regexResults[item]);
   const server = useAppStore((state) => state.library?.server) ?? "international";
   const leagues = useAppStore((state) => state.tradeLeagues[server]);
   const leaguePick = useAppStore((state) => state.tradeLeaguePick[server]);
@@ -26,7 +26,6 @@ export function RegexInspector() {
   const setStatus = useAppStore((state) => state.setTradeStatus);
   const openTradeMarket = useAppStore((state) => state.openTradeMarket);
   const locale = useAppStore(effectiveRegexLocale);
-  const result = useMemo(() => buildRegex(item, locale, conditions), [item, locale, conditions]);
   const where = `${t(`regex.toolbar.items.${item}`)} · ${t(`regex.toolbar.regexLang.${locale}`)}`;
   const tradeStatuses = ["securable", "available", "onlineleague", "online", "any"] as const;
   const advanced = conditions.mode === "advanced";
@@ -70,7 +69,7 @@ export function RegexInspector() {
         <Field label={t("regex.inspector.leagueLabel")} className="mt-3">
           <Select
             ariaLabel={t("regex.inspector.leagueAria")}
-            value={leagues ? tradeLeague(leagues, leaguePick || undefined) : ""}
+            value={leagues ? pickTradeLeague(leagues, leaguePick || undefined) : ""}
             onValueChange={setLeague}
             options={leagues?.map((league) => ({ value: league, label: league }))}
             placeholder={t("regex.inspector.loadingLeagues")}

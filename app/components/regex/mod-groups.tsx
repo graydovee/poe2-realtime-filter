@@ -2,8 +2,7 @@
 
 import { Ban, Check, Plus, Trash2 } from "lucide-react";
 
-import { describeBounds, type ModGroup } from "../../../lib/stash-regex";
-import { REGEX_ITEMS, type RegexItem, type RegexLocale } from "../../../lib/stash-regex-data";
+import { formatSelectionBounds, type ModGroup, type RegexItem, type RegexLocale } from "../../state/regex-types";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
@@ -33,7 +32,8 @@ export function ModGroups({ item, locale }: { item: RegexItem; locale: RegexLoca
   const setType = useAppStore((state) => state.setRegexGroupType);
   const setActive = useAppStore((state) => state.setActiveRegexGroup);
   const removeMod = useAppStore((state) => state.removeRegexGroupMod);
-  const byId = new Map(REGEX_ITEMS[item].mods.map((mod) => [mod.id, mod]));
+  const mods = useAppStore((state) => state.regexBootstrap?.items[item].mods ?? []);
+  const byId = new Map(mods.map((mod) => [mod.id, mod]));
 
   return (
     <Panel title={t("regex.groups.title")} bodyClassName="@container p-2">
@@ -66,7 +66,7 @@ export function ModGroups({ item, locale }: { item: RegexItem; locale: RegexLoca
                 {group.mods.map((selection) => {
                   const mod = byId.get(selection.id);
                   if (!mod) return null;
-                  const bounds = describeBounds(mod, selection);
+                  const bounds = formatSelectionBounds(selection);
                   const label = bounds ? `${mod.text[locale]} ${bounds}` : mod.text[locale];
                   return (
                     <Chip

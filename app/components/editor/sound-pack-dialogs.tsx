@@ -37,6 +37,8 @@ function ExportSoundPackDialog() {
   const schemeName = useAppStore((state) => state.schemeName);
   const profile = useAppStore((state) => state.profile);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
+  const dirtySoundNames = useAppStore((state) => state.dirtySoundNames);
   const schemeSoundNames = useAppStore((state) => state.schemeSoundNames);
   const baseSoundInspection = useAppStore((state) => state.baseSoundInspection);
   const baseSoundLoading = useAppStore((state) => state.baseSoundLoading);
@@ -66,10 +68,10 @@ function ExportSoundPackDialog() {
   }, [open, base, baseSoundInspection, baseSoundLoading, loadBaseSoundInspection]);
 
   const schemeOptions = useMemo(
-    () => customSoundOptions(profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries),
-    [profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries],
+    () => customSoundOptions(profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries, storedSoundMeta),
+    [profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries, storedSoundMeta],
   );
-  const schemeBytes = useMemo(() => schemeOptions.reduce((sum, option) => sum + option.file.size, 0), [schemeOptions]);
+  const schemeBytes = useMemo(() => schemeOptions.reduce((sum, option) => sum + option.size, 0), [schemeOptions]);
   const unifiedEntries = profile.unifiedSounds?.entries ?? [];
   const hasSchemeContent = schemeOptions.length > 0 || unifiedEntries.length > 0;
 
@@ -104,7 +106,9 @@ function ExportSoundPackDialog() {
       const draftSounds: Record<string, string> = {};
       if (includeSchemeSounds) {
         for (const option of schemeOptions) {
-          draftSounds[option.fileName] = await fileToBase64(option.file);
+          if (option.file && (!schemeId || dirtySoundNames[option.fileName])) {
+            draftSounds[option.fileName] = await fileToBase64(option.file);
+          }
         }
       }
       const saved = await exportSoundPack({
@@ -286,6 +290,7 @@ function ImportSoundPackDialog() {
   const undoImport = useAppStore((state) => state.undoSoundPackImport);
   const profile = useAppStore((state) => state.profile);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
 
   const [mode, setMode] = useState<SoundPackImportMode>("audioAndMappings");
   const [mergeMode, setMergeMode] = useState<SoundPackMergeMode>("merge");
@@ -307,14 +312,14 @@ function ImportSoundPackDialog() {
     [profile.unifiedSounds?.entries],
   );
   const existingOptions = useMemo(
-    () => customSoundOptions(profile.rules, customSounds, profile.overlays, existingEntries),
-    [profile.rules, customSounds, profile.overlays, existingEntries],
+    () => customSoundOptions(profile.rules, customSounds, profile.overlays, existingEntries, storedSoundMeta),
+    [profile.rules, customSounds, profile.overlays, existingEntries, storedSoundMeta],
   );
   const conflictCount = useMemo(() => {
     if (!picked) return 0;
     return picked.files.filter((file) => {
       const found = existingOptions.find((option) => option.fileName === file.fileName);
-      return Boolean(found && found.file.size !== file.size);
+      return Boolean(found && found.size !== file.size);
     }).length;
   }, [picked, existingOptions]);
 

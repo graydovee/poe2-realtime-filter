@@ -13,10 +13,56 @@ export const ACTION_GROUPS: Record<string, ActionGroup> = {
 };
 
 const BLOCK_HEADS = new Set(["Show", "Hide", "Minimal"]);
+const CONDITION_OPS = new Set(["==", "!=", ">=", "<=", ">", "<", "="]);
 
 /** 一行里的指令和参数。引号里的内容算一个词，注释不算。 */
 export function tokenize(line: string): string[] {
   return (line.replace(/^\uFEFF/, "").match(/"[^"]*"|#[^\r\n]*|[^\s"#]+/g) ?? []).filter((word) => !word.startsWith("#"));
+}
+
+/** 预解析后的条件行，避免下游在热循环中反复对同一条件文本做正则分词。 */
+export type ParsedCondition = {
+  field: string;
+  op: string;
+  values: string[];
+  lowerValues: string[];
+  lowerSet?: ReadonlySet<string>;
+};
+
+const unquoteWord = (word: string) => word.replace(/^"|"$/g, "");
+
+function parseConditionTokens(command: string, args: string[]): ParsedCondition {
+  let start = 0;
+  let op = "=";
+  if (args.length > 0 && CONDITION_OPS.has(args[0])) {
+    op = args[0];
+    start = 1;
+  }
+  const values: string[] = [];
+  const lowerValues: string[] = [];
+  for (let i = start; i < args.length; i += 1) {
+    const val = unquoteWord(args[i]);
+    values.push(val);
+    lowerValues.push(val.toLowerCase());
+  }
+  const lowerSet = (command === "BaseType" || command === "Class") && (op === "==" || op === "!=")
+    ? new Set(lowerValues)
+    : undefined;
+  return { field: command, op, values, lowerValues, lowerSet };
+}
+
+/** 文本快速采样指纹（配合长度与全等校验用于 LRU 缓存键）。 */
+export function textFingerprint(text: string): string {
+  const len = text.length;
+  let h1 = 0x811c9dc5 ^ len;
+  let h2 = 0x9e3779b9 ^ len;
+  const step = Math.max(1, Math.floor(len / 128));
+  for (let i = 0; i < len; i += step) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return `${len}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
 }
 
 function quote(value: string): string {
@@ -62,11 +108,21 @@ export type FilterBlock = {
   section: string;
   /** 规范化后的条件行：去掉注释，词之间只留一个空格。 */
   conditions: string[];
+  /** 与 conditions 一一对应的预解析条件结构。 */
+  parsedConditions: ParsedCondition[];
   actions: BlockAction[];
   parts: BlockPart[];
 };
 
-export type ParsedFilter = { lines: string[]; blocks: FilterBlock[]; crlf: boolean };
+export type ParsedFilter = {
+  lines: string[];
+  blocks: FilterBlock[];
+  crlf: boolean;
+  /** 文本指纹，供下游样式/安全检查缓存复用。 */
+  fingerprint: string;
+  /** BaseType == / Class == 覆盖到的去重名称数量。 */
+  coveredItems: number;
+};
 
 const headComment = (line: string) => /^\uFEFF?\s*(?:Show|Hide|Minimal)\s*#?(.*)\r?$/.exec(line)?.[1]?.trim() ?? "";
 
@@ -84,10 +140,23 @@ function sectionTitle(line: string): string {
 
 const isComment = (line: string) => /^\uFEFF?\s*#/.test(line);
 
+const PARSED_FILTER_CACHE_MAX = 4;
+const parsedFilterCache = new Map<string, { text: string; parsed: ParsedFilter }>();
+
 /** 把过滤器按行拆开，并切出每一条规则。行尾的 `\r` 留在行里，原样拼回去时文件的其他部分一个字节都不变。 */
 export function parseFilterBlocks(text: string): ParsedFilter {
+  const fingerprint = textFingerprint(text);
+  const cached = parsedFilterCache.get(fingerprint);
+  if (cached && cached.text === text) {
+    parsedFilterCache.delete(fingerprint);
+    parsedFilterCache.set(fingerprint, cached);
+    return cached.parsed;
+  }
+
   const lines = text.split("\n");
   const blocks: FilterBlock[] = [];
+  const coveredBaseTypes = new Set<string>();
+  const coveredClasses = new Set<string>();
   let current: FilterBlock | undefined;
   // 当前规则后面已经空过一行：再出现的注释属于下一条规则前面。
   let detached = false;
@@ -97,7 +166,7 @@ export function parseFilterBlocks(text: string): ParsedFilter {
     if (BLOCK_HEADS.has(command)) {
       current = {
         index: blocks.length, start: line, end: line, show: command === "Show", continue: false,
-        comment: headComment(raw), section, conditions: [], actions: [], parts: [{ line, kind: "head" }],
+        comment: headComment(raw), section, conditions: [], parsedConditions: [], actions: [], parts: [{ line, kind: "head" }],
       };
       blocks.push(current);
       detached = false;
@@ -119,8 +188,14 @@ export function parseFilterBlocks(text: string): ParsedFilter {
           current.actions.push(action);
           current.parts.push({ line, kind: "action", action });
         } else {
+          const parsedCond = parseConditionTokens(command, args);
           current.conditions.push([command, ...args].join(" "));
+          current.parsedConditions.push(parsedCond);
           current.parts.push({ line, kind: "condition", command });
+          if (parsedCond.op === "==" && (command === "BaseType" || command === "Class")) {
+            const target = command === "BaseType" ? coveredBaseTypes : coveredClasses;
+            for (const val of parsedCond.values) target.add(val);
+          }
         }
       }
     } else {
@@ -128,5 +203,17 @@ export function parseFilterBlocks(text: string): ParsedFilter {
       if (title) section = title;
     }
   });
-  return { lines, blocks, crlf: text.includes("\r\n") };
+  const parsed: ParsedFilter = {
+    lines,
+    blocks,
+    crlf: text.includes("\r\n"),
+    fingerprint,
+    coveredItems: coveredBaseTypes.size + coveredClasses.size,
+  };
+  if (parsedFilterCache.size >= PARSED_FILTER_CACHE_MAX) {
+    const oldest = parsedFilterCache.keys().next().value;
+    if (oldest !== undefined) parsedFilterCache.delete(oldest);
+  }
+  parsedFilterCache.set(fingerprint, { text, parsed });
+  return parsed;
 }

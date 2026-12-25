@@ -4,12 +4,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { ANNOUNCEMENTS, activeAnnouncements, nextDismissedIds, unreadAnnouncements } from "../../lib/announcements";
-import { FALLBACK_SNAPSHOT } from "../../lib/data";
 import { setDesktopLocale } from "../../lib/desktop";
 import { DEFAULT_UI_LOCALE, uiLocaleToCatalogLocale, type UiLocale } from "../../lib/i18n/locale";
 import type { Locale, MarketSnapshot } from "../../lib/types";
 import { i18n, syncDocumentLocale } from "../i18n";
 import { createAiSlice, type AiSlice } from "./ai";
+import { FALLBACK_MARKET_SNAPSHOT } from "./catalog-view";
 import { createEditorSlice, type EditorSlice } from "./editor";
 import { createManagerSlice, type ManagerSlice } from "./manager";
 import { createRegexSlice, type RegexSlice } from "./regex";
@@ -249,7 +249,7 @@ export function useEditorMarket(): { matching: boolean; selected: MarketSnapshot
   return useMemo(() => {
     const matching = (market.server ?? "international") === server && market.league === league;
     const selected =
-      matching && Date.parse(market.expiresAt) >= Date.now() ? market : { ...FALLBACK_SNAPSHOT, league };
+      matching && Date.parse(market.expiresAt) >= Date.now() ? market : { ...FALLBACK_MARKET_SNAPSHOT, league };
     return { matching, selected };
   }, [league, server, market]);
 }

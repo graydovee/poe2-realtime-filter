@@ -2,6 +2,7 @@ use crate::i18n;
 use rquickjs::{Context, Function, Object, Runtime};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
+use std::sync::{mpsc, OnceLock};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -20,6 +21,14 @@ const UI_LOCALE_METHODS: &[&str] = &[
     "regexListMods",
     "regexBuild",
     "defaultProfile",
+    "catalogBootstrap",
+    "editorSnapshot",
+    "profileMutate",
+    "pickerSearch",
+    "pickerMutateTarget",
+    "validateOverlayCondition",
+    "regexBootstrap",
+    "regexMutate",
 ];
 
 struct Engine {
@@ -38,10 +47,91 @@ impl Engine {
             _runtime: runtime,
         })
     }
+
+    fn dispatch(&self, method: &str, payload: &str) -> Result<String> {
+        self.context.with(|ctx| {
+            let module: Object<'_> = ctx
+                .globals()
+                .get("desktopEngine")
+                .map_err(|error| error.to_string())?;
+            let dispatch: Function<'_> =
+                module.get("dispatch").map_err(|error| error.to_string())?;
+            dispatch
+                .call::<_, String>((method, payload))
+                .map_err(|error| {
+                    if error.is_exception() {
+                        let exception = ctx.catch();
+                        if let Some(object) = exception.as_object() {
+                            if let Ok(message) = object.get::<_, String>("message") {
+                                return message;
+                            }
+                        }
+                    }
+                    error.to_string()
+                })
+        })
+    }
 }
 
-thread_local! {
-    static ENGINE: std::cell::RefCell<Option<Engine>> = const { std::cell::RefCell::new(None) };
+enum EngineJob {
+    Prewarm,
+    Call {
+        method: String,
+        payload: String,
+        reply: mpsc::SyncSender<Result<String>>,
+    },
+}
+
+fn actor_sender() -> &'static mpsc::Sender<EngineJob> {
+    static ACTOR: OnceLock<mpsc::Sender<EngineJob>> = OnceLock::new();
+    ACTOR.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<EngineJob>();
+        std::thread::Builder::new()
+            .name("poe2rf-engine".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                let mut engine: Option<Engine> = None;
+                for job in rx {
+                    match job {
+                        EngineJob::Prewarm => {
+                            if engine.is_none() {
+                                engine = Engine::new().ok();
+                            }
+                        }
+                        EngineJob::Call {
+                            method,
+                            payload,
+                            reply,
+                        } => {
+                            if engine.is_none() {
+                                match Engine::new() {
+                                    Ok(created) => engine = Some(created),
+                                    Err(error) => {
+                                        let _ = reply.send(Err(error.to_string()));
+                                        continue;
+                                    }
+                                }
+                            }
+                            let result = engine.as_ref().unwrap().dispatch(&method, &payload);
+                            if result
+                                .as_ref()
+                                .is_err_and(|msg| msg.contains("out of memory"))
+                            {
+                                engine = None;
+                            }
+                            let _ = reply.send(result);
+                        }
+                    }
+                }
+            })
+            .expect("failed to spawn poe2rf-engine thread");
+        tx
+    })
+}
+
+/// 在后台预热常驻单线程 QuickJS 引擎实例，避免首次保存或预览承受 VM 冷启动延迟。
+pub fn prewarm() {
+    let _ = actor_sender().send(EngineJob::Prewarm);
 }
 
 fn serialize_payload(method: &str, payload: impl Serialize) -> Result<String> {
@@ -58,34 +148,18 @@ fn serialize_payload(method: &str, payload: impl Serialize) -> Result<String> {
 
 pub fn call<T: DeserializeOwned>(method: &str, payload: impl Serialize) -> Result<T> {
     let payload = serialize_payload(method, payload)?;
-    ENGINE.with(|engine| {
-        let mut engine = engine.borrow_mut();
-        if engine.is_none() {
-            *engine = Some(Engine::new().map_err(|error| error.to_string())?);
-        }
-        let json = engine.as_ref().unwrap().context.with(|ctx| {
-            let module: Object<'_> = ctx
-                .globals()
-                .get("desktopEngine")
-                .map_err(|error| error.to_string())?;
-            let dispatch: Function<'_> =
-                module.get("dispatch").map_err(|error| error.to_string())?;
-            dispatch
-                .call::<_, String>((method, payload.as_str()))
-                .map_err(|error| {
-                    if error.is_exception() {
-                        let exception = ctx.catch();
-                        if let Some(object) = exception.as_object() {
-                            if let Ok(message) = object.get::<_, String>("message") {
-                                return message;
-                            }
-                        }
-                    }
-                    error.to_string()
-                })
-        })?;
-        serde_json::from_str(&json).map_err(|error| error.to_string())
-    })
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    actor_sender()
+        .send(EngineJob::Call {
+            method: method.to_owned(),
+            payload,
+            reply: reply_tx,
+        })
+        .map_err(|_| "引擎工作线程已停止".to_owned())?;
+    let json = reply_rx
+        .recv()
+        .map_err(|_| "引擎工作线程未返回结果".to_owned())??;
+    serde_json::from_str(&json).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

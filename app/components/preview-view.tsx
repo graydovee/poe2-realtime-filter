@@ -6,7 +6,6 @@ import { Copy, WrapText } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { tokenizeFilter, type FilterLine, type FilterToken } from "../../lib/filter-highlight";
 import { formatDateTime } from "../../lib/i18n/locale";
-import { marketSource } from "../../lib/pricing";
 import { useI18n } from "../hooks/use-i18n";
 import type { Generated } from "../state/types";
 import { Alert } from "./ui/alert";
@@ -214,7 +213,7 @@ export function PreviewView({ generated }: { generated: Generated }) {
               <Facts
                 rows={[
                   [t("editor.previewView.season"), market.league],
-                  [t("editor.previewView.marketSource"), market.rates ? marketSource(market, locale) : t("editor.previewView.noMarket")],
+                  [t("editor.previewView.marketSource"), market.rates ? market.source : t("editor.previewView.noMarket")],
                   [t("editor.previewView.marketTime"), market.rates ? formatDateTime(market.capturedAt, locale) : t("editor.previewView.notUpdated")],
                   [
                     t("editor.previewView.rate"),
