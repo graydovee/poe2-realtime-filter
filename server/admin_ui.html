@@ -157,25 +157,73 @@
     .pill-beta { background: rgba(212, 164, 89, 0.18); color: var(--accent); }
     .pill-alpha { background: rgba(240, 136, 62, 0.18); color: var(--orange); }
     .pill-warn { background: rgba(248, 81, 73, 0.16); color: var(--red); }
-    .channels-grid {
+    .channel-tabs {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
     }
-    .channel-card {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
+    @media (max-width: 720px) {
+      .channel-tabs { grid-template-columns: 1fr; }
+    }
+    .channel-tab {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      text-align: left;
+      width: 100%;
     }
-    .channel-top {
+    .channel-tab:hover {
+      background: #242a36;
+      border-color: #3d475c;
+    }
+    .channel-tab.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .channel-tab-top {
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+    }
+    .channel-tab-meta {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .channel-editor {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .channel-editor-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .rollout-hint {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--muted);
     }
     .channel-ver {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -354,7 +402,8 @@
         <span class="muted">默认 100% 全量推送（所有未命中测试灰度的客户端均接收此版本）</span>
       </div>
 
-      <div class="channels-grid" id="channelsGrid"></div>
+      <div class="channel-tabs" id="channelTabs"></div>
+      <div class="channel-editor" id="channelEditor"></div>
     </section>
 
     <section class="section">
@@ -425,6 +474,143 @@
     ];
 
     let currentState = null;
+    let selectedChannel = "rc";
+    let draftChannels = {
+      rc: { enabled: false, percentage: 0, whitelist: [] },
+      beta: { enabled: false, percentage: 0, whitelist: [] },
+      alpha: { enabled: false, percentage: 0, whitelist: [] }
+    };
+
+    function pickDefaultChannel(state) {
+      // 优先选中已开启或 OSS 有可用版本的通道
+      const channels = (state && state.channels) || {};
+      const rules = (state && state.rollout && state.rollout.channels) || {};
+      for (const ch of CHANNELS) {
+        if (rules[ch.key] && rules[ch.key].enabled) return ch.key;
+      }
+      for (const ch of CHANNELS) {
+        if (channels[ch.key] && channels[ch.key].available) return ch.key;
+      }
+      return selectedChannel || "rc";
+    }
+
+    function syncDraftFromState(state) {
+      const rules = (state && state.rollout && state.rollout.channels) || {};
+      CHANNELS.forEach(ch => {
+        const r = rules[ch.key] || {};
+        draftChannels[ch.key] = {
+          enabled: !!r.enabled,
+          percentage: Math.max(0, Math.min(100, parseInt(r.percentage, 10) || 0)),
+          whitelist: Array.isArray(r.whitelist) ? r.whitelist.slice() : []
+        };
+      });
+    }
+
+    function renderChannelSelectorAndEditor() {
+      const state = currentState || {};
+      const tabsEl = document.getElementById("channelTabs");
+      tabsEl.innerHTML = CHANNELS.map(ch => {
+        const info = (state.channels && state.channels[ch.key]) || {};
+        const rule = draftChannels[ch.key] || { enabled: false, percentage: 0, whitelist: [] };
+        const verText = info.error
+          ? "读取失败"
+          : (info.available ? ("v" + info.version) : "OSS 暂无测试版");
+        const statusHtml = rule.enabled
+          ? `<span class="pill pill-stable">灰度中 ${rule.percentage}%</span>`
+          : `<span class="muted">未开启</span>`;
+        return `
+          <button type="button" class="channel-tab ${selectedChannel === ch.key ? "active" : ""}" data-channel="${ch.key}">
+            <div class="channel-tab-top">
+              <span class="pill ${ch.pill}">${ch.label}</span>
+              ${statusHtml}
+            </div>
+            <div class="channel-tab-meta">
+              <span class="channel-ver">${escapeHtml(verText)}</span>
+              ${info.available && !info.newerThanStable ? `<span class="pill pill-warn">落后正式版</span>` : ""}
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      tabsEl.querySelectorAll(".channel-tab").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedChannel = btn.dataset.channel;
+          renderChannelSelectorAndEditor();
+        });
+      });
+
+      const meta = CHANNELS.find(c => c.key === selectedChannel) || CHANNELS[0];
+      const info = (state.channels && state.channels[selectedChannel]) || {};
+      const rule = draftChannels[selectedChannel] || { enabled: false, percentage: 0, whitelist: [] };
+
+      let verBadge = `<span class="muted">OSS 暂无此通道测试版（发布 vX.Y.Z-${selectedChannel}.N 后自动识别）</span>`;
+      if (info.error) {
+        verBadge = `<span class="pill pill-warn">读取失败：${escapeHtml(info.error)}</span>`;
+      } else if (info.available) {
+        verBadge = `<span class="channel-ver">当前版本：v${escapeHtml(info.version)}</span>` +
+          (info.pubDate ? `<span class="muted" style="margin-left:8px;">发布于 ${escapeHtml(info.pubDate)}</span>` : "") +
+          (info.newerThanStable ? "" : ` <span class="pill pill-warn" style="margin-left:6px;">不高于正式版，不会推送</span>`);
+      }
+
+      const editorEl = document.getElementById("channelEditor");
+      editorEl.innerHTML = `
+        <div class="channel-editor-head">
+          <div>
+            <span class="pill ${meta.pill}">${meta.label}</span>
+            <span style="margin-left:10px;">${verBadge}</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="edEnabled" ${rule.enabled ? "checked" : ""} />
+            <span>开启灰度推送</span>
+          </label>
+        </div>
+        <div>
+          <div class="muted" style="margin-bottom:6px;">灰度比例（0% - 100%，按客户端 UUID 确定性分桶）</div>
+          <div class="range-row">
+            <input type="range" id="edRange" min="0" max="100" value="${rule.percentage}" />
+            <input type="number" id="edNumber" min="0" max="100" value="${rule.percentage}" />
+            <span class="muted">%</span>
+          </div>
+        </div>
+        <div>
+          <div class="muted" style="margin-bottom:6px;">白名单客户端 UUID（每行一个，0% 灰度也会命中）</div>
+          <textarea id="edWhitelist" rows="3" placeholder="留空表示仅按比例灰度">${escapeHtml((rule.whitelist || []).join("\n"))}</textarea>
+        </div>
+        <div class="rollout-hint">提示：各通道配置独立保存；若同一客户端命中多个已开启的灰度通道，仅推送 SemVer 版本号最新的测试版。</div>
+      `;
+
+      const edEnabled = document.getElementById("edEnabled");
+      const edRange = document.getElementById("edRange");
+      const edNumber = document.getElementById("edNumber");
+      const edWhitelist = document.getElementById("edWhitelist");
+
+      edEnabled.addEventListener("change", () => {
+        draftChannels[selectedChannel].enabled = edEnabled.checked;
+        renderChannelSelectorAndEditor();
+      });
+      edRange.addEventListener("input", () => {
+        const v = Math.max(0, Math.min(100, parseInt(edRange.value, 10) || 0));
+        edNumber.value = v;
+        draftChannels[selectedChannel].percentage = v;
+        const activeTab = tabsEl.querySelector(`.channel-tab[data-channel="${selectedChannel}"] .pill-stable`);
+        if (activeTab) activeTab.textContent = `灰度中 ${v}%`;
+      });
+      edNumber.addEventListener("input", () => {
+        let v = parseInt(edNumber.value, 10);
+        if (isNaN(v)) v = 0;
+        v = Math.max(0, Math.min(100, v));
+        edRange.value = v;
+        draftChannels[selectedChannel].percentage = v;
+        const activeTab = tabsEl.querySelector(`.channel-tab[data-channel="${selectedChannel}"] .pill-stable`);
+        if (activeTab) activeTab.textContent = `灰度中 ${v}%`;
+      });
+      edWhitelist.addEventListener("input", () => {
+        draftChannels[selectedChannel].whitelist = edWhitelist.value
+          .split(/[\r\n,;]+/)
+          .map(s => s.trim())
+          .filter(Boolean);
+      });
+    }
 
     function showToast(msg, isError) {
       const el = document.getElementById("toast");
@@ -479,7 +665,12 @@
     }
 
     function renderState(state) {
+      const isFirstLoad = !currentState;
       currentState = state;
+      syncDraftFromState(state);
+      if (isFirstLoad) {
+        selectedChannel = pickDefaultChannel(state);
+      }
       const user = state.user || {};
       document.getElementById("userBadge").innerHTML =
         `已登录：<strong>${escapeHtml(user.name || user.username || "admin")}</strong> (${escapeHtml(user.method || "")})`;
@@ -495,54 +686,7 @@
       document.getElementById("rolloutUpdatedAt").textContent =
         updatedAt && !String(updatedAt).startsWith("0001-") ? ("上次保存：" + new Date(updatedAt).toLocaleString()) : "尚未修改过默认策略";
 
-      const grid = document.getElementById("channelsGrid");
-      grid.innerHTML = CHANNELS.map(ch => {
-        const info = (state.channels && state.channels[ch.key]) || {};
-        const rule = (state.rollout && state.rollout.channels && state.rollout.channels[ch.key]) || { enabled: false, percentage: 0, whitelist: [] };
-        let verHtml = `<span class="muted">OSS 暂无测试版</span>`;
-        if (info.error) {
-          verHtml = `<span class="pill pill-warn">读取失败</span>`;
-        } else if (info.available) {
-          verHtml = `<span class="channel-ver">v${escapeHtml(info.version)}</span>` +
-            (info.newerThanStable ? "" : ` <span class="pill pill-warn" title="版本号不高于正式版，不会推送">已落后正式版</span>`);
-        }
-        return `
-          <div class="channel-card" data-channel="${ch.key}">
-            <div class="channel-top">
-              <span class="pill ${ch.pill}">${ch.label}</span>
-              <div>${verHtml}</div>
-            </div>
-            <label class="switch">
-              <input type="checkbox" class="ch-enabled" ${rule.enabled ? "checked" : ""} />
-              <span>开启此通道灰度推送</span>
-            </label>
-            <div>
-              <div class="muted" style="margin-bottom:4px;">灰度比例（0% - 100%）</div>
-              <div class="range-row">
-                <input type="range" class="ch-range" min="0" max="100" value="${rule.percentage || 0}" />
-                <input type="number" class="ch-number" min="0" max="100" value="${rule.percentage || 0}" />
-                <span class="muted">%</span>
-              </div>
-            </div>
-            <div>
-              <div class="muted" style="margin-bottom:4px;">白名单客户端 UUID（每行一个，0% 灰度也会命中）</div>
-              <textarea class="ch-whitelist" rows="3" placeholder="留空表示仅按比例灰度">${escapeHtml((rule.whitelist || []).join("\n"))}</textarea>
-            </div>
-          </div>
-        `;
-      }).join("");
-
-      grid.querySelectorAll(".channel-card").forEach(card => {
-        const range = card.querySelector(".ch-range");
-        const num = card.querySelector(".ch-number");
-        range.addEventListener("input", () => { num.value = range.value; });
-        num.addEventListener("input", () => {
-          let v = parseInt(num.value, 10);
-          if (isNaN(v)) v = 0;
-          v = Math.max(0, Math.min(100, v));
-          range.value = v;
-        });
-      });
+      renderChannelSelectorAndEditor();
 
       renderStats(state.stats || {});
 
@@ -562,15 +706,13 @@
 
     function collectRolloutPayload() {
       const channels = {};
-      document.querySelectorAll(".channel-card").forEach(card => {
-        const key = card.dataset.channel;
-        const enabled = card.querySelector(".ch-enabled").checked;
-        const percentage = Math.max(0, Math.min(100, parseInt(card.querySelector(".ch-number").value, 10) || 0));
-        const whitelist = card.querySelector(".ch-whitelist").value
-          .split(/[\r\n,;]+/)
-          .map(s => s.trim())
-          .filter(Boolean);
-        channels[key] = { enabled, percentage, whitelist };
+      CHANNELS.forEach(ch => {
+        const r = draftChannels[ch.key] || { enabled: false, percentage: 0, whitelist: [] };
+        channels[ch.key] = {
+          enabled: !!r.enabled,
+          percentage: Math.max(0, Math.min(100, parseInt(r.percentage, 10) || 0)),
+          whitelist: Array.isArray(r.whitelist) ? r.whitelist : []
+        };
       });
       return { channels };
     }
