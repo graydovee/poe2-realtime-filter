@@ -18,14 +18,15 @@ use std::{
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, Mutex},
+    time::SystemTime,
 };
 use uuid::Uuid;
 
 pub use import::{catalog_leagues, validate_replacement_league};
 pub use package::PackageDecisions;
 pub use sound_pack::ExportSoundPackInput;
-pub use poe2_filter_core::common::{
+pub use crate::common::{
     digest, display_directory, scheme_description, scheme_name, valid_audio, valid_windows_name,
     write_file, Server, AUDIO_MAX,
 };
@@ -177,6 +178,13 @@ impl Default for Library {
     }
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundMeta {
+    pub size: u64,
+    pub missing: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edit {
@@ -190,6 +198,9 @@ pub struct Edit {
     #[serde(default)]
     pub retain_sounds: Option<Vec<String>>,
     pub base_filter_changed: Option<bool>,
+    /// 是否已确认隐藏 >= 1 D 高价值物品。传 `Some(false)` 时若命中高价值隐藏项则拦截写盘并返回待确认列表。
+    #[serde(default)]
+    pub confirm_high_value_hide: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -200,12 +211,49 @@ pub struct Saved {
     pub regenerated: bool,
     /// 方案已安装但没能重新生成时的说明，同时写进方案的状态。
     pub error: Option<String>,
+    /// 命中了隐藏 >= 1 D 高价值物品且未确认，本次未落盘，前端需弹窗确认后重发。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_confirm: bool,
+    /// 触发高价值隐藏确认的物品名列表。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_high_value_items: Vec<String>,
+}
+
+struct CachedBaseline {
+    base: BaseFilter,
+    baseline: Baseline,
+    imports: Vec<PathBuf>,
+    stamps: Vec<(PathBuf, Option<SystemTime>, u64)>,
+}
+
+enum SoundSource {
+    Stored { hash: String, size: u64 },
+    Bytes(Vec<u8>),
 }
 
 pub struct Store {
-    pub(crate) root: PathBuf,
+    pub root: PathBuf,
     downloads: base_filter::SourceDownloads,
     pub default_game: PathBuf,
+    baseline_cache: Mutex<Vec<CachedBaseline>>,
+}
+
+/// 读取并递归展开指定路径的基础过滤器（与桌面端 `Store` 共用同一份 `Import` 展开与相对音频路径改写逻辑）。
+pub fn load_expanded_filter_file(path: &Path) -> Result<Baseline> {
+    let base = BaseFilter::from_file(path)?;
+    let mut baseline = base.load(path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let mut expanded = String::new();
+    let mut imports = Vec::new();
+    expand_filter(
+        &baseline.path,
+        &baseline.text,
+        baseline.cache_root.as_deref(),
+        &mut Vec::new(),
+        &mut expanded,
+        &mut imports,
+    )?;
+    baseline.text = expanded;
+    Ok(baseline)
 }
 
 pub fn filter_zip(name: &str, filter: &str, sounds: BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
@@ -406,7 +454,32 @@ impl Store {
             root,
             downloads: base_filter::SourceDownloads::default(),
             default_game: game,
+            baseline_cache: Mutex::new(Vec::new()),
         }
+    }
+
+    /// 返回方案音效库中全部音频文件的轻量元数据（大小与是否缺失），供编辑器零二进制传输打开方案。
+    pub fn sound_meta(&self, scheme: &Scheme) -> BTreeMap<String, SoundMeta> {
+        scheme
+            .sounds
+            .iter()
+            .map(|(name, hash)| {
+                let path = self.root.join("sounds").join(hash);
+                let meta = match fs::metadata(&path) {
+                    Ok(m) if m.is_file() && m.len() > 0 && (m.len() as usize) <= AUDIO_MAX => {
+                        SoundMeta {
+                            size: m.len(),
+                            missing: false,
+                        }
+                    }
+                    _ => SoundMeta {
+                        size: 0,
+                        missing: true,
+                    },
+                };
+                (name.clone(), meta)
+            })
+            .collect()
     }
 
     pub fn load(&self) -> Result<Library> {
@@ -574,16 +647,81 @@ impl Store {
         Ok(())
     }
 
+fn has_active_hide(profile: &Value) -> bool {
+    let rule_hides = profile["rules"]
+        .as_array()
+        .is_some_and(|rules| {
+            rules
+                .iter()
+                .any(|rule| rule["enabled"] != false && rule["hidden"] == true)
+        });
+    if rule_hides {
+        return true;
+    }
+    if profile["editsEnabled"] == false {
+        return false;
+    }
+    profile["overlays"]
+        .as_array()
+        .is_some_and(|overlays| {
+            overlays.iter().any(|overlay| {
+                overlay["enabled"] != false
+                    && (overlay["hidden"] == true || overlay.get("conditionLines").is_some())
+            })
+        })
+}
+
+fn hidden_high_value_from_generated(generated: &Value) -> Vec<String> {
+    generated["safetyReport"]["hiddenHighValueItems"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn file_stamp(path: &Path) -> Option<(PathBuf, Option<SystemTime>, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((path.to_path_buf(), meta.modified().ok(), meta.len()))
+}
+
     /// 保存方案。已安装的方案接着按保存的内容重新生成，游戏里的过滤器同步更新；
     /// 没能重新生成时方案照样保存，原因写进状态，游戏继续用上一次的过滤器。
     pub fn save(&self, library: &mut Library, edit: Edit, market: Option<Value>) -> Result<Saved> {
+        let need_confirm = edit.confirm_high_value_hide == Some(false);
         let Some(id) = edit.id else {
+            let mut profile = edit.profile;
+            if need_confirm {
+                let validated: Value = engine::call("validate", profile.clone())?;
+                if Self::has_active_hide(&validated) {
+                    if let Ok(baseline) = self.baseline(&validated) {
+                        if let Ok(generated) =
+                            self.generate_prevalidated(&validated, baseline.as_ref(), market)
+                        {
+                            let hidden = Self::hidden_high_value_from_generated(&generated);
+                            if !hidden.is_empty() {
+                                return Ok(Saved {
+                                    id: String::new(),
+                                    regenerated: false,
+                                    error: None,
+                                    needs_confirm: true,
+                                    hidden_high_value_items: hidden,
+                                });
+                            }
+                        }
+                    }
+                }
+                profile = validated;
+            }
             return self
                 .add_with_retained(
                     library,
                     &edit.name,
                     &edit.description,
-                    edit.profile,
+                    profile,
                     edit.sounds,
                     edit.retain_sounds.as_deref(),
                 )
@@ -591,29 +729,75 @@ impl Store {
                     id,
                     regenerated: false,
                     error: None,
+                    needs_confirm: false,
+                    hidden_high_value_items: Vec::new(),
                 });
         };
         let description = scheme_description(&edit.description)?;
-        let scheme = Self::get_mut(library, &id)?;
+        let (server, is_installed, current_base, current_hint) = {
+            let scheme = Self::get(library, &id)?;
+            (
+                scheme.server(),
+                scheme.installed.is_some(),
+                scheme.profile.get("baseFilter").cloned(),
+                scheme.profile.get("baseFilterHint").cloned(),
+            )
+        };
         let mut profile = edit.profile;
         if let Some(fields) = profile.as_object_mut() {
-            fields.insert("server".into(), json!(scheme.server()));
+            fields.insert("server".into(), json!(server));
         }
         if edit.base_filter_changed == Some(false) {
-            if let (Some(draft), Some(current)) =
-                (profile.as_object_mut(), scheme.profile.as_object())
-            {
+            if let Some(draft) = profile.as_object_mut() {
                 // A tray update may have replaced the base while the draft was open.
-                for field in ["baseFilter", "baseFilterHint"] {
-                    if let Some(value) = current.get(field) {
-                        draft.insert(field.into(), value.clone());
-                    } else {
-                        draft.remove(field);
+                match current_base {
+                    Some(value) => {
+                        draft.insert("baseFilter".into(), value);
+                    }
+                    None => {
+                        draft.remove("baseFilter");
+                    }
+                }
+                match current_hint {
+                    Some(value) => {
+                        draft.insert("baseFilterHint".into(), value);
+                    }
+                    None => {
+                        draft.remove("baseFilterHint");
                     }
                 }
             }
         }
         let profile: Value = engine::call("validate", profile)?;
+
+        let precomputed = if is_installed || (need_confirm && Self::has_active_hide(&profile)) {
+            let baseline_res = self.baseline(&profile);
+            let generated_res = match &baseline_res {
+                Ok(baseline) => {
+                    self.generate_prevalidated(&profile, baseline.as_ref(), market.clone())
+                }
+                Err(error) => Err(error.clone()),
+            };
+            if need_confirm {
+                if let Ok(ref generated) = generated_res {
+                    let hidden = Self::hidden_high_value_from_generated(generated);
+                    if !hidden.is_empty() {
+                        return Ok(Saved {
+                            id,
+                            regenerated: false,
+                            error: None,
+                            needs_confirm: true,
+                            hidden_high_value_items: hidden,
+                        });
+                    }
+                }
+            }
+            Some((baseline_res, generated_res))
+        } else {
+            None
+        };
+
+        let scheme = Self::get_mut(library, &id)?;
         if scheme.profile["baseFilter"] != profile["baseFilter"]
             || scheme.profile["baseFilterHint"] != profile["baseFilterHint"]
         {
@@ -622,16 +806,24 @@ impl Store {
         scheme.profile = profile;
         scheme.description = description;
         self.store_sounds_with_retained(scheme, edit.sounds, edit.retain_sounds.as_deref())?;
-        self.persist(library)?;
-        let scheme = Self::get_mut(library, &id)?;
-        if scheme.installed.is_none() {
+        if !is_installed {
+            self.persist(library)?;
             return Ok(Saved {
                 id,
                 regenerated: false,
                 error: None,
+                needs_confirm: false,
+                hidden_high_value_items: Vec::new(),
             });
         }
-        let (regenerated, error) = match self.install(&mut *scheme, market, None) {
+        let (baseline_res, generated_res) = precomputed.expect("precomputed for installed scheme");
+        let (regenerated, error) = match self.install_from_generated(
+            &mut *scheme,
+            baseline_res,
+            generated_res,
+            market.as_ref(),
+            None,
+        ) {
             Ok(()) => (true, None),
             Err(reason) => {
                 let msg = i18n::status_save_regen_failed(i18n::current_locale(), &reason);
@@ -644,6 +836,8 @@ impl Store {
             id,
             regenerated,
             error,
+            needs_confirm: false,
+            hidden_high_value_items: Vec::new(),
         })
     }
 
@@ -1010,8 +1204,24 @@ impl Store {
         self.load_baseline_parts(base).map(|(baseline, _)| baseline)
     }
 
-    /// The expanded baseline, plus every file it imports in reading order.
+    /// The expanded baseline, plus every file it imports in reading order (mtime-validated LRU cache).
     fn load_baseline_parts(&self, base: &BaseFilter) -> Result<(Baseline, Vec<PathBuf>)> {
+        if let Ok(mut cache) = self.baseline_cache.lock() {
+            if let Some(pos) = cache.iter().position(|entry| entry.base == *base) {
+                let valid = !cache[pos].stamps.is_empty()
+                    && cache[pos]
+                        .stamps
+                        .iter()
+                        .all(|(path, mtime, len)| Self::file_stamp(path).is_some_and(|s| s.1 == *mtime && s.2 == *len));
+                if valid {
+                    let hit = cache.remove(pos);
+                    let result = (hit.baseline.clone(), hit.imports.clone());
+                    cache.push(hit);
+                    return Ok(result);
+                }
+                cache.remove(pos);
+            }
+        }
         let mut baseline = base.load(&self.root)?;
         let mut expanded = String::new();
         let mut imports = Vec::new();
@@ -1024,6 +1234,26 @@ impl Store {
             &mut imports,
         )?;
         baseline.text = expanded;
+        let mut stamps = Vec::with_capacity(imports.len() + 1);
+        if let Some(stamp) = Self::file_stamp(&baseline.path) {
+            stamps.push(stamp);
+        }
+        for path in &imports {
+            if let Some(stamp) = Self::file_stamp(path) {
+                stamps.push(stamp);
+            }
+        }
+        if let Ok(mut cache) = self.baseline_cache.lock() {
+            if cache.len() >= 4 {
+                cache.remove(0);
+            }
+            cache.push(CachedBaseline {
+                base: base.clone(),
+                baseline: baseline.clone(),
+                imports: imports.clone(),
+                stamps,
+            });
+        }
         Ok((baseline, imports))
     }
 
@@ -1176,6 +1406,25 @@ impl Store {
         baseline: Option<&Baseline>,
         market: Option<Value>,
     ) -> Result<Value> {
+        self.generate_inner(profile, baseline, market, false)
+    }
+
+    fn generate_prevalidated(
+        &self,
+        profile: &Value,
+        baseline: Option<&Baseline>,
+        market: Option<Value>,
+    ) -> Result<Value> {
+        self.generate_inner(profile, baseline, market, true)
+    }
+
+    fn generate_inner(
+        &self,
+        profile: &Value,
+        baseline: Option<&Baseline>,
+        market: Option<Value>,
+        prevalidated: bool,
+    ) -> Result<Value> {
         engine::call(
             "generate",
             json!({
@@ -1183,6 +1432,7 @@ impl Store {
                 "baseline": baseline.map(|base| &base.text),
                 "baselineName": baseline.map(|base| &base.name),
                 "market": market,
+                "prevalidated": prevalidated,
             }),
         )
     }
@@ -1199,13 +1449,14 @@ impl Store {
 
     /// 把生成结果里的音效指令换成按内容散列命名的文件。`base_text` 是结果末尾的基础过滤器正文，
     /// 规则和修改的自定义音效、引用的基础过滤器音效都带着客户端自己的前缀，按前缀分辨它们。
-    fn prepare_sounds(
+    /// 对于方案音效库中已按 SHA-256 存盘的自定义音频，直接复用哈希与元数据，无需重复整块读盘与重算哈希。
+    fn prepare_sounds_sources(
         &self,
         text: &str,
         base_text: &str,
         baseline: Option<&Baseline>,
         scheme: Option<&Scheme>,
-    ) -> Result<(String, BTreeMap<String, Vec<u8>>)> {
+    ) -> Result<(String, BTreeMap<String, SoundSource>)> {
         let custom_rules = text
             .strip_suffix(base_text)
             .ok_or("生成结果缺少基础过滤器正文")?;
@@ -1215,8 +1466,8 @@ impl Store {
         };
         let mut names = BTreeMap::<(&str, bool, bool, bool), Option<String>>::new();
         let mut references = None;
-        let mut assets = BTreeMap::new();
-        let mut total = 0;
+        let mut assets = BTreeMap::<String, SoundSource>::new();
+        let mut total = 0usize;
         let mut output = String::with_capacity(text.len());
         for part in [custom_rules, base_text] {
             for line in part.split_inclusive('\n') {
@@ -1255,41 +1506,81 @@ impl Store {
                     if !names.contains_key(&key) {
                         let target = if custom && scheme.is_none() {
                             Some(name.to_owned()) // Draft uploads are checked when saving and installing.
+                        } else if custom {
+                            let extension = Path::new(name)
+                                .extension()
+                                .ok_or("无效音效文件名")?
+                                .to_string_lossy()
+                                .to_ascii_lowercase();
+                            let stored = (|| -> Result<(String, u64)> {
+                                if !valid_audio(name) {
+                                    return Err("无效音效文件名".into());
+                                }
+                                let hash = scheme
+                                    .and_then(|item| item.sounds.get(name))
+                                    .ok_or_else(|| format!("缺少自定义音效「{name}」"))?;
+                                if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+                                {
+                                    return Err("无效音效记录".into());
+                                }
+                                let meta = fs::metadata(self.root.join("sounds").join(hash))
+                                    .map_err(|error| {
+                                        format!("无法读取自定义音效「{name}」：{error}")
+                                    })?;
+                                if !meta.is_file() || meta.len() == 0 || meta.len() as usize > AUDIO_MAX {
+                                    return Err(format!("自定义音效「{name}」校验失败"));
+                                }
+                                Ok((hash.clone(), meta.len()))
+                            })();
+                            match stored {
+                                Ok((hash, size)) => {
+                                    let target = format!("poe2rf-{hash}.{extension}");
+                                    if !assets.contains_key(&target) {
+                                        total = total.saturating_add(size as usize);
+                                        if total > AUDIO_TOTAL_MAX {
+                                            return Err("过滤器所需音效合计超过 32 MB".into());
+                                        }
+                                        assets.insert(
+                                            target.clone(),
+                                            SoundSource::Stored { hash, size },
+                                        );
+                                    }
+                                    Some(target)
+                                }
+                                Err(_) if optional => None,
+                                Err(error) => return Err(error),
+                            }
                         } else {
-                            match if custom {
-                                self.audio(scheme, name)
-                            } else {
-                                baseline
-                                    .ok_or_else(|| {
-                                        let file =
-                                            name.strip_prefix(BASE_SOUND_PREFIX).unwrap_or(name);
-                                        format!(
-                                            "请选择基础过滤器，或在规则中替换基础过滤器音效「{file}」"
-                                        )
-                                    })
-                                    .and_then(|base| {
-                                        let reference = if let Some(portable) =
-                                            name.strip_prefix(BASE_SOUND_PREFIX)
-                                        {
-                                            let map = references.get_or_insert_with(|| {
-                                                Self::base_sound_references(base)
-                                            });
-                                            Self::resolve_base_sound(map, portable)?
+                            match baseline
+                                .ok_or_else(|| {
+                                    let file =
+                                        name.strip_prefix(BASE_SOUND_PREFIX).unwrap_or(name);
+                                    format!(
+                                        "请选择基础过滤器，或在规则中替换基础过滤器音效「{file}」"
+                                    )
+                                })
+                                .and_then(|base| {
+                                    let reference = if let Some(portable) =
+                                        name.strip_prefix(BASE_SOUND_PREFIX)
+                                    {
+                                        let map = references.get_or_insert_with(|| {
+                                            Self::base_sound_references(base)
+                                        });
+                                        Self::resolve_base_sound(map, portable)?
+                                    } else {
+                                        name
+                                    };
+                                    self.base_audio(base, reference, &game).map_err(|error| {
+                                        if reference != name {
+                                            format!(
+                                                "无法打包音效「{}」：{error}",
+                                                name.trim_start_matches(BASE_SOUND_PREFIX)
+                                            )
                                         } else {
-                                            name
-                                        };
-                                        self.base_audio(base, reference, &game).map_err(|error| {
-                                            if reference != name {
-                                                format!(
-                                                    "无法打包音效「{}」：{error}",
-                                                    name.trim_start_matches(BASE_SOUND_PREFIX)
-                                                )
-                                            } else {
-                                                error
-                                            }
-                                        })
+                                            error
+                                        }
                                     })
-                            } {
+                                }) {
                                 Ok(bytes) => {
                                     let extension = Path::new(name)
                                         .extension()
@@ -1302,7 +1593,7 @@ impl Store {
                                         if total > AUDIO_TOTAL_MAX {
                                             return Err("过滤器所需音效合计超过 32 MB".into());
                                         }
-                                        assets.insert(target.clone(), bytes);
+                                        assets.insert(target.clone(), SoundSource::Bytes(bytes));
                                     }
                                     Some(target)
                                 }
@@ -1331,22 +1622,65 @@ impl Store {
         Ok((output, assets))
     }
 
+    fn prepare_sounds(
+        &self,
+        text: &str,
+        base_text: &str,
+        baseline: Option<&Baseline>,
+        scheme: Option<&Scheme>,
+    ) -> Result<(String, BTreeMap<String, Vec<u8>>)> {
+        let (output, sources) = self.prepare_sounds_sources(text, base_text, baseline, scheme)?;
+        let mut assets = BTreeMap::new();
+        for (target, source) in sources {
+            let bytes = match source {
+                SoundSource::Bytes(bytes) => bytes,
+                SoundSource::Stored { hash, .. } => {
+                    let bytes = base_filter::read_limited(&self.root.join("sounds").join(&hash), AUDIO_MAX)
+                        .map_err(|error| format!("无法读取自定义音效：{error}"))?;
+                    if bytes.is_empty() || digest(&bytes) != hash {
+                        return Err("自定义音效校验失败".into());
+                    }
+                    bytes
+                }
+            };
+            assets.insert(target, bytes);
+        }
+        Ok((output, assets))
+    }
+
     pub fn prepare_filter(
         &self,
         scheme: &Scheme,
         market: Option<Value>,
     ) -> Result<(String, BTreeMap<String, Vec<u8>>)> {
-        let (filter, assets, _) = self.prepare_filter_with_notice(scheme, market)?;
+        let baseline = self.baseline(&scheme.profile)?;
+        let result = self.generate(&scheme.profile, baseline.as_ref(), market)?;
+        let (filter, sources, _) =
+            self.extract_prepared_from_generated(scheme, baseline.as_ref(), &result)?;
+        let mut assets = BTreeMap::new();
+        for (target, source) in sources {
+            let bytes = match source {
+                SoundSource::Bytes(bytes) => bytes,
+                SoundSource::Stored { hash, .. } => {
+                    let bytes = base_filter::read_limited(&self.root.join("sounds").join(&hash), AUDIO_MAX)
+                        .map_err(|error| format!("无法读取自定义音效：{error}"))?;
+                    if bytes.is_empty() || digest(&bytes) != hash {
+                        return Err("自定义音效校验失败".into());
+                    }
+                    bytes
+                }
+            };
+            assets.insert(target, bytes);
+        }
         Ok((filter, assets))
     }
 
-    fn prepare_filter_with_notice(
+    fn extract_prepared_from_generated(
         &self,
         scheme: &Scheme,
-        market: Option<Value>,
-    ) -> Result<(String, BTreeMap<String, Vec<u8>>, Option<String>)> {
-        let baseline = self.baseline(&scheme.profile)?;
-        let result = self.generate(&scheme.profile, baseline.as_ref(), market)?;
+        baseline: Option<&Baseline>,
+        result: &Value,
+    ) -> Result<(String, BTreeMap<String, SoundSource>, Option<String>)> {
         // 基础过滤器用了游戏已经改名的类别时，游戏会拒绝加载整份过滤器。把原因直接告诉用户。
         let baseline_issues: Vec<&str> = result["safetyReport"]["baselineIssues"]
             .as_array()
@@ -1361,7 +1695,8 @@ impl Store {
         let market_issue = result["marketIssue"].as_str().map(str::to_owned);
         let text = result["filterFile"].as_str().ok_or("过滤器正文缺失")?;
         let base_text = result["baseText"].as_str().ok_or("过滤器正文缺失")?;
-        let (filter, assets) = self.prepare_sounds(text, base_text, baseline.as_ref(), Some(scheme))?;
+        let (filter, assets) =
+            self.prepare_sounds_sources(text, base_text, baseline, Some(scheme))?;
         Ok((filter, assets, market_issue))
     }
 
@@ -1431,11 +1766,29 @@ impl Store {
         market: Option<Value>,
         custom_directory: Option<&Path>,
     ) -> Result<()> {
+        let baseline_res = self.baseline(&scheme.profile);
+        let generated_res = match &baseline_res {
+            Ok(baseline) => self.generate(&scheme.profile, baseline.as_ref(), market.clone()),
+            Err(error) => Err(error.clone()),
+        };
+        self.install_from_generated(scheme, baseline_res, generated_res, market.as_ref(), custom_directory)
+    }
+
+    fn install_from_generated(
+        &self,
+        scheme: &mut Scheme,
+        baseline_res: Result<Option<Baseline>>,
+        generated_res: Result<Value>,
+        market: Option<&Value>,
+        custom_directory: Option<&Path>,
+    ) -> Result<()> {
         let captured_at = market
-            .as_ref()
             .and_then(|market| market["capturedAt"].as_str())
             .map(str::to_owned);
-        let (filter, assets, market_issue) = self.prepare_filter_with_notice(scheme, market)?;
+        let baseline = baseline_res?;
+        let result = generated_res?;
+        let (filter, assets, market_issue) =
+            self.extract_prepared_from_generated(scheme, baseline.as_ref(), &result)?;
         let directory = if let Some(installed) = &scheme.installed {
             installed.directory.clone()
         } else {
@@ -1457,13 +1810,38 @@ impl Store {
         if previous.is_none() && output.exists() {
             return Err(i18n::err_game_dir_conflict(i18n::current_locale()).into());
         }
-        for (name, bytes) in assets {
+        for (name, source) in assets {
             let path = directory.join(name);
-            match fs::read(&path) {
-                Ok(existing) if existing == bytes => {}
-                Ok(_) => return Err(format!("游戏目录音效文件冲突: {}", path.display())),
-                Err(e) if e.kind() == ErrorKind::NotFound => write_file(&path, &bytes, false)?,
-                Err(e) => return Err(e.to_string()),
+            match source {
+                SoundSource::Stored { hash, size } => {
+                    if let Ok(meta) = fs::metadata(&path) {
+                        if meta.is_file() && meta.len() == size {
+                            continue;
+                        }
+                    }
+                    let bytes =
+                        base_filter::read_limited(&self.root.join("sounds").join(&hash), AUDIO_MAX)
+                            .map_err(|error| format!("无法读取自定义音效：{error}"))?;
+                    if bytes.is_empty() || digest(&bytes) != hash {
+                        return Err("自定义音效校验失败".into());
+                    }
+                    match fs::read(&path) {
+                        Ok(existing) if existing == bytes => {}
+                        Ok(_) => return Err(format!("游戏目录音效文件冲突: {}", path.display())),
+                        Err(e) if e.kind() == ErrorKind::NotFound => {
+                            write_file(&path, &bytes, false)?
+                        }
+                        Err(e) => return Err(e.to_string()),
+                    }
+                }
+                SoundSource::Bytes(bytes) => match fs::read(&path) {
+                    Ok(existing) if existing == bytes => {}
+                    Ok(_) => return Err(format!("游戏目录音效文件冲突: {}", path.display())),
+                    Err(e) if e.kind() == ErrorKind::NotFound => {
+                        write_file(&path, &bytes, false)?
+                    }
+                    Err(e) => return Err(e.to_string()),
+                },
             }
         }
         let unchanged = previous.as_deref() == Some(filter.as_bytes());
@@ -1791,7 +2169,7 @@ mod tests {
         // Export has no effect on the stored scheme or its local IDs.
         assert_eq!(
             scheme.profile["rules"][0]["target"]["itemIds"],
-            json!(["divine-orb", "chaos-orb", "divine-orb"])
+            json!(["divine-orb", "chaos-orb"])
         );
         assert_eq!(
             scheme.profile["rules"][1]["id"],
@@ -2036,6 +2414,7 @@ mod tests {
                     sounds: BTreeMap::new(),
                     retain_sounds: None,
                     base_filter_changed: Some(false),
+                    confirm_high_value_hide: None,
                 },
                 None,
             )
@@ -2216,7 +2595,7 @@ mod tests {
         let mut draft = profile(&store);
         draft.as_object_mut().unwrap().remove("baseFilter");
         let catalog: Value =
-            serde_json::from_str(include_str!("../../data/versions/1.0.0/item-catalog.json")).unwrap();
+            serde_json::from_str(include_str!("../../../data/versions/1.0.0/item-catalog.json")).unwrap();
         // 预兆分在四个玩法的叶子下，加上「其他 › 不存在」里的腐化预兆，合起来正好是 Omen 这一个类别。
         let omens = [
             json!(["gameplay", "ritual", "equipment-omens"]),
@@ -2384,6 +2763,7 @@ mod tests {
             profile: profile(&store),
             sounds: BTreeMap::new(),
             retain_sounds: None,
+            confirm_high_value_hide: None,
         };
         let saved = store.save(&mut library, edit, None).unwrap();
         assert!(saved.regenerated);
@@ -2528,6 +2908,7 @@ mod tests {
             profile,
             sounds: BTreeMap::new(),
             retain_sounds: None,
+            confirm_high_value_hide: None,
         };
         let captured_at = |library: &Library| {
             Store::get(library, &id)
@@ -2622,6 +3003,7 @@ mod tests {
             profile: draft(json!([show(42)])),
             sounds: BTreeMap::new(),
             retain_sounds: None,
+            confirm_high_value_hide: None,
         };
         let saved = store.save(&mut library, fresh, None).unwrap();
         assert_ne!(saved.id, id);
@@ -2928,6 +3310,7 @@ mod tests {
                     sounds,
                     retain_sounds: Some(vec!["divine.mp3".into(), "spare.ogg".into()]),
                     base_filter_changed: None,
+                    confirm_high_value_hide: None,
                 },
                 None,
             )
@@ -2958,7 +3341,7 @@ mod tests {
         assert_eq!(pack_input.entries.len(), 2);
 
         let pack_path = temp.path().join("pack.zip");
-        poe2_filter_core::sound_pack::pack_sound_pack_file(&pack_input, &pack_path, false)
+        crate::sound_pack::pack_sound_pack_file(&pack_input, &pack_path, false)
             .unwrap();
 
         let recv_dir = tempfile::tempdir().unwrap();
@@ -3120,7 +3503,7 @@ mod tests {
         let store = fixture(temp.path());
         let mut library = store.load().unwrap();
         let mut rules: Value =
-            serde_json::from_str(include_str!("../../data/default-rules.json")).unwrap();
+            serde_json::from_str(include_str!("../../../data/default-rules.json")).unwrap();
         for rule in rules["rules"].as_array_mut().unwrap() {
             rule["target"]["itemIds"] = json!([
                 "exalted-orb",
@@ -3182,7 +3565,7 @@ mod tests {
         let store = fixture(temp.path());
         let mut library = store.load().unwrap();
         let mut rules: Value =
-            serde_json::from_str(include_str!("../../data/default-rules.json")).unwrap();
+            serde_json::from_str(include_str!("../../../data/default-rules.json")).unwrap();
         for rule in rules["rules"].as_array_mut().unwrap() {
             rule["target"]["itemIds"] = json!([
                 "exalted-orb",
@@ -3474,5 +3857,187 @@ mod tests {
         assert_eq!(serde_json::to_value(&*scheme).unwrap()["statusKind"], "stale");
         scheme.clear_status();
         assert!(serde_json::to_value(&*scheme).unwrap().get("statusKind").is_none());
+    }
+
+    #[test]
+    fn save_gates_high_value_hide_without_persisting_and_confirms_in_single_pass() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = fixture(temp.path());
+        let mut library = store.load().unwrap();
+        let base_profile = profile(&store);
+        let id = store
+            .add(&mut library, "高价值门禁", "", base_profile.clone(), BTreeMap::new())
+            .unwrap();
+        store
+            .install(Store::get_mut(&mut library, &id).unwrap(), None, None)
+            .unwrap();
+        store.persist(&library).unwrap();
+
+        let mut hiding = base_profile;
+        hiding["rules"] = json!([{
+            "id": "hide-divine",
+            "name": "隐藏神圣石",
+            "enabled": true,
+            "hidden": true,
+            "target": { "itemIds": ["divine-orb"], "itemEnabled": true },
+            "effects": {}
+        }]);
+        let market = json!({
+            "server": "international",
+            "league": "Standard",
+            "source": "test",
+            "capturedAt": "2099-01-01T00:00:00Z",
+            "expiresAt": "2099-01-01T00:00:00Z",
+            "rates": { "divineToExalted": 100, "divineToChaos": 50 },
+            "prices": {
+                "divine-orb": { "itemId": "divine-orb", "amount": 1, "currency": "divine", "capturedAt": "2099-01-01T00:00:00Z" }
+            }
+        });
+
+        let blocked = store
+            .save(
+                &mut library,
+                Edit {
+                    id: Some(id.clone()),
+                    name: "高价值门禁".into(),
+                    description: "不应写入".into(),
+                    profile: hiding.clone(),
+                    sounds: BTreeMap::new(),
+                    retain_sounds: None,
+                    base_filter_changed: Some(false),
+                    confirm_high_value_hide: Some(false),
+                },
+                Some(market.clone()),
+            )
+            .unwrap();
+        assert!(blocked.needs_confirm);
+        assert!(blocked.hidden_high_value_items.iter().any(|n| n == "Divine Orb"));
+        assert!(!blocked.regenerated);
+        // 拦截时不能落盘修改 library.json
+        assert_eq!(Store::get(&store.load().unwrap(), &id).unwrap().description, "");
+
+        let confirmed = store
+            .save(
+                &mut library,
+                Edit {
+                    id: Some(id.clone()),
+                    name: "高价值门禁".into(),
+                    description: "已确认隐藏".into(),
+                    profile: hiding,
+                    sounds: BTreeMap::new(),
+                    retain_sounds: None,
+                    base_filter_changed: Some(false),
+                    confirm_high_value_hide: Some(true),
+                },
+                Some(market),
+            )
+            .unwrap();
+        assert!(!confirmed.needs_confirm);
+        assert!(confirmed.regenerated);
+        assert!(confirmed.error.is_none());
+        assert_eq!(Store::get(&store.load().unwrap(), &id).unwrap().description, "已确认隐藏");
+    }
+
+    #[test]
+    #[ignore = "set POE2_SHARE_TEST_LIBRARY to the installed library.json to measure real save latency"]
+    fn installed_save_latency_benchmark() {
+        let Ok(lib_path) = std::env::var("POE2_SHARE_TEST_LIBRARY") else {
+            return;
+        };
+        let lib_path = PathBuf::from(lib_path);
+        let src_root = lib_path.parent().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let game_dir = temp.path().join("game");
+        fs::create_dir_all(&game_dir).unwrap();
+        let store = Store::new(src_root.to_path_buf(), game_dir.clone());
+        let mut library = store.load().unwrap();
+        let scheme = library
+            .schemes
+            .iter_mut()
+            .find(|s| s.installed.is_some())
+            .expect("need an installed scheme");
+        let id = scheme.id.clone();
+        let name = scheme.name.clone();
+        let desc = scheme.description.clone();
+        let profile = scheme.profile.clone();
+        let retained = scheme.sound_names();
+        let league = scheme.league().to_owned();
+        let server = scheme.server();
+        let market_dir = if server == Server::Tencent {
+            src_root.join("market-tencent")
+        } else {
+            src_root.join("market")
+        };
+        let market = crate::market::Market::new(market_dir, server)
+            .unwrap()
+            .snapshot(&league);
+
+        // 复制一份到临时目录执行真实落盘测量，不触碰用户原目录。
+        let bench_root = temp.path().join("data");
+        fs::create_dir_all(bench_root.join("sounds")).unwrap();
+        if let Ok(entries) = fs::read_dir(src_root.join("sounds")) {
+            for entry in entries.flatten() {
+                let _ = fs::copy(entry.path(), bench_root.join("sounds").join(entry.file_name()));
+            }
+        }
+        let bench_store = Store::new(bench_root.clone(), game_dir.clone());
+        let mut bench_lib = library.clone();
+        let target_scheme = Store::get_mut(&mut bench_lib, &id).unwrap();
+        // 保持指向真实已下载的基础过滤器目录，仅将写入目标指向临时 game_dir。
+        if let Some(ref mut inst) = target_scheme.installed {
+            inst.directory = game_dir.clone();
+        }
+        // 使用源目录加载 base-filters 缓存，通过符号/复制或直接读取：这里改用 src_root 做只读基准更直接，
+        // 为避免写回 src_root/library.json，先单独测各阶段耗时：
+        let t_prewarm = std::time::Instant::now();
+        let _: Value = engine::call("currentGameVersion", json!({})).unwrap();
+        println!("prewarm (Engine::new + 1.0.0 catalog): {:?}", t_prewarm.elapsed());
+
+        let mut current_profile = profile;
+        for round in 1..=4 {
+            let label = if round <= 2 { "unfolded" } else { "folded" };
+            let input_profile = current_profile.clone();
+            let t0 = std::time::Instant::now();
+            let validated: Value = engine::call("validate", input_profile).unwrap();
+            let t_val = t0.elapsed();
+
+            let t1 = std::time::Instant::now();
+            let baseline = store.baseline(&validated).unwrap();
+            let t_base = t1.elapsed();
+
+            let t2 = std::time::Instant::now();
+            let generated = store
+                .generate_prevalidated(&validated, baseline.as_ref(), market.clone())
+                .unwrap();
+            let t_gen = t2.elapsed();
+
+            let t3 = std::time::Instant::now();
+            let (filter, sources, _) = store
+                .extract_prepared_from_generated(Store::get(&library, &id).unwrap(), baseline.as_ref(), &generated)
+                .unwrap();
+            let t_snd = t3.elapsed();
+
+            let t4 = std::time::Instant::now();
+            let out_filter = game_dir.join(format!("{name}.filter"));
+            write_file(&out_filter, filter.as_bytes(), out_filter.exists()).unwrap();
+            bench_store.persist(&bench_lib).unwrap();
+            let t_io = t4.elapsed();
+
+            println!(
+                "round {round} ({label}): total={:?} (validate={:?}, baseline={:?}, generate={:?}, prepare_sounds={:?} [{} assets], disk_io={:?}) | retained_sounds={}",
+                t0.elapsed(),
+                t_val,
+                t_base,
+                t_gen,
+                t_snd,
+                sources.len(),
+                t_io,
+                retained.len()
+            );
+            if round == 2 {
+                current_profile = validated;
+            }
+            let _ = (&desc, &id);
+        }
     }
 }

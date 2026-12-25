@@ -2,12 +2,11 @@
 
 mod ai;
 mod autostart;
-mod base_filter;
-mod store;
 mod updater;
 
 pub use poe2_filter_core::{
-    engine, i18n, market, rule_code, saved_conditions, scheme_package, share_code, sound_pack,
+    base_filter, engine, i18n, market, profile_ops, rule_code, saved_conditions, scheme_package,
+    share_code, sound_pack, store,
 };
 
 use ai::{AiManager, UiContext};
@@ -385,6 +384,7 @@ fn library(state: State<'_, Desktop>) -> Result<Value> {
             let mut value = serde_json::to_value(scheme).map_err(|e| e.to_string())?;
             if let Some(obj) = value.as_object_mut() {
                 obj.insert("soundNames".into(), json!(scheme.sound_names()));
+                obj.insert("soundMeta".into(), json!(state.store.sound_meta(scheme)));
             }
             Ok(value)
         })
@@ -804,6 +804,111 @@ async fn base_rules(app: tauri::AppHandle, base: BaseFilter, profile: Value) -> 
         app.state::<Desktop>().store.base_rules(base, &overlays)
     })
     .await
+}
+
+#[tauri::command]
+async fn catalog_bootstrap(
+    game_version: Option<String>,
+    league: Option<String>,
+) -> Result<Value> {
+    on_worker(move || {
+        profile_ops::catalog_bootstrap(game_version.as_deref(), league.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn editor_snapshot(profile: Value, market: Option<Value>) -> Result<Value> {
+    on_worker(move || profile_ops::editor_snapshot(&profile, market.as_ref())).await
+}
+
+#[tauri::command]
+async fn profile_mutate(
+    profile: Value,
+    op: Option<Value>,
+    ops: Option<Vec<Value>>,
+    include_snapshot: Option<bool>,
+) -> Result<Value> {
+    on_worker(move || {
+        let snap = include_snapshot.unwrap_or(false);
+        if let Some(batch) = ops {
+            profile_ops::mutate_batch(&profile, batch, snap)
+        } else if let Some(single) = op {
+            profile_ops::mutate(&profile, single, snap)
+        } else {
+            Err("缺少变更命令 op 或 ops".into())
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn picker_search(
+    game_version: Option<String>,
+    league: Option<String>,
+    query: String,
+) -> Result<Value> {
+    on_worker(move || {
+        profile_ops::picker_search(game_version.as_deref(), league.as_deref(), &query)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn picker_mutate_target(
+    game_version: Option<String>,
+    league: Option<String>,
+    target: Value,
+    action: Value,
+) -> Result<Value> {
+    on_worker(move || {
+        profile_ops::picker_mutate_target(
+            game_version.as_deref(),
+            league.as_deref(),
+            &target,
+            &action,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn validate_overlay_condition(line: String) -> Result<Value> {
+    on_worker(move || profile_ops::validate_overlay_condition(&line)).await
+}
+
+#[tauri::command]
+async fn default_profile(
+    server: Option<String>,
+    league: Option<String>,
+    game_version: Option<String>,
+) -> Result<Value> {
+    on_worker(move || {
+        engine::call(
+            "defaultProfile",
+            json!({
+                "server": server,
+                "league": league,
+                "gameVersion": game_version,
+            }),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn validate_profile(profile: Value) -> Result<Value> {
+    on_worker(move || engine::call("validate", profile)).await
+}
+
+#[tauri::command]
+async fn regex_bootstrap(locale: Option<String>) -> Result<Value> {
+    on_worker(move || profile_ops::regex_bootstrap(locale.as_deref())).await
+}
+
+#[tauri::command]
+async fn regex_mutate(payload: Value) -> Result<Value> {
+    on_worker(move || profile_ops::regex_mutate(payload)).await
 }
 
 #[tauri::command]
@@ -1801,6 +1906,8 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
             tokio::time::sleep(UPDATE_CHECK_INTERVAL).await;
         }
     });
+    // 启动后台预热常驻单线程 QuickJS 引擎，避免首次保存或预览承受冷启动延迟。
+    engine::prewarm();
     // 默认随客户端启动 PoE2 Filter 本地 MCP 服务（127.0.0.1），同时供内置 AI 助手调用。
     let mcp_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {
@@ -1863,6 +1970,16 @@ fn main() {
             scheme_download_base,
             base_styles,
             base_rules,
+            catalog_bootstrap,
+            editor_snapshot,
+            profile_mutate,
+            picker_search,
+            picker_mutate_target,
+            validate_overlay_condition,
+            default_profile,
+            validate_profile,
+            regex_bootstrap,
+            regex_mutate,
             preview,
             scheme_save,
             scheme_copy,

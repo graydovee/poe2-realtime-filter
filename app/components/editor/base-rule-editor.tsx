@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { PenLine, Plus, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 
-import { blockKey, conditionLineIssue, MAX_CONDITIONS } from "../../../lib/base-overlays";
+import { validateOverlayConditionRemote } from "../../../lib/desktop";
 import { describeEffects, describeIcon } from "../../../lib/effect-labels";
 import { customSoundOptions } from "../../../lib/sound-library";
 import type { UiLocale } from "../../../lib/i18n/locale";
@@ -12,6 +12,7 @@ import type { BaseOverlay, RuleEffects, RuleFont } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
+import { MAX_OVERLAY_CONDITIONS as MAX_CONDITIONS, overlayBlockKey as blockKey } from "../../state/catalog-view";
 import { useAppStore } from "../../state/store";
 import { Alert } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -62,6 +63,7 @@ export function BaseRuleEditor() {
   const editsOn = useAppStore((state) => state.profile.editsEnabled !== false);
   const rules = useAppStore((state) => state.profile.rules);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const editBaseRule = useAppStore((state) => state.editBaseRule);
   const updateOverlay = useAppStore((state) => state.updateOverlay);
   const removeOverlay = useAppStore((state) => state.removeOverlay);
@@ -73,6 +75,7 @@ export function BaseRuleEditor() {
   const conditionsId = useId();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
+  const [draftIssues, setDraftIssues] = useState<Array<string | null>>([]);
 
   const rule = activeBase?.kind === "rule" ? baseRules?.rules[activeBase.index] : undefined;
   const stale = activeBase?.kind === "edit" ? overlays.find((overlay) => overlay.id === activeBase.id) : undefined;
@@ -93,9 +96,12 @@ export function BaseRuleEditor() {
   /** 条件输入框里的草稿：每一行都没有格式问题时才写进方案。 */
   const commit = (next: string[]) => {
     setDraft(next);
-    if (ruleIndex !== undefined && next.every((line) => !conditionLineIssue(line, locale))) {
-      editBaseRule(ruleIndex, { conditionLines: next.map((line) => line.trim()) });
-    }
+    void Promise.all(next.map((line) => validateOverlayConditionRemote(line).then((r) => r.issue).catch(() => null))).then((issues) => {
+      setDraftIssues(issues);
+      if (ruleIndex !== undefined && issues.every((issue) => !issue)) {
+        editBaseRule(ruleIndex, { conditionLines: next.map((line) => line.trim()) });
+      }
+    });
   };
   // 总开关关闭时各项按没写显示，占位文字是基础规则现在的值。
   const effects: RuleEffects = editsOn ? edit?.effects ?? {} : {};
@@ -199,10 +205,10 @@ export function BaseRuleEditor() {
               {edit?.conditionLines !== undefined && (
                 <Button size="sm" variant="ghost" onClick={() => editBaseRule(rule.index, { conditionLines: undefined })}>{t("editor.baseRule.restoreOriginal")}</Button>
               )}
-              <Button size="sm" disabled={draft.some((line) => conditionLineIssue(line, locale))} onClick={() => setEditing(false)}>{t("editor.baseRule.done")}</Button>
+              <Button size="sm" disabled={draftIssues.some(Boolean)} onClick={() => setEditing(false)}>{t("editor.baseRule.done")}</Button>
             </div>
           ) : editsOn ? (
-            <Button size="sm" onClick={() => { setDraft([...conditions]); setEditing(true); }}>
+            <Button size="sm" onClick={() => { setDraft([...conditions]); setDraftIssues(conditions.map(() => null)); setEditing(true); }}>
               <PenLine aria-hidden="true" />{t("editor.baseRule.editConditions")}
             </Button>
           ) : null)}
@@ -213,7 +219,7 @@ export function BaseRuleEditor() {
           ) : editingNow ? (
             <div className="space-y-2">
               {draft.map((line, index) => {
-                const issue = conditionLineIssue(line, locale);
+                const issue = draftIssues[index] ?? undefined;
                 const field = conditionField(line);
                 const unused = !issue && rule && field && !baseRules?.conditionNames.includes(field.toLowerCase());
                 return (
@@ -312,7 +318,7 @@ export function BaseRuleEditor() {
                 inherited={inherited("sound")}
                 onReset={effects.sound !== undefined ? () => reset("sound") : undefined}
                 disabled={!editsOn}
-                customOptions={customSoundOptions(rules, customSounds, overlays)}
+                customOptions={customSoundOptions(rules, customSounds, overlays, undefined, storedSoundMeta)}
                 onChange={(sound) => editEffects({ sound })}
                 onReuse={(option) => edit && pickOverlaySound(edit.id, option)}
                 onPickFile={(file) => editsOn && edit && file && setOverlaySound(edit.id, file)}

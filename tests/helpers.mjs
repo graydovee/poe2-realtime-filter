@@ -57,6 +57,7 @@ export const catalogView = require(path.join(output, "lib/catalog-view.js"));
 export const DEFAULT_PROFILE = require(path.join(output, "lib/default-profile.js")).DEFAULT_PROFILE;
 export const { newRuleId } = require(path.join(output, "lib/rule-id.js"));
 export const ruleClipboard = require(path.join(output, "lib/rule-clipboard.js"));
+export const ruleTarget = require(path.join(output, "lib/rule-target.js"));
 export const effectLabels = require(path.join(output, "lib/effect-labels.js"));
 export const savedConditions = require(path.join(output, "lib/saved-conditions.js"));
 export const tradeLink = require(path.join(output, "lib/trade-link.js"));

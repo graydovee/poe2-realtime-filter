@@ -177,7 +177,7 @@ pub fn encode(
             .get("target")
             .and_then(Value::as_object)
             .ok_or_else(err_invalid_rule_code)?;
-        let set_idx = item_sets.register_value(target.get("itemIds"), MAX_SELECTED, catalog)?;
+        let set_idx = item_sets.register_target(target, MAX_SELECTED, catalog)?;
         rule_set_indices.push(set_idx);
         if !r_obj.contains_key("baselineEffectItemId") {
             let eff = r_obj.get("effects");

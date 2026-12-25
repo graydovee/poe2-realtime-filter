@@ -261,11 +261,11 @@ export function SoundField({
 }: FieldProps & {
   value: PresetSound | undefined;
   /** 方案里已经在用的自定义音效，可以直接选。 */
-  customOptions: Array<{ fileName: string; file: File }>;
+  customOptions: Array<{ fileName: string; file?: File }>;
   /** 选了沿用，或者一种内置音效。 */
   onChange: (sound: PresetSound | undefined) => void;
   /** 选了方案里已有的自定义音效。 */
-  onReuse: (option: { fileName: string; file: File }) => void;
+  onReuse: (option: { fileName: string; file?: File }) => void;
   /** 从文件里新选一个自定义音效。 */
   onPickFile: (file: File | undefined) => void;
   /** 下拉下面的提示。 */

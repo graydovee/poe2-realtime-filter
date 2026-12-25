@@ -1,3 +1,13 @@
+import {
+  catalogBootstrap,
+  editorSnapshot,
+  pickerMutateTarget,
+  pickerSearch,
+  profileMutate,
+  regexBootstrap,
+  regexMutate,
+  validateOverlayCondition,
+} from "../lib/profile-ops";
 import { toExalted } from "../lib/pricing";
 import {
   catalogCategories, catalogSearch, defaultProfile, expandCategoryPaths, expandRuleCategories, marketQuery, regexBuild, regexListMods, tradeLink,
@@ -11,7 +21,7 @@ import { DESKTOP_ENGINE_TEXT as T } from "../lib/i18n/domain";
 import { DEFAULT_UI_LOCALE, isUiLocale, type UiLocale } from "../lib/i18n/locale";
 import { normalizeLeague } from "../lib/profile";
 import { validateProfile } from "../lib/profile-validation";
-import type { BaseOverlay, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
+import type { BaseOverlay, FilterProfile, LeagueCatalog, LeagueOption, MarketSnapshot } from "../lib/types";
 import { internationalSnapshot } from "../worker/international-market";
 import { NINJA_TYPES } from "../worker/market-adapter.mjs";
 import { NINJA_STASH_TYPES } from "../worker/unique-market";
@@ -71,10 +81,18 @@ const api = {
   regexBuild,
   tradeLink,
   defaultProfile,
+  catalogBootstrap,
+  editorSnapshot,
+  profileMutate,
+  pickerSearch,
+  pickerMutateTarget,
+  validateOverlayCondition,
+  regexBootstrap,
+  regexMutate,
   requiresMarket: (input: unknown) => validateProfile(input, localeOf(input)).rules.some((rule) => rule.enabled && rule.target.priceEnabled !== false && Boolean(rule.target.range)),
-  generate: ({ profile, baseline, baselineName, market, distinguishCustom, uiLocale: rawLocale }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot; distinguishCustom?: boolean; uiLocale?: UiLocale }) => {
+  generate: ({ profile, baseline, baselineName, market, distinguishCustom, uiLocale: rawLocale, prevalidated }: { profile: unknown; baseline: string | null; baselineName: string | null; market?: MarketSnapshot; distinguishCustom?: boolean; uiLocale?: UiLocale; prevalidated?: boolean }) => {
     const uiLocale = localeOf({ uiLocale: rawLocale });
-    const valid = validateProfile(profile, uiLocale);
+    const valid = prevalidated ? (profile as FilterProfile) : validateProfile(profile, uiLocale);
     const server = valid.server ?? "international";
     const quote = market?.league === valid.league && (market.server ?? "international") === server && Date.parse(market.expiresAt) >= Date.now()
       ? market : { ...FALLBACK_SNAPSHOT, server, league: valid.league };

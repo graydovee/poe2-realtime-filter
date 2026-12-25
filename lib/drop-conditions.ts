@@ -1,6 +1,7 @@
 import { getCatalog } from "./data";
 import { DROP_CONDITION_ERRORS, DROP_FIELD_LABELS_BY_LOCALE, RARITY_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
+import { resolveRuleItemIds } from "./rule-target";
 import type { DropBound, DropConditions, DropField, DropNumber, FilterRule, ItemDefinition, ItemRarity } from "./types";
 
 export const DROP_FIELDS = {
@@ -63,7 +64,7 @@ export function dropConditionsIssue(rule: FilterRule, versionOrLeague?: string |
   if (drop === undefined) return;
   if (!drop || typeof drop !== "object" || Array.isArray(drop)) return DROP_CONDITION_ERRORS.invalidFormat(locale);
   const catalog = getCatalog(versionOrLeague);
-  const items = rule.target.itemIds.map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item));
+  const items = resolveRuleItemIds(rule.target, catalog).map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item));
   const active = Object.entries(drop).some(([, entry]) => entry?.enabled === true);
   if (active && (rule.target.itemEnabled === false || !items.length)) return DROP_CONDITION_ERRORS.selectItemsOrCategory(locale);
   for (const [key, entry] of Object.entries(drop)) {

@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Eye, Save, X } from "lucide-react";
 
-import { itemLabel } from "../../../lib/catalog";
-import { getCatalog, profileGameVersion } from "../../../lib/data";
 import { useI18n } from "../../hooks/use-i18n";
+import { catalogItemLabel, profileVersionKey } from "../../state/catalog-view";
 import { useAppStore } from "../../state/store";
 import { ItemPickerDialog } from "../item-picker";
 import { PreviewView } from "../preview-view";
@@ -45,16 +44,18 @@ function EditorDialogs() {
   const generated = useAppStore((state) => state.generated);
   const closePreview = useAppStore((state) => state.closePreview);
 
+  const versionKey = profileVersionKey(profile);
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+
   const highValueLabels = useMemo(() => {
     if (!pendingHighValueItems.length) return [];
-    const catalog = getCatalog(profileGameVersion(profile));
-    const byName = new Map(catalog.filterItems.map((item) => [item.name, item]));
+    const byName = new Map((catalogView?.items ?? []).map((item) => [item.name, item]));
     return pendingHighValueItems.map((name) => {
       const item = byName.get(name);
-      const localized = item ? itemLabel(item, catalogLocale) : "";
+      const localized = item ? catalogItemLabel(item, catalogLocale) : "";
       return localized && localized !== name ? `${localized} (${name})` : name;
     });
-  }, [pendingHighValueItems, profile, catalogLocale]);
+  }, [pendingHighValueItems, catalogView, catalogLocale]);
 
   return (
     <>
@@ -171,6 +172,11 @@ export function EditorWorkspace() {
   const dirty = useAppStore((state) => state.dirty);
   const ruleCount = useAppStore((state) => state.profile.rules.length);
   const saveError = useAppStore((state) => state.saveError);
+  const profile = useAppStore((state) => state.profile);
+  const market = useAppStore((state) => state.market);
+  const uiLocale = useAppStore((state) => state.uiLocale);
+  const loadCatalogView = useAppStore((state) => state.loadCatalogView);
+  const refreshEditorSnapshot = useAppStore((state) => state.refreshEditorSnapshot);
   const saveErrorNonce = useAppStore((state) => state.saveErrorNonce);
   const editorDialog = useAppStore((state) => state.editorDialog);
   const setSaveError = useAppStore((state) => state.setSaveError);
@@ -178,6 +184,11 @@ export function EditorWorkspace() {
   const generate = useAppStore((state) => state.generate);
   const errorAlertRef = useRef<HTMLDivElement>(null);
   const bannerError = saveError || schemeStatus;
+
+  useEffect(() => {
+    void loadCatalogView(profileVersionKey(profile));
+    void refreshEditorSnapshot(profile, market);
+  }, [profile, market, uiLocale, loadCatalogView, refreshEditorSnapshot]);
 
   useEffect(() => {
     if (!saveErrorNonce || !bannerError) return;

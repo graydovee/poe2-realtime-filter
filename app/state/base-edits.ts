@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 
-import { blockKey, mergeEffects, type BaseRuleView } from "../../lib/base-overlays";
+import type { BaseRuleView } from "../../lib/base-overlays";
 import type { BaseOverlay } from "../../lib/types";
+import { mergeOverlayEffects, overlayBlockKey } from "./catalog-view";
 import { useAppStore } from "./store";
 
 /** 当前基础过滤器上的修改，按它对应的规则（原有的条件行）查找。 */
@@ -11,7 +12,7 @@ export function useBaseEdits() {
   return useMemo(() => {
     const byKey = new Map<string, BaseOverlay>();
     for (const overlay of overlays) {
-      if (overlay.baseName === baseName) byKey.set(blockKey(overlay.conditions), overlay);
+      if (overlay.baseName === baseName) byKey.set(overlayBlockKey(overlay.conditions), overlay);
     }
     return byKey;
   }, [overlays, baseName]);
@@ -23,6 +24,6 @@ export function effectiveRule(rule: BaseRuleView, edit: BaseOverlay | undefined,
   return {
     hidden: active?.hidden ?? rule.hidden,
     conditions: active?.conditionLines ?? rule.conditions,
-    effects: active ? mergeEffects(rule.effects, active.effects) : rule.effects,
+    effects: active ? mergeOverlayEffects(rule.effects, active.effects) : rule.effects,
   };
 }

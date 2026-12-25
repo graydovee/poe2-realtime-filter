@@ -2,8 +2,17 @@
 
 import type { ChangeEvent, ReactNode } from "react";
 
-import type { EnumSelection, RegexConditions, RegexRange } from "../../../lib/stash-regex";
-import { REGEX_ITEMS, type RegexEnum, type RegexItem, type RegexLocale, type RegexThreshold } from "../../../lib/stash-regex-data";
+import type {
+  EnumSelection,
+  RegexConditions,
+  RegexEnum,
+  RegexItem,
+  RegexLocale,
+  RegexRange,
+  RegexThreshold,
+  TabletProps,
+  WaystoneProps,
+} from "../../state/regex-types";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
@@ -103,9 +112,8 @@ function ThresholdField({ threshold, locale, value, onChange }: { threshold: Reg
 }
 
 /** 换界石：五项数值门槛、阶级、复活次数、稀有度、腐化。 */
-function WaystoneConditions({ conditions, patch, locale }: Shared) {
+function WaystoneConditions({ conditions, patch, locale, props }: Shared & { props: WaystoneProps }) {
   const { t, catalogLocale } = useI18n();
-  const { props } = REGEX_ITEMS.waystone;
   return (
     <>
       <Group label={t("regex.fixed.thresholds")}>
@@ -140,9 +148,8 @@ function WaystoneConditions({ conditions, patch, locale }: Shared) {
 }
 
 /** 碑牌：剩余次数、稀有度、类型。 */
-function TabletConditions({ conditions, patch, locale }: Shared) {
+function TabletConditions({ conditions, patch, locale, props }: Shared & { props: TabletProps }) {
   const { catalogLocale } = useI18n();
-  const { props } = REGEX_ITEMS.tablet;
   return (
     <>
       <RangeField label={props.uses.label[catalogLocale]} value={conditions.uses} full={props.uses.full} onChange={(uses) => patch({ uses })} />
@@ -153,10 +160,9 @@ function TabletConditions({ conditions, patch, locale }: Shared) {
 }
 
 /** 价格备注：金额区间和通货，按公开仓库备注里的 `~b/o 价格 通货` 筛选。 */
-function PriceConditions({ item, conditions, patch, locale }: Shared & { item: RegexItem }) {
+function PriceConditions({ conditions, patch, prop }: Shared & { prop: WaystoneProps["price"] }) {
   const { t, catalogLocale } = useI18n();
   const price = conditions.price ?? { currencies: [] };
-  const { price: prop } = REGEX_ITEMS[item].props;
   const toggleCurrency = (value: string) =>
     patch({ price: { ...price, currencies: price.currencies.includes(value) ? price.currencies.filter((entry) => entry !== value) : [...price.currencies, value] } });
   return (
@@ -185,15 +191,21 @@ function PriceConditions({ item, conditions, patch, locale }: Shared & { item: R
 
 /** 固定条件：换界石有数值门槛、阶级、复活次数、稀有度、腐化和价格备注，碑牌有剩余次数、稀有度、类型和价格备注。 */
 export function FixedConditions({ item, locale }: { item: RegexItem; locale: RegexLocale }) {
-  const { t, catalogLocale } = useI18n();
+  const { t } = useI18n();
   const conditions = useAppStore((state) => state.regexConditions[item]);
+  const bootstrap = useAppStore((state) => state.regexBootstrap);
   const patch = useAppStore((state) => state.patchRegex);
+  if (!bootstrap) return null;
   const shared = { conditions, patch, locale };
   return (
     <Panel title={t("regex.fixed.title")} bodyClassName="@container p-4">
       <div className="flex flex-col gap-4">
-        {item === "waystone" ? <WaystoneConditions {...shared} /> : <TabletConditions {...shared} />}
-        <PriceConditions item={item} {...shared} />
+        {item === "waystone" ? (
+          <WaystoneConditions {...shared} props={bootstrap.items.waystone.props} />
+        ) : (
+          <TabletConditions {...shared} props={bootstrap.items.tablet.props} />
+        )}
+        <PriceConditions {...shared} prop={bootstrap.items[item].props.price} />
       </div>
     </Panel>
   );

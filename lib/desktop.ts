@@ -4,6 +4,8 @@ import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { SavedConditions, SavedConditionsInput } from "./saved-conditions";
 import type { BaseFilter, FilterProfile, FilterRule, GameServer, PresetSound, UnifiedSoundSettings } from "./types";
 
+export type SoundMeta = { size: number; missing?: boolean };
+
 export type LocalScheme = {
   id: string;
   name: string;
@@ -21,6 +23,8 @@ export type LocalScheme = {
   statusKind?: "ok" | "error" | "stale";
   /** 方案音效库中已保存的全部自定义音频文件名（含尚未分配给规则的音效库文件）。 */
   soundNames?: string[];
+  /** 方案音效库中各音频文件的轻量元数据（大小与是否缺失），供编辑器零二进制传输打开方案。 */
+  soundMeta?: Record<string, SoundMeta>;
 };
 
 export type RuleCodeInspectItem = {
@@ -70,7 +74,13 @@ export type PickedSoundPack = {
 export type Settings = { intervalMinutes: number; paused: boolean; locale?: UiLocale };
 export type DesktopSettings = Settings;
 /** 保存方案的结果。已安装的方案保存后马上重新生成；没能重新生成时 `error` 是写进方案状态的说明。 */
-export type SavedScheme = { id: string; regenerated: boolean; error: string | null };
+export type SavedScheme = {
+  id: string;
+  regenerated: boolean;
+  error: string | null;
+  needsConfirm?: boolean;
+  hiddenHighValueItems?: string[];
+};
 export type Library = {
   server: GameServer;
   settings: Settings;
@@ -202,6 +212,113 @@ export const putSavedConditions = (entry: SavedConditionsInput) => local<SavedCo
 
 /** 删除一条常用条件，返回整张表。 */
 export const removeSavedConditions = (id: string) => local<SavedConditions[]>("saved_conditions_remove", { id });
+
+// ---- 统一后端领域视图与命令接口（与 poe2rf CLI 共用 poe2-filter-core） ----
+
+export type CatalogBootstrapItem = {
+  id: string;
+  name: string;
+  nameCn: string;
+  nameTw: string;
+  nameUs: string;
+  icon?: string;
+  category: string;
+  categoryPath: string[];
+  stackable: boolean;
+  priceable: boolean;
+  canFollowBaseline: boolean;
+  isClassMatch: boolean;
+  dropLevel?: number;
+  marketItemId: string;
+  supportedDropFields?: Array<"stackSize" | "itemLevel" | "sockets" | "unidentifiedTier">;
+  matcherRarity?: "Normal" | "Magic" | "Rare" | "Unique";
+  matcherNonUnique?: boolean;
+  matcherBaseType?: string;
+  baseLocaleNames?: Record<"cn" | "tw" | "us", string>;
+  searchNames?: string[];
+};
+
+export type CatalogBootstrapNode = {
+  key: string;
+  path: string[];
+  labels: Record<"cn" | "tw" | "us", string>;
+  icon?: string;
+  itemIds: string[];
+  children: CatalogBootstrapNode[];
+};
+
+export type CurrencyUnitView = {
+  unit: "exalted" | "chaos" | "annulment" | "divine";
+  itemId: string;
+  icon?: string;
+  name: string;
+  fallback: string;
+};
+
+export type CatalogBootstrapView = {
+  gameVersion: string;
+  catalogVersion: number;
+  items: CatalogBootstrapItem[];
+  pickerItemIds: string[];
+  categoryTree: CatalogBootstrapNode;
+  currencyUnits: CurrencyUnitView[];
+};
+
+export const fetchCatalogBootstrap = (gameVersion?: string, league?: string) =>
+  local<CatalogBootstrapView>("catalog_bootstrap", { gameVersion: gameVersion ?? null, league: league ?? null });
+
+export const fetchEditorSnapshot = (profile: FilterProfile, market?: unknown) =>
+  local<unknown>("editor_snapshot", { profile, market: market ?? null });
+
+export const mutateProfileRemote = (
+  profile: FilterProfile,
+  op: unknown,
+  includeSnapshot = false,
+) => local<{ profile: FilterProfile; details: unknown; snapshot?: unknown }>("profile_mutate", {
+  profile,
+  op,
+  ops: null,
+  includeSnapshot,
+});
+
+export const searchPickerRemote = (query: string, gameVersion?: string, league?: string) =>
+  local<{ itemIds: string[] }>("picker_search", {
+    gameVersion: gameVersion ?? null,
+    league: league ?? null,
+    query,
+  });
+
+export const mutatePickerTargetRemote = (
+  target: unknown,
+  action: unknown,
+  gameVersion?: string,
+  league?: string,
+) =>
+  local<{ target: unknown; resolvedItemIds: string[]; targetSummary: unknown }>("picker_mutate_target", {
+    gameVersion: gameVersion ?? null,
+    league: league ?? null,
+    target,
+    action,
+  });
+
+export const validateOverlayConditionRemote = (line: string) =>
+  local<{ issue: string | null }>("validate_overlay_condition", { line });
+
+export const fetchDefaultProfile = (server?: GameServer, league?: string, gameVersion?: string) =>
+  local<FilterProfile>("default_profile", {
+    server: server ?? null,
+    league: league ?? null,
+    gameVersion: gameVersion ?? null,
+  });
+
+export const validateProfileRemote = (profile: FilterProfile) =>
+  local<FilterProfile>("validate_profile", { profile });
+
+export const fetchRegexBootstrap = (locale?: string) =>
+  local<unknown>("regex_bootstrap", { locale: locale ?? null });
+
+export const mutateRegexRemote = (payload: Record<string, unknown>) =>
+  local<unknown>("regex_mutate", { payload });
 
 // ---- AI 助手 ----
 

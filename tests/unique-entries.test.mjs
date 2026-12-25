@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { blockFor, cleanup, data, DEFAULT_PROFILE, engine, makeRule, pricing, ruleBlocks, snapshot, validateProfile, withPrice } from "./helpers.mjs";
+import { blockFor, cleanup, data, DEFAULT_PROFILE, engine, makeRule, pricing, ruleBlocks, ruleTarget, snapshot, validateProfile, withPrice } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -19,7 +19,12 @@ test("历史方案里按件拆分的传奇条目读取时归并到对应基底�
     [itemRule("uniques", ["unique:diamond:megalomaniac", "unique:diamond:from-nothing", "unique:runic-fork", "class-waystones"])],
     ["unique:silk-robe:temporalis", "unique:silk-robe:cloak-of-flame", "exalted-orb"],
   );
-  assert.deepEqual(profile.rules[0].target.itemIds, ["unique:diamond", "unique:runic-fork", ...data.CLASS_MATCH_BY_ID.get("class-waystones").members.map((item) => item.id)]);
+  assert.deepEqual(profile.rules[0].target.categoryPaths, [["endgame", "waystones"]]);
+  assert.deepEqual(profile.rules[0].target.itemIds, ["unique:diamond", "unique:runic-fork"]);
+  assert.deepEqual(
+    [...ruleTarget.resolveRuleItemIds(profile.rules[0].target, data.getCatalog())].sort(),
+    ["unique:diamond", "unique:runic-fork", ...data.CLASS_MATCH_BY_ID.get("class-waystones").members.map((item) => item.id)].sort(),
+  );
   assert.deepEqual(profile.skippedItemIds, ["unique:silk-robe", "exalted-orb"]);
   // 再读一次结果不变。
   assert.deepEqual(validateProfile(profile), profile);

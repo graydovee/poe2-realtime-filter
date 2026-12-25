@@ -2,28 +2,48 @@ import type { StateCreator } from "zustand";
 import { toast } from "sonner";
 
 import {
-  addGroup, buildRegex, EMPTY_CONDITIONS, removeGroup, removeGroupMod, setActiveGroup, setConditionMode, setGroupModBounds, setGroupType, setModBounds,
-  STASH_SEARCH_LIMIT, toggleExcluded, toggleGroupMod, toggleIncluded, type ModGroup, type RegexConditions, type RegexResult,
-} from "../../lib/stash-regex";
-import { type RegexItem } from "../../lib/stash-regex-data";
-import { restoreConditions, type SavedConditions } from "../../lib/saved-conditions";
-import { buildTradeQuery, getSkippedConditionLabel, tradeLeague, tradeSearchUrl, type TradeStatus } from "../../lib/trade-link";
-import {
-  explain, openTradeMarket as openUrl, putSavedConditions as putSaved, removeSavedConditions as removeSaved, savedConditions as fetchSavedConditions,
-  getServerLabel, tradeLeagues as fetchTradeLeagues,
+  explain,
+  fetchRegexBootstrap,
+  getServerLabel,
+  mutateRegexRemote,
+  openTradeMarket as openUrl,
+  putSavedConditions as putSaved,
+  removeSavedConditions as removeSaved,
+  savedConditions as fetchSavedConditions,
+  tradeLeagues as fetchTradeLeagues,
 } from "../../lib/desktop";
 import type { GameServer } from "../../lib/types";
 import { i18n } from "../i18n";
+import {
+  EMPTY_REGEX_CONDITIONS,
+  EMPTY_REGEX_RESULT,
+  STASH_SEARCH_LIMIT,
+  pickTradeLeague,
+  type ModGroup,
+  type RegexBootstrapData,
+  type RegexConditions,
+  type RegexItem,
+  type RegexMutateResponse,
+  type RegexResult,
+  type SavedConditions,
+  type TradeStatus,
+} from "./regex-types";
 import { effectiveRegexLocale, type AppState } from "./store";
 
 /** 常用条件的对话框：保存当前的条件、重命名、删除。 */
 export type SavedDialog = { kind: "save" } | { kind: "rename"; id: string } | { kind: "remove"; id: string };
+
+let regexEvalSeq = 0;
 
 export type RegexState = {
   /** 地图碑牌工具当前在做的物品。 */
   regexItem: RegexItem;
   /** 换界石、碑牌各自的条件，切换视图后保留。 */
   regexConditions: Record<RegexItem, RegexConditions>;
+  /** 后端下发的地图碑牌只读词缀表与固定属性元数据。 */
+  regexBootstrap: RegexBootstrapData | null;
+  /** 后端最新计算出的正则与条件非空状态。 */
+  regexResults: Record<RegexItem, RegexResult & { hasConditions: boolean }>;
   /** 两个服各自的集市赛季表，读过一次后留在内存里。 */
   tradeLeagues: Partial<Record<GameServer, string[]>>;
   /** 两个服各自在集市里选的赛季；空串是没选过，用集市的最新赛季。 */
@@ -39,6 +59,8 @@ export type RegexState = {
 };
 
 export type RegexActions = {
+  loadRegexBootstrap: () => Promise<void>;
+  refreshRegexResult: () => Promise<void>;
   setRegexItem: (item: RegexItem) => void;
   patchRegex: (patch: Partial<RegexConditions>) => void;
   toggleRegexIncluded: (id: string) => void;
@@ -81,9 +103,42 @@ export type RegexSlice = RegexState & RegexActions;
 const currentServer = (library: AppState["library"]): GameServer => library?.server ?? "international";
 
 export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set, get) => {
-  // 改当前物品的条件。
-  const change = (update: (conditions: RegexConditions) => RegexConditions) =>
-    set((state) => ({ regexConditions: { ...state.regexConditions, [state.regexItem]: update(state.regexConditions[state.regexItem]) } }));
+  const dispatchOp = async (
+    op: Record<string, unknown>,
+    targetItem?: RegexItem,
+  ): Promise<RegexMutateResponse | undefined> => {
+    const state = get();
+    const item = targetItem ?? state.regexItem;
+    const seq = ++regexEvalSeq;
+    try {
+      const response = (await mutateRegexRemote({
+        item,
+        server: currentServer(state.library),
+        locale: effectiveRegexLocale(state),
+        conditions: state.regexConditions[item],
+        op,
+        status: state.tradeStatus,
+      })) as RegexMutateResponse;
+      if (seq !== regexEvalSeq) return response;
+      set((prev) => ({
+        regexItem: item,
+        regexConditions: { ...prev.regexConditions, [item]: response.conditions },
+        regexResults: {
+          ...prev.regexResults,
+          [item]: {
+            text: response.regex.text,
+            length: response.regex.length,
+            tooLong: response.regex.tooLong,
+            hasConditions: response.hasConditions,
+          },
+        },
+      }));
+      return response;
+    } catch {
+      return undefined;
+    }
+  };
+
   // 常用条件写盘：统一的忙碌态；没写成时原因记下来给对话框显示，没有开着对话框就提示。
   const writeSaved = async (verb: "overwrite" | "save" | "update" | "delete", write: () => Promise<SavedConditions[]>) => {
     set({ savedBusy: true });
@@ -101,9 +156,12 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     }
   };
   const savedById = (id: string) => get().savedConditions?.find((entry) => entry.id === id);
+
   return {
     regexItem: "waystone",
-    regexConditions: { waystone: EMPTY_CONDITIONS, tablet: EMPTY_CONDITIONS },
+    regexConditions: { waystone: EMPTY_REGEX_CONDITIONS, tablet: EMPTY_REGEX_CONDITIONS },
+    regexBootstrap: null,
+    regexResults: { waystone: EMPTY_REGEX_RESULT, tablet: EMPTY_REGEX_RESULT },
     tradeLeagues: {},
     tradeLeaguePick: { international: "", tencent: "" },
     tradeStatus: "securable",
@@ -112,24 +170,65 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     savedBusy: false,
     savedError: "",
 
-    setRegexItem: (regexItem) => set({ regexItem }),
-    patchRegex: (patch) => change((conditions) => ({ ...conditions, ...patch })),
-    toggleRegexIncluded: (id) => change((conditions) => toggleIncluded(conditions, id)),
-    toggleRegexExcluded: (id) => change((conditions) => toggleExcluded(conditions, id)),
-    setRegexModBounds: (id, min, max) => change((conditions) => setModBounds(conditions, id, min, max)),
-    setRegexMode: (mode) => change((conditions) => setConditionMode(conditions, mode)),
-    addRegexGroup: () => change(addGroup),
-    removeRegexGroup: (id) => change((conditions) => removeGroup(conditions, id)),
-    setRegexGroupType: (id, type) => change((conditions) => setGroupType(conditions, id, type)),
-    setActiveRegexGroup: (id) => change((conditions) => setActiveGroup(conditions, id)),
-    toggleRegexGroupMod: (id) => change((conditions) => toggleGroupMod(conditions, id)),
-    removeRegexGroupMod: (groupId, id) => change((conditions) => removeGroupMod(conditions, groupId, id)),
-    setRegexGroupModBounds: (id, min, max) => change((conditions) => setGroupModBounds(conditions, id, min, max)),
-    resetRegex: () => change(() => EMPTY_CONDITIONS),
+    loadRegexBootstrap: async () => {
+      const locale = effectiveRegexLocale(get());
+      try {
+        const data = (await fetchRegexBootstrap(locale)) as RegexBootstrapData;
+        set({ regexBootstrap: data });
+      } catch {
+        // 离线或尚未初始化时保持空态，下次进入重试。
+      }
+    },
+    refreshRegexResult: async () => {
+      await dispatchOp({ kind: "evaluate" });
+    },
+    setRegexItem: (regexItem) => {
+      set({ regexItem });
+      void dispatchOp({ kind: "evaluate" }, regexItem);
+    },
+    patchRegex: (patch) => {
+      void dispatchOp({ kind: "patch", patch });
+    },
+    toggleRegexIncluded: (id) => {
+      void dispatchOp({ kind: "toggleIncluded", id });
+    },
+    toggleRegexExcluded: (id) => {
+      void dispatchOp({ kind: "toggleExcluded", id });
+    },
+    setRegexModBounds: (id, min, max) => {
+      void dispatchOp({ kind: "setModBounds", id, min, max });
+    },
+    setRegexMode: (mode) => {
+      void dispatchOp({ kind: "setMode", mode });
+    },
+    addRegexGroup: () => {
+      void dispatchOp({ kind: "addGroup" });
+    },
+    removeRegexGroup: (id) => {
+      void dispatchOp({ kind: "removeGroup", id });
+    },
+    setRegexGroupType: (id, groupType) => {
+      void dispatchOp({ kind: "setGroupType", id, groupType });
+    },
+    setActiveRegexGroup: (id) => {
+      void dispatchOp({ kind: "setActiveGroup", id });
+    },
+    toggleRegexGroupMod: (id) => {
+      void dispatchOp({ kind: "toggleGroupMod", id });
+    },
+    removeRegexGroupMod: (groupId, id) => {
+      void dispatchOp({ kind: "removeGroupMod", groupId, id });
+    },
+    setRegexGroupModBounds: (id, min, max) => {
+      void dispatchOp({ kind: "setGroupModBounds", id, min, max });
+    },
+    resetRegex: () => {
+      void dispatchOp({ kind: "reset" });
+    },
 
     regexResult: () => {
-      const { regexItem, regexConditions, library } = get();
-      return buildRegex(regexItem, effectiveRegexLocale(get()), regexConditions[regexItem]);
+      const { regexItem, regexResults } = get();
+      return regexResults[regexItem] ?? EMPTY_REGEX_RESULT;
     },
     copyRegex: async () => {
       const { text, tooLong } = get().regexResult();
@@ -152,22 +251,32 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     setTradeLeague: (league) => set((state) => ({ tradeLeaguePick: { ...state.tradeLeaguePick, [currentServer(state.library)]: league } })),
     setTradeStatus: (tradeStatus) => set({ tradeStatus }),
     openTradeMarket: async () => {
-      const { regexItem, regexConditions, library, tradeLeaguePick, tradeStatus, profile } = get();
+      const state = get();
+      const { regexItem, regexConditions, library, tradeLeaguePick, tradeStatus, profile } = state;
       const server = currentServer(library);
-      const { query, skipped } = buildTradeQuery(regexItem, server, regexConditions[regexItem], tradeStatus, get().uiLocale);
       try {
-        // 集市的赛季表读不到时，国际服直接用选过的或编辑器里的赛季名（两边的名字一致）。
         const leagues = await get().loadTradeLeagues().catch((error: unknown) => {
           if (server !== "international") throw error;
           return null;
         });
-        const league = leagues ? tradeLeague(leagues, tradeLeaguePick[server] || undefined) : tradeLeaguePick[server] || profile.league;
-        await openUrl(tradeSearchUrl(server, league, query));
+        const league = leagues ? pickTradeLeague(leagues, tradeLeaguePick[server] || undefined) : tradeLeaguePick[server] || profile.league;
+        const response = (await mutateRegexRemote({
+          item: regexItem,
+          server,
+          locale: effectiveRegexLocale(state),
+          conditions: regexConditions[regexItem],
+          op: { kind: "evaluate" },
+          status: tradeStatus,
+          league,
+        })) as RegexMutateResponse;
+        if (!response.trade.url) throw new Error(i18n.t("regex.toast.tradeOpenFailed", { error: "empty url" }));
+        await openUrl(response.trade.url);
         const uiLocale = get().uiLocale;
         const opened = i18n.t("regex.toast.tradeOpened", { server: getServerLabel(server, uiLocale), league });
-        const names = skipped.map((condition) => getSkippedConditionLabel(condition, uiLocale));
         const notes: string[] = [];
-        if (names.length) notes.push(i18n.t("regex.toast.tradeSkipped", { names: names.join(i18n.t("regex.toast.listJoiner")) }));
+        if (response.trade.skipped.length) {
+          notes.push(i18n.t("regex.toast.tradeSkipped", { names: response.trade.skipped.join(i18n.t("regex.toast.listJoiner")) }));
+        }
         if (!leagues) notes.push(i18n.t("regex.toast.tradeLeaguesFallback"));
         if (notes.length) toast.info(i18n.t("regex.toast.tradeOpenedWithNotes", { opened, notes: notes.join(i18n.t("regex.toast.noteJoiner")) }));
         else toast.success(i18n.t("regex.toast.tradeOpenedSimple", { opened }));
@@ -199,9 +308,11 @@ export const createRegexSlice: StateCreator<AppState, [], [], RegexSlice> = (set
     applySavedConditions: (id) => {
       const saved = savedById(id);
       if (!saved) return;
-      const { conditions, dropped } = restoreConditions(saved.item, saved.conditions);
-      set((state) => ({ regexItem: saved.item, regexConditions: { ...state.regexConditions, [saved.item]: conditions } }));
-      toast.success(dropped ? i18n.t("regex.toast.appliedDropped", { name: saved.name, count: dropped }) : i18n.t("regex.toast.applied", { name: saved.name }));
+      void dispatchOp({ kind: "restore", stored: saved.conditions }, saved.item).then((response) => {
+        if (!response) return;
+        const dropped = response.dropped;
+        toast.success(dropped ? i18n.t("regex.toast.appliedDropped", { name: saved.name, count: dropped }) : i18n.t("regex.toast.applied", { name: saved.name }));
+      });
     },
     renameSavedConditions: async (id, name) => {
       const saved = savedById(id);

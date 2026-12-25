@@ -1007,146 +1007,30 @@ fn ensure_unified_sounds_obj(profile: &mut Value) -> Result<&mut serde_json::Map
 }
 
 fn upsert_unified_sound_in_profile(profile: &mut Value, raw_entry: &Value) -> Result<(String, usize)> {
-    let obj = raw_entry.as_object().ok_or("entry 必须是 JSON 对象")?;
-    let league = profile["league"].as_str().map(str::to_owned);
-    let mut item_ids = Vec::<String>::new();
-    let mut seen = BTreeSet::<String>::new();
-    if let Some(arr) = obj.get("itemIds").and_then(Value::as_array) {
-        for v in arr {
-            let s = v
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or("itemIds 必须全部是非空字符串")?;
-            if seen.insert(s.to_owned()) {
-                item_ids.push(s.to_owned());
-            }
-        }
-    }
-    let mut expanded_count = 0usize;
-    if let Some(cats) = obj.get("categoryPaths").and_then(Value::as_array) {
-        if !cats.is_empty() {
-            let exclude = obj
-                .get("excludeCategoryPaths")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let expanded: Value = engine::call(
-                "expandCategoryPaths",
-                json!({
-                    "categoryPaths": cats,
-                    "excludeCategoryPaths": exclude,
-                    "league": league,
-                }),
-            )?;
-            expanded_count = expanded["expandedCount"].as_u64().unwrap_or(0) as usize;
-            if let Some(arr) = expanded["itemIds"].as_array() {
-                for v in arr.iter().filter_map(Value::as_str) {
-                    if seen.insert(v.to_owned()) {
-                        item_ids.push(v.to_owned());
-                    }
-                }
-            }
-        }
-    }
-    if item_ids.is_empty() {
-        return Err("自定义音效条目必须提供至少一个 itemIds 或 categoryPaths".into());
-    }
-    let used = taken_ids(profile);
-    let explicit_id = obj
-        .get("id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
-    let muted = obj.get("muted").and_then(Value::as_bool).unwrap_or(false);
-    let sound = obj.get("sound").cloned();
-    if !muted && sound.as_ref().is_none_or(Value::is_null) {
-        return Err("自定义音效条目未静音时必须提供 sound 对象".into());
-    }
-
-    let unified = ensure_unified_sounds_obj(profile)?;
-    let entries = unified
-        .get_mut("entries")
-        .and_then(Value::as_array_mut)
-        .ok_or("自定义音效列表无效")?;
-    let target_id = if let Some(ref eid) = explicit_id {
-        if entries.iter().any(|e| e["id"].as_str() == Some(eid.as_str())) {
-            eid.clone()
-        } else if used.contains(eid) {
-            return Err(format!("ID「{eid}」已被方案内其他规则占用"));
-        } else {
-            eid.clone()
-        }
-    } else {
-        new_rule_id(&used)?
-    };
-
-    let mut updated_in_place = false;
-    let mut next_entries = Vec::with_capacity(entries.len() + 1);
-    for existing in entries.drain(..) {
-        if existing["id"].as_str() == Some(target_id.as_str()) {
-            let mut built = serde_json::Map::new();
-            built.insert("id".into(), json!(target_id));
-            built.insert("enabled".into(), json!(enabled));
-            built.insert("itemIds".into(), json!(item_ids));
-            if muted {
-                built.insert("muted".into(), json!(true));
-            } else if let Some(ref snd) = sound {
-                built.insert("sound".into(), snd.clone());
-            }
-            next_entries.push(Value::Object(built));
-            updated_in_place = true;
-            continue;
-        }
-        let kept: Vec<Value> = existing["itemIds"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter(|v| v.as_str().is_some_and(|s| !seen.contains(s)))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        if kept.is_empty() {
-            continue;
-        }
-        let mut cloned = existing;
-        if let Some(m) = cloned.as_object_mut() {
-            m.insert("itemIds".into(), Value::Array(kept));
-        }
-        next_entries.push(cloned);
-    }
-
-    if !updated_in_place {
-        let mut built = serde_json::Map::new();
-        built.insert("id".into(), json!(target_id));
-        built.insert("enabled".into(), json!(enabled));
-        built.insert("itemIds".into(), json!(item_ids));
-        if muted {
-            built.insert("muted".into(), json!(true));
-        } else if let Some(snd) = sound {
-            built.insert("sound".into(), snd);
-        }
-        next_entries.push(Value::Object(built));
-    }
-
-    *entries = next_entries;
+    let out = poe2_filter_core::profile_ops::mutate(
+        profile,
+        json!({ "kind": "upsertUnifiedSound", "entry": raw_entry }),
+        false,
+    )?;
+    *profile = out["profile"].clone();
+    let target_id = out["details"]["entryId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let expanded_count = out["details"]["expandedCount"].as_u64().unwrap_or(0) as usize;
     Ok((target_id, expanded_count))
 }
 
 fn remove_unified_sound_in_profile(profile: &mut Value, spec: &Value) -> Result<usize> {
     let league = profile["league"].as_str().map(str::to_owned);
     if spec.get("clearAll").and_then(Value::as_bool) == Some(true) {
-        let unified = ensure_unified_sounds_obj(profile)?;
-        let entries = unified
-            .get_mut("entries")
-            .and_then(Value::as_array_mut)
-            .ok_or("自定义音效列表无效")?;
-        let removed = entries.len();
-        entries.clear();
-        return Ok(removed);
+        let out = poe2_filter_core::profile_ops::mutate(
+            profile,
+            json!({ "kind": "removeUnifiedSound", "clearAll": true }),
+            false,
+        )?;
+        *profile = out["profile"].clone();
+        return Ok(out["details"]["removedCount"].as_u64().unwrap_or(0) as usize);
     }
     let entry_id = spec
         .get("entryId")
@@ -1175,42 +1059,18 @@ fn remove_unified_sound_in_profile(profile: &mut Value, spec: &Value) -> Result<
     if entry_id.is_none() && remove_items.is_empty() {
         return Err("请至少指定 entryId、itemIds、categoryPaths 或 clearAll".into());
     }
-    let unified = ensure_unified_sounds_obj(profile)?;
-    let entries = unified
-        .get_mut("entries")
-        .and_then(Value::as_array_mut)
-        .ok_or("自定义音效列表无效")?;
-    let before = entries.len();
-    if let Some(eid) = entry_id {
-        let prev = entries.len();
-        entries.retain(|e| e["id"].as_str() != Some(eid));
-        if entries.len() == prev {
-            return Err(format!("未找到自定义音效条目 {eid}"));
-        }
-    }
-    if !remove_items.is_empty() {
-        let mut next = Vec::with_capacity(entries.len());
-        for mut entry in entries.drain(..) {
-            let kept: Vec<Value> = entry["itemIds"]
-                .as_array()
-                .map(|arr| {
-                    arr.iter()
-                        .filter(|v| v.as_str().is_some_and(|s| !remove_items.contains(s)))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-            if kept.is_empty() {
-                continue;
-            }
-            if let Some(m) = entry.as_object_mut() {
-                m.insert("itemIds".into(), Value::Array(kept));
-            }
-            next.push(entry);
-        }
-        *entries = next;
-    }
-    Ok(before.saturating_sub(entries.len()))
+    let items_vec: Vec<String> = remove_items.into_iter().collect();
+    let out = poe2_filter_core::profile_ops::mutate(
+        profile,
+        json!({
+            "kind": "removeUnifiedSound",
+            "entryId": entry_id,
+            "removeItems": items_vec,
+        }),
+        false,
+    )?;
+    *profile = out["profile"].clone();
+    Ok(out["details"]["removedCount"].as_u64().unwrap_or(0) as usize)
 }
 
 fn summarize_scheme(scheme: &Scheme) -> Value {
@@ -1285,6 +1145,7 @@ fn mutate_scheme_profile(
             sounds: BTreeMap::new(),
             retain_sounds: Some(retained),
             base_filter_changed: Some(true),
+            confirm_high_value_hide: None,
         },
         market,
     )?;
@@ -1723,6 +1584,7 @@ fn dispatch(name: &str, args: &Value, env: &ToolEnv<'_>) -> Result<(Value, Vec<D
                         sounds: BTreeMap::new(),
                         retain_sounds: Some(retained),
                         base_filter_changed: Some(false),
+                        confirm_high_value_hide: None,
                     },
                     market,
                 )?;

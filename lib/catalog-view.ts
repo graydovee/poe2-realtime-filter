@@ -268,7 +268,7 @@ type IndexedShareGroup = { id: number; path: ShareGroup["path"]; byItem: Map<str
 type ShareAddress = [groupId: number, slot: number];
 // JSON 中的子分类以名称为键，序号从 0 起单独在每个父分类下分配。
 type ShareTreeData = Record<string, { ordinal: number; children: ShareTreeData }>;
-type ShareTree = { group: number | null; children: ShareTree[] };
+type ShareTree = { key: string; group: number | null; children: ShareTree[] };
 type ShareCatalog = {
   groups: { id: number; slots: (string | null)[]; path: number[] | null; activeSlots: number[] }[];
   current: Record<string, ShareAddress>;
@@ -377,7 +377,7 @@ function indexShareTree(data: unknown, groups: Map<string, IndexedShareGroup>) {
       }
       children[ordinal] = walk(node.children, childPath, [...ordinals, ordinal]);
     }
-    return { group, children };
+    return { key: path[path.length - 1] ?? "", group, children };
   };
   const tree = walk(data, [], []);
   for (const { id, path } of groups.values()) {

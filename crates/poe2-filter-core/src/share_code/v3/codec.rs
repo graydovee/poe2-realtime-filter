@@ -2,7 +2,10 @@
 
 use super::{
     base62,
-    items::{canonical_addresses, decode_item_set, encode_item_set},
+    items::{
+        canonical_addresses, decode_item_set_structured, encode_selection, DecodedItemSet,
+        EncodedSelection,
+    },
 };
 use crate::{
     engine::Result,
@@ -314,8 +317,8 @@ impl SoundTableBuilder {
 }
 
 pub(crate) struct ItemSetTableBuilder {
-    pub(crate) sets: Vec<Vec<Address>>,
-    index_by_set: HashMap<Vec<Address>, usize>,
+    pub(crate) sets: Vec<EncodedSelection>,
+    index_by_set: HashMap<EncodedSelection, usize>,
 }
 
 impl ItemSetTableBuilder {
@@ -324,6 +327,16 @@ impl ItemSetTableBuilder {
             sets: Vec::new(),
             index_by_set: HashMap::new(),
         }
+    }
+
+    fn insert_selection(&mut self, sel: EncodedSelection) -> usize {
+        if let Some(&idx) = self.index_by_set.get(&sel) {
+            return idx;
+        }
+        let idx = self.sets.len();
+        self.index_by_set.insert(sel.clone(), idx);
+        self.sets.push(sel);
+        idx
     }
 
     pub(crate) fn register_value(
@@ -350,19 +363,66 @@ impl ItemSetTableBuilder {
         if slots.is_empty() {
             return Ok(None);
         }
-        if let Some(&idx) = self.index_by_set.get(&slots) {
-            return Ok(Some(idx));
+        Ok(Some(self.insert_selection(EncodedSelection::Flat(slots))))
+    }
+
+    pub(crate) fn register_target(
+        &mut self,
+        target: &Map<String, Value>,
+        cap: usize,
+        catalog: &Catalog,
+    ) -> Result<Option<usize>> {
+        let cat_val = target.get("categoryPaths");
+        let has_cats = match cat_val {
+            None => false,
+            Some(v) => {
+                let arr = v.as_array().filter(|a| a.len() <= 100).ok_or_else(invalid)?;
+                !arr.is_empty()
+            }
+        };
+        if !has_cats {
+            return self.register_value(target.get("itemIds"), cap, catalog);
         }
-        let idx = self.sets.len();
-        self.index_by_set.insert(slots.clone(), idx);
-        self.sets.push(slots);
-        Ok(Some(idx))
+        let cat_arr = cat_val.and_then(Value::as_array).ok_or_else(invalid)?;
+        let mut categories = Vec::with_capacity(cat_arr.len());
+        for entry in cat_arr {
+            let parts_arr = entry
+                .as_array()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(invalid)?;
+            let mut keys = Vec::with_capacity(parts_arr.len());
+            for part in parts_arr {
+                keys.push(part.as_str().ok_or_else(invalid)?.to_owned());
+            }
+            categories.push(catalog.keys_to_ordinal_path(&keys)?);
+        }
+        categories.sort();
+        categories.dedup();
+
+        let parse_ids = |val: Option<&Value>| -> Result<Vec<Address>> {
+            let Some(val) = val else {
+                return Ok(Vec::new());
+            };
+            let arr = val.as_array().filter(|a| a.len() <= cap).ok_or_else(invalid)?;
+            let mut names = Vec::with_capacity(arr.len());
+            for entry in arr {
+                names.push(entry.as_str().ok_or_else(invalid)?.to_owned());
+            }
+            canonical_addresses(&names, catalog)
+        };
+        let plus = parse_ids(target.get("itemIds"))?;
+        let minus = parse_ids(target.get("excludedItemIds"))?;
+        Ok(Some(self.insert_selection(EncodedSelection::Structured {
+            categories,
+            plus,
+            minus,
+        })))
     }
 
     pub(crate) fn write(&self, out: &mut Vec<u8>, catalog: &Catalog) -> Result<()> {
         put_uint(out, self.sets.len());
-        for slots in &self.sets {
-            let encoded = encode_item_set(slots, catalog)?;
+        for sel in &self.sets {
+            let encoded = encode_selection(sel, catalog)?;
             out.extend_from_slice(&encoded);
         }
         Ok(())
@@ -370,7 +430,7 @@ impl ItemSetTableBuilder {
 }
 
 pub(crate) struct DecodedItemSets<'a> {
-    sets: Vec<Vec<&'a str>>,
+    sets: Vec<DecodedItemSet<'a>>,
     remaining_budget: usize,
 }
 
@@ -387,7 +447,7 @@ impl<'a> DecodedItemSets<'a> {
         }
         let mut sets = Vec::with_capacity(count);
         for _ in 0..count {
-            sets.push(decode_item_set(reader, catalog, per_set_cap)?);
+            sets.push(decode_item_set_structured(reader, catalog, per_set_cap)?);
         }
         Ok(Self {
             sets,
@@ -396,7 +456,8 @@ impl<'a> DecodedItemSets<'a> {
     }
 
     pub(crate) fn expand(&mut self, index: usize, cap: usize) -> Result<Value> {
-        let ids = self.sets.get(index).ok_or_else(invalid)?;
+        let decoded = self.sets.get(index).ok_or_else(invalid)?;
+        let ids = &decoded.flat;
         if ids.len() > cap {
             return Err(invalid());
         }
@@ -408,6 +469,67 @@ impl<'a> DecodedItemSets<'a> {
         Ok(Value::Array(
             ids.iter().map(|&id| Value::String(id.to_owned())).collect(),
         ))
+    }
+
+    pub(crate) fn expand_into_target(
+        &mut self,
+        index: usize,
+        cap: usize,
+        target: &mut Map<String, Value>,
+    ) -> Result<()> {
+        let decoded = self.sets.get(index).ok_or_else(invalid)?;
+        if decoded.category_paths.is_empty() {
+            let items = self.expand(index, cap)?;
+            target.insert("itemIds".into(), items);
+            return Ok(());
+        }
+        let text_bytes: usize = decoded
+            .category_paths
+            .iter()
+            .map(|p| p.iter().map(|s| s.len() + 3).sum::<usize>() + 2)
+            .sum::<usize>()
+            + decoded.extra_items.iter().map(|id| id.len() + 3).sum::<usize>()
+            + decoded.excluded_items.iter().map(|id| id.len() + 3).sum::<usize>();
+        self.remaining_budget = self
+            .remaining_budget
+            .checked_sub(text_bytes)
+            .ok_or_else(invalid)?;
+
+        target.insert(
+            "itemIds".into(),
+            Value::Array(
+                decoded
+                    .extra_items
+                    .iter()
+                    .map(|&id| Value::String(id.to_owned()))
+                    .collect(),
+            ),
+        );
+        target.insert(
+            "categoryPaths".into(),
+            Value::Array(
+                decoded
+                    .category_paths
+                    .iter()
+                    .map(|path| {
+                        Value::Array(path.iter().map(|s| Value::String(s.clone())).collect())
+                    })
+                    .collect(),
+            ),
+        );
+        if !decoded.excluded_items.is_empty() {
+            target.insert(
+                "excludedItemIds".into(),
+                Value::Array(
+                    decoded
+                        .excluded_items
+                        .iter()
+                        .map(|&id| Value::String(id.to_owned()))
+                        .collect(),
+                ),
+            );
+        }
+        Ok(())
     }
 }
 
@@ -452,7 +574,7 @@ pub(crate) fn pack_share_body(share: &Share, catalog: &Catalog) -> Result<Vec<u8
             .get("target")
             .and_then(Value::as_object)
             .ok_or_else(invalid)?;
-        let idx = item_sets.register_value(target.get("itemIds"), MAX_SELECTED, catalog)?;
+        let idx = item_sets.register_target(target, MAX_SELECTED, catalog)?;
         rule_set_indices.push(idx);
     }
 
@@ -934,6 +1056,8 @@ pub(crate) fn encode_rule_v3(
         target,
         &[
             "itemIds",
+            "categoryPaths",
+            "excludedItemIds",
             "itemEnabled",
             "range",
             "priceEnabled",
@@ -1083,7 +1207,6 @@ pub(crate) fn decode_rule_v3(
         let tier_idx = (code % 8) / 2;
         let has_set_idx = (code % 2) == 1;
         let set_idx = if has_set_idx { rd.uint()? } else { 0 };
-        let items = item_sets.expand(set_idx, MAX_SELECTED)?;
         let (anchor, min_cur, max_cur) = TIER_ANCHORS[tier_idx];
         let name = DEFAULT_RULE_NAMES[loc_idx * 4 + tier_idx];
         let mut range = Map::new();
@@ -1092,7 +1215,7 @@ pub(crate) fn decode_rule_v3(
             range.insert("max".into(), json!({ "amount": 1, "currency": mc }));
         }
         let mut target = Map::new();
-        target.insert("itemIds".into(), items);
+        item_sets.expand_into_target(set_idx, MAX_SELECTED, &mut target)?;
         target.insert("range".into(), Value::Object(range));
         let mut rule = Map::new();
         rule.insert("name".into(), Value::String(name.into()));
@@ -1132,13 +1255,12 @@ pub(crate) fn decode_rule_v3(
     let has_effects_field = (rflags & (1 << 12)) != 0;
 
     let mut target = Map::new();
-    let items = if imode == 1 || imode == 2 {
+    if imode == 1 || imode == 2 {
         let idx = rd.uint()?;
-        item_sets.expand(idx, MAX_SELECTED)?
+        item_sets.expand_into_target(idx, MAX_SELECTED, &mut target)?;
     } else {
-        Value::Array(Vec::new())
-    };
-    target.insert("itemIds".into(), items);
+        target.insert("itemIds".into(), Value::Array(Vec::new()));
+    }
     if imode == 2 || imode == 3 {
         target.insert("itemEnabled".into(), Value::Bool(false));
     } else if ien_true {

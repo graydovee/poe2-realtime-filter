@@ -6,7 +6,7 @@ import type { FilterRule, RuleTarget } from "./types";
 export type RuleModule = "item" | "price" | "drop";
 
 /** 内置粘贴板里一个匹配条件模块的内容。 */
-export type ModuleCopy = Partial<Pick<RuleTarget, "itemIds" | "itemEnabled" | "range" | "priceEnabled" | "dropConditions">>;
+export type ModuleCopy = Partial<Pick<RuleTarget, "itemIds" | "categoryPaths" | "excludedItemIds" | "itemEnabled" | "range" | "priceEnabled" | "dropConditions">>;
 
 const RULE_NAME_MAX_LENGTH = 100;
 
@@ -17,8 +17,15 @@ function compact<T extends object>(value: T): T {
 
 /** 取出规则里一个匹配条件模块的内容，连同它的启用状态。 */
 export function copyRuleModule(rule: FilterRule, module: RuleModule): ModuleCopy {
-  const { itemIds, itemEnabled, range, priceEnabled, dropConditions } = rule.target;
-  if (module === "item") return compact({ itemIds: [...itemIds], itemEnabled });
+  const { itemIds, categoryPaths, excludedItemIds, itemEnabled, range, priceEnabled, dropConditions } = rule.target;
+  if (module === "item") {
+    return compact({
+      itemIds: [...itemIds],
+      categoryPaths: categoryPaths?.map((path) => [...path]),
+      excludedItemIds: excludedItemIds ? [...excludedItemIds] : undefined,
+      itemEnabled,
+    });
+  }
   if (module === "price") return compact({ range: structuredClone(range), priceEnabled });
   return compact({ dropConditions: structuredClone(dropConditions) });
 }
@@ -26,7 +33,12 @@ export function copyRuleModule(rule: FilterRule, module: RuleModule): ModuleCopy
 /** 把复制来的一个匹配条件模块原样写回规则，其余模块不动。 */
 export function pasteRuleModule(rule: FilterRule, module: RuleModule, copied: ModuleCopy): FilterRule {
   const patch = module === "item"
-    ? { itemIds: [...(copied.itemIds ?? [])], itemEnabled: copied.itemEnabled }
+    ? {
+        itemIds: [...(copied.itemIds ?? [])],
+        categoryPaths: copied.categoryPaths?.map((path) => [...path]),
+        excludedItemIds: copied.excludedItemIds ? [...copied.excludedItemIds] : undefined,
+        itemEnabled: copied.itemEnabled,
+      }
     : module === "price"
       ? { range: structuredClone(copied.range), priceEnabled: copied.priceEnabled }
       : { dropConditions: structuredClone(copied.dropConditions) };

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cleanup, data } from "./helpers.mjs";
+import { cleanup, data, ruleTarget } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -43,7 +43,11 @@ test("默认价格档覆盖通货、传奇、玩法、符文、精髓五个分�
     const expected = bundle.pickerItems.filter((item) => roots.has(item.categoryPath[0])).map((item) => item.id);
     assert.ok(expected.includes("class-expedition-logbook"), `${version} 玩法分类应包含探险日志`);
     for (const rule of bundle.defaultRules) {
-      assert.deepEqual(rule.target.itemIds, expected, `${version} ${rule.id} 应完整勾选默认五个分类`);
+      assert.deepEqual(
+        [...ruleTarget.resolveRuleItemIds(rule.target, bundle)].sort(),
+        [...expected].sort(),
+        `${version} ${rule.id} 应完整勾选默认五个分类`,
+      );
     }
   }
 });

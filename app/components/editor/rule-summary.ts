@@ -1,25 +1,14 @@
-import { summarizeDrop } from "../../../lib/drop-conditions";
-import { formatUnit } from "../../../lib/pricing";
 import type { FilterRule } from "../../../lib/types";
-import type { UiLocale } from "../../../lib/i18n/locale";
 import { i18n } from "../../i18n";
+import { useAppStore } from "../../state/store";
 
-/** 规则匹配条件的摘要，用于规则列表；文字跟随当前界面语言。 */
-export function ruleSummary(rule: FilterRule) {
-  const locale = i18n.language as UiLocale;
-  const { itemIds, itemEnabled, priceEnabled, range } = rule.target;
-  const itemsOn = itemIds.length > 0 && itemEnabled !== false;
-  const hasRange = Boolean(range?.min || range?.max);
-  const priceOn = hasRange && priceEnabled !== false;
-  const parts: string[] = [];
-  if (itemsOn) parts.push(i18n.t("editor.ruleSummary.items", { count: itemIds.length }));
-  if (priceOn && range) {
-    const min = range.min ? `≥ ${formatUnit(range.min, locale)}` : "";
-    const max = range.max ? `< ${formatUnit(range.max, locale)}` : "";
-    parts.push([i18n.t("editor.ruleSummary.unitPrice"), min, max].filter(Boolean).join(" "));
-  }
-  // 物品条件和价格条件都关着、但保留着内容时写明状态。
-  if (!itemsOn && !priceOn && (itemIds.length || hasRange)) parts.push(i18n.t("editor.ruleSummary.closed"));
-  parts.push(...summarizeDrop(rule.target.dropConditions, locale));
-  return parts.join(" · ") || i18n.t("editor.ruleSummary.choose");
+/** 规则匹配条件的摘要，直接读取后端投影的 `editorSnapshot.ruleViews`。 */
+export function ruleSummary(rule: FilterRule, _versionOrLeague?: string | null) {
+  const view = useAppStore.getState().editorSnapshot?.ruleViews[rule.id];
+  if (view?.summary) return view.summary;
+  const hasCats = Boolean(rule.target.categoryPaths?.length);
+  const hasItems = Boolean(rule.target.itemIds?.length);
+  const hasRange = Boolean(rule.target.range?.min || rule.target.range?.max);
+  if (!hasCats && !hasItems && !hasRange) return i18n.t("editor.ruleSummary.choose");
+  return "";
 }

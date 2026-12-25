@@ -1,7 +1,7 @@
 import { DEFAULT_EFFECT_ITEMS, getCatalog, type CatalogBundle } from "./data";
 import { BASELINE_EFFECT_TEXT } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
-import { ACTION_GROUPS, tokenize, type BlockAction } from "./filter-blocks";
+import { ACTION_GROUPS, textFingerprint, tokenize, type BlockAction } from "./filter-blocks";
 import type { EffectPreset, ItemDefinition, RuleEffects } from "./types";
 
 export { DEFAULT_EFFECT_ITEMS } from "./data";
@@ -220,10 +220,31 @@ function styleFor(blocks: BlockIndex, item: Probe, audio: AudioReferences): Inhe
   };
 }
 
+const BLOCK_INDEX_CACHE_MAX = 4;
+const blockIndexCache = new Map<string, { text: string; blocks: Block[]; index: BlockIndex }>();
+
+function readIndexedBlocks(text: string): { blocks: Block[]; index: BlockIndex } {
+  const fp = textFingerprint(text);
+  const cached = blockIndexCache.get(fp);
+  if (cached && cached.text === text) {
+    blockIndexCache.delete(fp);
+    blockIndexCache.set(fp, cached);
+    return { blocks: cached.blocks, index: cached.index };
+  }
+  const blocks = readBlocks(text);
+  const index = indexBlocks(blocks);
+  if (blockIndexCache.size >= BLOCK_INDEX_CACHE_MAX) {
+    const oldest = blockIndexCache.keys().next().value;
+    if (oldest !== undefined) blockIndexCache.delete(oldest);
+  }
+  blockIndexCache.set(fp, { text, blocks, index });
+  return { blocks, index };
+}
+
 /** 在应用了修改的基础过滤器里，找出最终落进这些规则、因此被隐藏的物品。结果不确定的物品不算。 */
 export function hiddenByOverlays(text: string, hiddenBlocks: Set<number>, itemIds: Iterable<string>, versionOrLeague?: string | null): ItemDefinition[] {
   const catalog = getCatalog(versionOrLeague);
-  const index = indexBlocks(readBlocks(text));
+  const { index } = readIndexedBlocks(text);
   const hidden: ItemDefinition[] = [];
   for (const itemId of itemIds) {
     const item = catalog.filterItemsById.get(itemId);
@@ -234,8 +255,7 @@ export function hiddenByOverlays(text: string, hiddenBlocks: Set<number>, itemId
   return hidden;
 }
 
-function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<string>, catalog: CatalogBundle, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection["styles"] {
-  const index = indexBlocks(blocks);
+function itemStyles(index: BlockIndex, audio: AudioReferences, itemIds: Iterable<string>, catalog: CatalogBundle, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection["styles"] {
   const entries: [string, InheritedStyle][] = [];
   for (const itemId of itemIds) {
     const item = catalog.filterItemsById.get(itemId);
@@ -247,14 +267,53 @@ function itemStyles(blocks: Block[], audio: AudioReferences, itemIds: Iterable<s
   return Object.fromEntries(entries);
 }
 
+const STYLE_CACHE_MAX = 6;
+const baseStyleCache = new Map<string, { text: string; styles: Map<string, InheritedStyle> }>();
+
 export function inspectBaseStyles(baseline: string, itemIds: Iterable<string> = Object.values(DEFAULT_EFFECT_ITEMS), versionOrLeague?: string | null, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection["styles"] {
-  return itemStyles(readBlocks(baseline), {}, itemIds, getCatalog(versionOrLeague), uiLocale);
+  const catalog = getCatalog(versionOrLeague);
+  const fp = textFingerprint(baseline);
+  const key = `${fp}\0${catalog.version}\0${uiLocale}`;
+  let bucket = baseStyleCache.get(key);
+  if (!bucket || bucket.text !== baseline) {
+    if (baseStyleCache.size >= STYLE_CACHE_MAX) {
+      const oldest = baseStyleCache.keys().next().value;
+      if (oldest !== undefined) baseStyleCache.delete(oldest);
+    }
+    bucket = { text: baseline, styles: new Map() };
+    baseStyleCache.set(key, bucket);
+  } else {
+    baseStyleCache.delete(key);
+    baseStyleCache.set(key, bucket);
+  }
+
+  const wanted = [...itemIds];
+  const missing: string[] = [];
+  for (const itemId of wanted) {
+    if (!bucket.styles.has(itemId)) missing.push(itemId);
+  }
+  if (missing.length) {
+    const { index } = readIndexedBlocks(baseline);
+    for (const itemId of missing) {
+      const item = catalog.filterItemsById.get(itemId);
+      if (!canFollowBaselineItem(item)) continue;
+      bucket.styles.set(itemId, styleFor(index, catalogProbe(item, catalog), {}) ?? {
+        effects: {}, actions: [], warning: BASELINE_EFFECT_TEXT.cannotDetermineStyle(item.name, uiLocale),
+      });
+    }
+  }
+  const out: BaseInspection["styles"] = {};
+  for (const itemId of wanted) {
+    const found = bucket.styles.get(itemId);
+    if (found) out[itemId] = found;
+  }
+  return out;
 }
 
 export function inspectBaseFilter(baseline: string, audio: AudioReferences, versionOrLeague?: string | null, uiLocale: UiLocale = DEFAULT_UI_LOCALE): BaseInspection {
   const catalog = getCatalog(versionOrLeague);
-  const blocks = readBlocks(baseline);
-  const styles = itemStyles(blocks, audio, catalog.filterItemsById.keys(), catalog, uiLocale);
+  const { blocks, index } = readIndexedBlocks(baseline);
+  const styles = itemStyles(index, audio, catalog.filterItemsById.keys(), catalog, uiLocale);
   const presets = new Map<string, EffectPreset>();
   function add(effects: RuleEffects, sourceItemId?: string) {
     if (!Object.keys(effects).length) return;
@@ -278,7 +337,7 @@ export function extractBaseCurrencyMappings(
   versionOrLeague?: string | null,
 ): BaseCurrencySoundMapping[] {
   const catalog = getCatalog(versionOrLeague);
-  const index = indexBlocks(readBlocks(baseline));
+  const { index } = readIndexedBlocks(baseline);
   const groups = new Map<string, BaseCurrencySoundMapping>();
   for (const item of catalog.pickerItems) {
     if (item.id.startsWith("base:") || item.id.startsWith("unique:") || item.matcher.class) continue;

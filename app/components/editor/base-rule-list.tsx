@@ -5,9 +5,10 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { EyeOff, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
-import { blockKey, type BaseRuleView } from "../../../lib/base-overlays";
+import type { BaseRuleView } from "../../../lib/base-overlays";
 import type { BaseOverlay } from "../../../lib/types";
 import { cn } from "../../../lib/cn";
+import { overlayBlockKey as blockKey } from "../../state/catalog-view";
 import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
 import { useAppStore } from "../../state/store";

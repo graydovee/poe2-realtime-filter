@@ -3,7 +3,8 @@ import { getCatalog, isSupportedGameVersion, legacyEffectItemId, profileGameVers
 import { DEFAULT_PROFILE } from "./default-profile";
 import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
-import type { BaseOverlay, FilterProfile, FilterRule, PresetSound, PriceCurrency, PricePoint, PriceRange, UnifiedSoundEntry, UnifiedSoundSettings } from "./types";
+import { normalizeRuleTargetSelection } from "./rule-target";
+import type { BaseOverlay, FilterProfile, FilterRule, PresetSound, PriceCurrency, PricePoint, PriceRange, RuleTarget, UnifiedSoundEntry, UnifiedSoundSettings } from "./types";
 
 const legacyEffectSnapshots = new Map(rulesData.rules.map((rule) => [rule.id, rule]));
 
@@ -119,16 +120,44 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
       : candidate.baselineEffectItemId;
     const rawEffects = candidate.effects ?? {};
     const normalizedSound = normalizeCustomSound(rawEffects.sound);
+    const rawTarget = candidate.target;
+    const rawCategoryPaths = Array.isArray(rawTarget?.categoryPaths)
+      ? rawTarget.categoryPaths
+        .filter((entry): entry is string[] => Array.isArray(entry) && entry.length > 0 && entry.every((part) => typeof part === "string" && Boolean(part)))
+        .map((entry) => [...entry])
+      : undefined;
+    const rawExcludedItemIds = Array.isArray(rawTarget?.excludedItemIds)
+      ? items(rawTarget.excludedItemIds)
+      : undefined;
+    const baseTarget: RuleTarget = {
+      itemIds: items(rawTarget?.itemIds),
+      ...(rawCategoryPaths !== undefined ? { categoryPaths: rawCategoryPaths } : {}),
+      ...(rawExcludedItemIds !== undefined ? { excludedItemIds: rawExcludedItemIds } : {}),
+      ...(rawTarget?.dropConditions !== undefined ? { dropConditions: rawTarget.dropConditions } : {}),
+      ...(rawTarget?.range ? { range: normalizeRange(rawTarget.range) } : {}),
+      ...(rawTarget?.itemEnabled === false ? { itemEnabled: false } : {}),
+      ...(rawTarget?.priceEnabled === false ? { priceEnabled: false } : {}),
+    };
+    // 只有当 rawTarget 合法（categoryPaths 要么省略要么是合法二维数组）时执行规范化与老方案全集折叠；否则原样留给 validateRule 报错。
+    const hasInvalidCategoryPaths = rawTarget?.categoryPaths !== undefined && (
+      !Array.isArray(rawTarget.categoryPaths)
+      || rawTarget.categoryPaths.some((entry) => !Array.isArray(entry) || !entry.length || entry.some((part) => typeof part !== "string" || !part) || !catalog.validCategoryPaths.has(entry.join("/")))
+    );
+    const hasInvalidExcluded = rawTarget?.excludedItemIds !== undefined && !Array.isArray(rawTarget.excludedItemIds);
+    const normalizedTarget = hasInvalidCategoryPaths || hasInvalidExcluded
+      ? {
+          ...baseTarget,
+          ...(rawTarget?.categoryPaths !== undefined ? { categoryPaths: rawTarget.categoryPaths } : {}),
+          ...(rawTarget?.excludedItemIds !== undefined ? { excludedItemIds: rawTarget.excludedItemIds } : {}),
+        }
+      : normalizeRuleTargetSelection(baseTarget, catalog, {
+          collapseFullCategories: true,
+          patchAdditions: catalog.patchAddedItemIds,
+        });
     const rule = {
       ...candidate,
       ...(baselineEffectItemId !== undefined ? { baselineEffectItemId } : {}),
-      target: {
-        itemIds: items(candidate.target?.itemIds),
-        ...(candidate.target?.dropConditions !== undefined ? { dropConditions: candidate.target.dropConditions } : {}),
-        ...(candidate.target?.range ? { range: normalizeRange(candidate.target.range) } : {}),
-        ...(candidate.target?.itemEnabled === false ? { itemEnabled: false } : {}),
-        ...(candidate.target?.priceEnabled === false ? { priceEnabled: false } : {}),
-      },
+      target: normalizedTarget,
       effects: normalizedSound !== undefined ? { ...rawEffects, sound: normalizedSound } : rawEffects,
     } as FilterRule;
     // 读取时去掉 `autoRange`；`continue` 仅在为 true 时保留，false 按未开启省略。

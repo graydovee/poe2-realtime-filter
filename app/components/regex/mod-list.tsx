@@ -3,8 +3,15 @@
 import { useMemo, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Ban, Check, SearchX } from "lucide-react";
 
-import { describeBounds, modRange, type ModGroup, type ModSelection, type RegexConditions } from "../../../lib/stash-regex";
-import { REGEX_ITEMS, getRegexDomainLabel, type RegexItem, type RegexLocale, type RegexMod } from "../../../lib/stash-regex-data";
+import {
+  formatSelectionBounds,
+  type ModGroup,
+  type ModSelection,
+  type RegexBootstrapMod,
+  type RegexConditions,
+  type RegexItem,
+  type RegexLocale,
+} from "../../state/regex-types";
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
@@ -35,7 +42,7 @@ function ToggleButton({ pressed, children, onClick }: { pressed: boolean; childr
 
 /** 已选词缀的标签：包含是金色，排除是血焰色，文字后面是限定的数值。 */
 function SelectionChip({ mod, locale, selection, excluded, onRemove }: {
-  mod: RegexMod;
+  mod: RegexBootstrapMod;
   locale: RegexLocale;
   selection: ModSelection;
   excluded?: boolean;
@@ -43,7 +50,7 @@ function SelectionChip({ mod, locale, selection, excluded, onRemove }: {
 }) {
   const { t } = useI18n();
   const text = mod.text[locale];
-  const bounds = describeBounds(mod, selection);
+  const bounds = formatSelectionBounds(selection);
   const label = bounds ? `${text} ${bounds}` : text;
   return (
     <Chip
@@ -66,7 +73,7 @@ type Membership = { groupId: string; index: number; type: ModGroup["type"] };
  * 高级模式：点文字加入或移出当前组，右侧的数字是它所在的组。选中的词缀可以在第二行限数值。
  */
 function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onToggleExcluded, onBounds, onRemoveFromGroup }: {
-  mod: RegexMod;
+  mod: RegexBootstrapMod;
   locale: RegexLocale;
   /** 简单模式下是包含的选中项；高级模式下是它在当前组里的选中项。 */
   selection?: ModSelection;
@@ -80,7 +87,7 @@ function ModRow({ mod, locale, selection, excluded, memberships, onToggle, onTog
 }) {
   const { t } = useI18n();
   const text = mod.text[locale];
-  const full = modRange(mod);
+  const full = mod.range;
   const included = Boolean(selection);
   const advanced = memberships !== undefined;
   const bound = (which: "min" | "max") => (event: ChangeEvent<HTMLInputElement>) =>
@@ -171,7 +178,8 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
     { value: "simple", label: t("regex.mods.modes.simple") },
     { value: "advanced", label: t("regex.mods.modes.advanced") },
   ];
-  const table = REGEX_ITEMS[item];
+  const bootstrap = useAppStore((state) => state.regexBootstrap);
+  const table = bootstrap?.items[item];
   const conditions = useAppStore((state) => state.regexConditions[item]);
   const setMode = useAppStore((state) => state.setRegexMode);
   const toggleIncluded = useAppStore((state) => state.toggleRegexIncluded);
@@ -183,7 +191,9 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
   const [query, setQuery] = useState("");
   const [affixes, setAffixes] = useState<ReadonlySet<Affix>>(() => new Set(["prefix", "suffix"]));
   // 碑牌按区域筛，换界石只有「负面」一个标签。
-  const tags = table.domains.length > 1 ? table.domains.map((domain) => ({ key: domain.key, label: getRegexDomainLabel(domain, catalogLocale) })) : [{ key: "negative", label: t("regex.mods.negative") }];
+  const tags = table && table.domains.length > 1
+    ? table.domains.map((domain) => ({ key: domain.key, label: domain.label }))
+    : [{ key: "negative", label: t("regex.mods.negative") }];
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggle = <T extends string>(setter: Dispatch<SetStateAction<ReadonlySet<T>>>, key: T) =>
@@ -195,6 +205,7 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
     });
 
   const visible = useMemo(() => {
+    if (!table) return [];
     const needle = query.trim().toLocaleLowerCase();
     return table.mods.filter((mod) => {
       if (!affixes.has(mod.affix)) return false;
@@ -207,10 +218,12 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
     });
   }, [table, item, affixes, chosen, query]);
 
+  if (!table) return null;
+
   const advanced = conditions.mode === "advanced";
   const activeGroup = conditions.groups.find((group) => group.id === conditions.activeGroup);
   const byId = new Map(table.mods.map((mod) => [mod.id, mod]));
-  const renderRow = (mod: RegexMod) => (
+  const renderRow = (mod: RegexBootstrapMod) => (
     <ModRow
       key={mod.id}
       mod={mod}
@@ -269,8 +282,8 @@ export function ModList({ item, locale }: { item: RegexItem; locale: RegexLocale
           const mods = visible.filter((mod) => mod.domain === domain.key);
           if (!mods.length) return null;
           return (
-            <section key={domain.key} aria-label={getRegexDomainLabel(domain, catalogLocale)}>
-              <h3 className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-ink-muted">{getRegexDomainLabel(domain, catalogLocale)}</h3>
+            <section key={domain.key} aria-label={domain.label}>
+              <h3 className="px-2 pt-1.5 pb-0.5 text-xs font-medium text-ink-muted">{domain.label}</h3>
               <ul>{mods.map(renderRow)}</ul>
             </section>
           );

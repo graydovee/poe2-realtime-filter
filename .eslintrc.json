@@ -1,3 +1,38 @@
 {
-  "extends": ["next/core-web-vitals"]
+  "extends": ["next/core-web-vitals"],
+  "overrides": [
+    {
+      "files": ["app/**/*.ts", "app/**/*.tsx"],
+      "excludedFiles": ["app/dev/mock-bridge.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/data/*",
+                  "**/data/**",
+                  "**/lib/data",
+                  "**/lib/catalog",
+                  "**/lib/catalog-view",
+                  "**/lib/filter-engine",
+                  "**/lib/filter-blocks",
+                  "**/lib/profile",
+                  "**/lib/profile-validation",
+                  "**/lib/profile-ops",
+                  "**/lib/rule-target",
+                  "**/lib/drop-conditions",
+                  "**/lib/pricing",
+                  "**/lib/default-profile",
+                  "**/lib/ai-engine"
+                ],
+                "message": "前端 UI 禁止直接导入领域计算或静态目录模块，请统一通过 lib/desktop.ts 调 poe2-filter-core 后端接口。"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

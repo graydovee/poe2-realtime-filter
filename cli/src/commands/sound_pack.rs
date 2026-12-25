@@ -1,12 +1,13 @@
 use crate::commands::scheme;
-use crate::io::{read_profile_arg, read_text_file, write_atomic, write_json_file, CliError, CliResult};
+use crate::io::{read_profile_arg, write_atomic, write_json_file, CliError, CliResult};
 use clap::{Args, Subcommand, ValueEnum};
 use poe2_filter_core::{
-    base_filter_types, common, engine,
+    base_filter_types, common, engine, profile_ops,
     sound_pack::{
         self, PackSoundFile, PackSoundInput, SoundPack, SoundPackEntry, SoundPackOrigin,
         SoundPackSource,
     },
+    store,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -338,16 +339,10 @@ pub fn run(args: SoundPackArgs, pretty: bool) -> CliResult<Value> {
 
             let mut base_filter_name: Option<String> = None;
             if let Some(base_path) = &base {
-                let raw_text = read_text_file(base_path)?;
-                let text = base_filter_types::filter_text(
-                    raw_text.as_bytes(),
-                    &base_path.display().to_string(),
-                )
-                .map_err(CliError::validation)?;
-                base_filter_name = base_path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .map(str::to_owned);
+                let expanded =
+                    store::load_expanded_filter_file(base_path).map_err(CliError::validation)?;
+                let text = expanded.text;
+                base_filter_name = Some(expanded.name);
                 let base_dir = base_path.parent().unwrap_or_else(|| Path::new("."));
                 let refs = collect_base_audio_refs(&text);
                 let mut raw_to_flat = BTreeMap::<String, String>::new();
@@ -600,81 +595,16 @@ fn apply_pack_entries(
     pack_entries: &[SoundPackEntry],
     mode: ApplyMode,
 ) -> CliResult<()> {
-    let mut used = scheme::collect_scheme_ids(profile);
-    let mut incoming_items = BTreeSet::<String>::new();
-    for entry in pack_entries {
-        for id in &entry.item_ids {
-            incoming_items.insert(id.clone());
-        }
-    }
-
-    let existing_enabled = profile
-        .get("unifiedSounds")
-        .and_then(|u| u.get("enabled"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-
-    let mut next_entries = Vec::<Value>::new();
-    if matches!(mode, ApplyMode::Merge) {
-        if let Some(existing) = profile
-            .get("unifiedSounds")
-            .and_then(|u| u.get("entries"))
-            .and_then(Value::as_array)
-        {
-            for entry in existing {
-                let kept_ids: Vec<Value> = entry["itemIds"]
-                    .as_array()
-                    .map(|arr| {
-                        arr.iter()
-                            .filter(|v| {
-                                v.as_str()
-                                    .is_some_and(|id| !incoming_items.contains(id))
-                            })
-                            .cloned()
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if kept_ids.is_empty() {
-                    continue;
-                }
-                let mut cloned = entry.clone();
-                if let Some(obj) = cloned.as_object_mut() {
-                    obj.insert("itemIds".into(), Value::Array(kept_ids));
-                }
-                next_entries.push(cloned);
-            }
-        }
-    }
-
-    for pack_entry in pack_entries {
-        if pack_entry.item_ids.is_empty() {
-            continue;
-        }
-        let id = crate::io::new_rule_id(&used)?;
-        used.insert(id.clone());
-        let mut obj = serde_json::Map::new();
-        obj.insert("id".into(), Value::String(id));
-        obj.insert("enabled".into(), Value::Bool(pack_entry.enabled));
-        obj.insert("itemIds".into(), json!(pack_entry.item_ids));
-        if pack_entry.muted == Some(true) {
-            obj.insert("muted".into(), Value::Bool(true));
-        } else if let Some(sound) = &pack_entry.sound {
-            obj.insert("sound".into(), sound.clone());
-        } else {
-            continue;
-        }
-        next_entries.push(Value::Object(obj));
-    }
-
-    let root = profile
-        .as_object_mut()
-        .ok_or_else(|| CliError::validation("方案必须是 JSON 对象"))?;
-    root.insert(
-        "unifiedSounds".into(),
+    let out = profile_ops::mutate(
+        profile,
         json!({
-            "enabled": existing_enabled,
-            "entries": next_entries,
+            "kind": "applySoundPack",
+            "entries": pack_entries,
+            "mode": mode.as_str(),
         }),
-    );
+        false,
+    )
+    .map_err(CliError::validation)?;
+    *profile = out["profile"].clone();
     Ok(())
 }

@@ -4,18 +4,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, ChevronDown, ChevronRight, Coins, Gem, Layers, Package, SearchX, Shield, X } from "lucide-react";
 
-import { canFollowBaselineItem } from "../../lib/baseline-effects";
-import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
-import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
-import { itemPrice, type CurrencyPoint } from "../../lib/pricing";
-import type { FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
+import type { CatalogBootstrapItem, CatalogBootstrapNode } from "../../lib/desktop";
+import type { FilterRule, Locale } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
 import { i18n } from "../i18n";
-import { useAppStore, useEditorMarket } from "../state/store";
+import {
+  catalogGroupLabel,
+  catalogItemLabel,
+  collectNodeItemIds,
+  filterBootstrapItems,
+  filterCatalogTree,
+  findCatalogNode,
+  profileVersionKey,
+  type IndexedCatalogView,
+} from "../state/catalog-view";
+import { useAppStore } from "../state/store";
 import type { ItemPickerToggle } from "../state/types";
 import { CachedItemImage } from "./cached-item-image";
-import { CurrencyIcon } from "./currency-icon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { ConfirmDialog } from "./ui/dialog";
@@ -26,14 +32,14 @@ import { SearchInput } from "./ui/input";
 const ROW_HEIGHT = 56;
 const ROW_GAP = 8;
 
-function ItemImage({ item }: { item: ItemDefinition }) {
+function ItemImage({ item }: { item: CatalogBootstrapItem }) {
   const [failed, setFailed] = useState(false);
   const group = item.categoryPath[0];
   const Icon = group === "gems" ? Gem : group === "equipment" || group === "uniques" ? Shield : item.stackable ? Coins : Package;
   return (
     <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-md border border-line/60 bg-surface">
-      {item.iconUrl && !failed ? (
-        <CachedItemImage src={item.iconUrl} alt="" width={32} height={32} className="size-8 object-contain" onError={() => setFailed(true)} />
+      {item.icon && !failed ? (
+        <CachedItemImage src={item.icon} alt="" width={32} height={32} className="size-8 object-contain" onError={() => setFailed(true)} />
       ) : (
         <Icon className="size-4 text-ink-muted" />
       )}
@@ -54,39 +60,31 @@ function CategoryImage({ src, root, size, glyph }: { src?: string; root: string 
   return <CachedItemImage src={src} alt="" width={size} height={size} className="size-full object-contain" onError={() => setFailed(true)} />;
 }
 
-function itemMeta(item: ItemDefinition, locale: Locale, league?: string) {
+function itemMeta(item: CatalogBootstrapItem, catalogView: IndexedCatalogView | undefined, locale: Locale) {
   const parts: string[] = [];
-  if (item.category === "unique") parts.push(i18n.t("editor.picker.uniqueMeta", { base: item.baseLocaleNames?.[locale] ?? item.matcher.baseType }));
-  if (item.matcher.nonUnique) {
-    parts.push(groupName(item.categoryPath, locale, league) + (item.dropLevel ? i18n.t("editor.picker.dropLevel", { level: item.dropLevel }) : ""));
+  if (item.category === "unique") {
+    parts.push(i18n.t("editor.picker.uniqueMeta", { base: item.baseLocaleNames?.[locale] ?? item.matcherBaseType }));
   }
-  if (itemLabel(item, locale) !== item.name) parts.push(item.name);
+  if (item.matcherNonUnique) {
+    parts.push(catalogGroupLabel(catalogView, item.categoryPath, locale) + (item.dropLevel ? i18n.t("editor.picker.dropLevel", { level: item.dropLevel }) : ""));
+  }
+  if (catalogItemLabel(item, locale) !== item.name) parts.push(item.name);
   return parts.join(" · ");
 }
 
-/** 单件价格：数值后面是计价通货的图标。 */
-function ItemPrice({ point }: { point: CurrencyPoint }) {
-  const { t } = useI18n();
-  return (
-    <span className="ml-auto flex shrink-0 items-center gap-1 pr-1 font-mono text-ink" title={t("editor.picker.itemPrice")}>
-      {point.amount}
-      <CurrencyIcon currency={point.currency} size={14} />
-    </span>
-  );
-}
-
-function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
-  item: ItemDefinition;
-  /** 行情里的单件价格；没有报价的物品不传。 */
-  price?: CurrencyPoint;
+function ItemCard({ item, catalogView, priceText, selected, selectedOnly, onToggle }: {
+  item: CatalogBootstrapItem;
+  catalogView?: IndexedCatalogView;
+  /** 后端行情投影的单件格式化价格；没有报价的物品不传。 */
+  priceText?: string;
   selected: boolean;
   selectedOnly: boolean;
   onToggle: () => void;
 }) {
   const { t, catalogLocale } = useI18n();
-  // 「仅看已选」视图里每一项都是已选状态，点击即移除。
   const checked = selected || selectedOnly;
-  const label = itemLabel(item, catalogLocale);
+  const label = catalogItemLabel(item, catalogLocale);
+  const meta = itemMeta(item, catalogView, catalogLocale);
   return (
     <div
       className={cn(
@@ -107,10 +105,14 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
             {label}
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-ink-muted">
-            <span className="min-w-0 truncate" title={itemMeta(item, catalogLocale)}>
-              {itemMeta(item, catalogLocale)}
+            <span className="min-w-0 truncate" title={meta}>
+              {meta}
             </span>
-            {price && <ItemPrice point={price} />}
+            {priceText && (
+              <span className="ml-auto shrink-0 pr-1 font-mono text-ink" title={t("editor.picker.itemPrice")}>
+                {priceText}
+              </span>
+            )}
           </span>
         </span>
       </button>
@@ -127,19 +129,24 @@ function ItemCard({ item, price, selected, selectedOnly, onToggle }: {
   );
 }
 
-type TreeRow = { node: CatalogNode; depth: number; open: boolean };
+type TreeRow = { node: CatalogBootstrapNode; depth: number; open: boolean };
 
-/** 传入行情时，有报价的物品在卡片上显示单件价格。 */
-type ItemPickerProps = { itemIds: string[]; items?: ItemDefinition[]; flat?: boolean; market?: MarketSnapshot } & (
+type ItemPickerProps = {
+  itemIds: string[];
+  items?: CatalogBootstrapItem[];
+  flat?: boolean;
+  showPrices?: boolean;
+} & (
   | { onToggle: (toggle: ItemPickerToggle) => void; onClear: () => void; onPick?: never }
   | { onPick: (id: string) => void; onToggle?: never; onClear?: never }
 );
 
-function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggle, onClear, onPick }: ItemPickerProps) {
+function ItemPicker({ itemIds, items: customItems, flat = false, showPrices = false, onToggle, onClear, onPick }: ItemPickerProps) {
   const { t, catalogLocale } = useI18n();
-  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
-  const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
-  const items = customItems ?? catalog.pickerItems;
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const priceDisplayById = useAppStore((state) => state.editorSnapshot?.priceDisplayById);
+  const items = useMemo(() => customItems ?? catalogView?.pickerItems ?? [], [customItems, catalogView]);
   const [query, setQuery] = useState("");
   const [path, setPath] = useState<string[]>([]);
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -148,27 +155,45 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const search = query.trim();
-  const tree = useMemo(() => buildCatalogTree(items), [items]);
-  const selected = useMemo(() => new Set(itemIds), [itemIds]);
-  const matching = useMemo(() => searchCatalog(items, query), [items, query]);
-  const current = catalogNode(tree, path) ?? tree;
-  const selectedItems = useMemo(
-    () => [...selected].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item)),
-    [selected, catalog],
+  const tree = useMemo(() => {
+    if (!catalogView) return undefined;
+    if (!customItems) return catalogView.categoryTree;
+    const allowed = new Set(customItems.map((item) => item.id));
+    return filterCatalogTree(catalogView.categoryTree, allowed) ?? catalogView.categoryTree;
+  }, [catalogView, customItems]);
+
+  const itemsById = useMemo(
+    () => catalogView?.itemsById ?? new Map(items.map((item) => [item.id, item])),
+    [catalogView, items],
   );
-  const visibleItems = selectedOnly ? searchCatalog(selectedItems, query) : search || flat ? matching : current.items;
+  const selected = useMemo(() => new Set(itemIds), [itemIds]);
+  const matching = useMemo(() => filterBootstrapItems(items, query), [items, query]);
+  const current = tree ? findCatalogNode(tree, path) ?? tree : undefined;
+  const currentDirectItems = useMemo(
+    () => (current?.itemIds ?? []).map((id) => itemsById.get(id)).filter((item): item is CatalogBootstrapItem => Boolean(item)),
+    [current, itemsById],
+  );
+  const currentSubtreeItems = useMemo(
+    () => collectNodeItemIds(current).map((id) => itemsById.get(id)).filter((item): item is CatalogBootstrapItem => Boolean(item)),
+    [current, itemsById],
+  );
+  const selectedItems = useMemo(
+    () => [...selected].map((id) => itemsById.get(id)).filter((item): item is CatalogBootstrapItem => Boolean(item)),
+    [selected, itemsById],
+  );
+  const visibleItems = selectedOnly ? filterBootstrapItems(selectedItems, query) : search || flat ? matching : currentDirectItems;
   const hasVisibleItems = visibleItems.length > 0;
-  const scope = search ? matching : catalogItems(current);
+  const scope = search ? matching : currentSubtreeItems;
   const stackables = scope.filter((item) => item.stackable);
   const canBatch = Boolean(search || path.length);
-  const group = search ? t("editor.picker.searchResults") : path.length ? groupName(current.path, catalogLocale, gameVersion) : t("editor.picker.allItems");
-  const count = (items: ItemDefinition[]) => items.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
+  const group = search ? t("editor.picker.searchResults") : path.length ? catalogGroupLabel(catalogView, current?.path ?? path, catalogLocale) : t("editor.picker.allItems");
+  const count = (list: readonly CatalogBootstrapItem[]) => list.reduce((total, item) => total + (selected.has(item.id) ? 1 : 0), 0);
 
-  // 每个分类的物品总数只和目录有关，算一次就够。
   const totals = useMemo(() => {
     const map = new Map<string, number>();
-    const walk = (node: CatalogNode): number => {
-      let total = node.items.length;
+    if (!tree) return map;
+    const walk = (node: CatalogBootstrapNode): number => {
+      let total = node.itemIds.length;
       for (const child of node.children) total += walk(child);
       map.set(node.path.join("/"), total);
       return total;
@@ -177,13 +202,11 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
     return map;
   }, [tree]);
 
-  // 每个分类的图标：分类自己的图片，没有的用分类下第一件带图标的物品的图标。
-  const icons = useMemo(() => catalogIcons(tree, gameVersion), [tree, gameVersion]);
-
   const rows = useMemo(() => {
     const list: TreeRow[] = [];
-    const walk = (node: CatalogNode, depth: number) => {
-      for (const child of [...node.children].sort((a, b) => groupOrder(a.path) - groupOrder(b.path))) {
+    if (!tree) return list;
+    const walk = (node: CatalogBootstrapNode, depth: number) => {
+      for (const child of node.children) {
         const open = expanded.has(child.path.join("/"));
         list.push({ node: child, depth, open });
         if (open) walk(child, depth + 1);
@@ -210,8 +233,8 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
     });
   }
 
-  function toggle(items: ItemDefinition[], checked: boolean, label: string, key: string) {
-    onToggle?.({ ids: items.map((item) => item.id), checked, label, key });
+  function toggle(list: readonly CatalogBootstrapItem[], checked: boolean, label: string, key: string, categoryPath?: string[]) {
+    onToggle?.({ ids: list.map((item) => item.id), checked, label, key, ...(categoryPath?.length ? { categoryPath } : {}) });
   }
 
   const virtualizer = useVirtualizer({
@@ -236,13 +259,12 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
     scrollRef.current?.scrollTo({ top: 0 });
   }, [query, path, selectedOnly]);
 
-  const childNodes = [...current.children].sort((a, b) => groupOrder(a.path) - groupOrder(b.path));
+  const childNodes = current?.children ?? [];
   const showCategories = !flat && !selectedOnly && !search && childNodes.length > 0;
 
   return (
     <div className={cn("grid gap-3", !flat && "md:grid-cols-[14.5rem_minmax(0,1fr)]")}>
       {!flat && <nav aria-label={t("editor.picker.categoriesNav")} className="max-h-[min(26rem,52dvh)] overflow-y-auto overscroll-contain rounded-md border border-line bg-surface-2/50 p-1.5">
-        {/* 根节点固定展开，始终排在第一行。 */}
         <>
           <div className="flex h-8 items-center gap-1.5 rounded-sm px-1.5">
             <span className="w-4 shrink-0" />
@@ -271,12 +293,14 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
           </div>
           {rows.map(({ node, depth, open }) => {
             const id = node.path.join("/");
-            const name = groupName(node.path, catalogLocale);
+            const name = catalogGroupLabel(catalogView, node.path, catalogLocale);
             const total = totals.get(id) ?? 0;
-            const chosen = count(catalogItems(node));
+            const nodeItems = collectNodeItemIds(node)
+              .map((itemId) => itemsById.get(itemId))
+              .filter((item): item is CatalogBootstrapItem => Boolean(item));
+            const chosen = count(nodeItems);
             const active = id === path.join("/");
             return (
-              // 分类名最长的是「头盔(力敏智)」，加上图标后行内间距收紧，名字才放得下。
               <div
                 key={id}
                 className={cn("flex h-8 items-center gap-1 rounded-sm pr-1.5 transition-colors duration-150 hover:bg-surface-3", active && "bg-surface-3")}
@@ -296,11 +320,11 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   <Checkbox
                     aria-label={t("editor.picker.selectCategory", { name })}
                     checked={chosen === 0 ? false : chosen === total ? true : "indeterminate"}
-                    onCheckedChange={(checked) => toggle(catalogItems(node), checked === true, name, id)}
+                    onCheckedChange={(checked) => toggle(nodeItems, checked === true, name, id, node.path)}
                   />
                 )}
                 <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
-                  <CategoryImage src={icons.get(id)} root={node.path[0]} size={16} glyph="size-3.5 text-ink-faint" />
+                  <CategoryImage src={node.icon} root={node.path[0]} size={16} glyph="size-3.5 text-ink-faint" />
                 </span>
                 <button
                   type="button"
@@ -354,7 +378,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   onClick={() => navigate(path.slice(0, index + 1))}
                   className={cn("cursor-pointer truncate rounded-sm px-1 py-0.5 hover:text-ink", index === path.length - 1 && "font-medium text-gold-bright")}
                 >
-                  {groupName(path.slice(0, index + 1), catalogLocale)}
+                  {catalogGroupLabel(catalogView, path.slice(0, index + 1), catalogLocale)}
                 </button>
               </span>
             ))}
@@ -366,12 +390,12 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
           <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1.5">
             {canBatch && <span className="mr-auto px-1 text-xs text-ink-muted">{t("editor.picker.selectedOfTotal", { selected: count(scope), total: scope.length })}</span>}
             {canBatch && (
-              <Button size="sm" variant="ghost" disabled={scope.length === count(scope)} onClick={() => toggle(scope, true, group, search ? "search" : path.join("/"))}>
+              <Button size="sm" variant="ghost" disabled={scope.length === count(scope)} onClick={() => toggle(scope, true, group, search ? "search" : path.join("/"), !search && path.length ? path : undefined)}>
                 {search ? t("editor.picker.selectAllSearch") : t("editor.picker.selectAllCategory")}
               </Button>
             )}
             {canBatch && (
-              <Button size="sm" variant="ghost" disabled={count(scope) === 0} onClick={() => toggle(scope, false, group, path.join("/"))}>
+              <Button size="sm" variant="ghost" disabled={count(scope) === 0} onClick={() => toggle(scope, false, group, path.join("/"), !search && path.length ? path : undefined)}>
                 {t("editor.picker.clearSelected")}
               </Button>
             )}
@@ -389,12 +413,13 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
         )}
 
         {showCategories && (
-          // 列宽要放得下「头盔(力敏智)」这样的分类名：右边还有「全选」按钮，太窄会把名字截得分不清。
           <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-2" role="group" aria-label={t("editor.picker.categoriesNav")}>
             {childNodes.map((child) => {
-              const items = catalogItems(child);
-              const chosen = count(items);
-              const name = groupName(child.path, catalogLocale);
+              const childItems = collectNodeItemIds(child)
+                .map((itemId) => itemsById.get(itemId))
+                .filter((item): item is CatalogBootstrapItem => Boolean(item));
+              const chosen = count(childItems);
+              const name = catalogGroupLabel(catalogView, child.path, catalogLocale);
               return (
                 <div key={child.path.join("/")} className="flex min-w-0 rounded-md border border-line bg-surface transition-colors duration-150 hover:border-line-strong">
                   <button
@@ -404,12 +429,12 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-md border border-line/60 bg-surface p-1">
-                        <CategoryImage src={icons.get(child.path.join("/"))} root={child.path[0]} size={32} glyph="size-4 text-ink-muted" />
+                        <CategoryImage src={child.icon} root={child.path[0]} size={32} glyph="size-4 text-ink-muted" />
                       </span>
                       <span className="min-w-0">
                         <span className="line-clamp-2 text-sm leading-snug text-ink">{name}</span>
                         <span className="text-xs text-ink-muted">
-                          {onPick ? t("editor.picker.itemsCount", { count: items.length }) : t("editor.picker.selectedOfTotal", { selected: chosen, total: items.length })}
+                          {onPick ? t("editor.picker.itemsCount", { count: childItems.length }) : t("editor.picker.selectedOfTotal", { selected: chosen, total: childItems.length })}
                         </span>
                       </span>
                     </span>
@@ -419,14 +444,14 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                     <button
                       type="button"
                       aria-label={t("editor.picker.selectCategory", { name })}
-                      aria-pressed={chosen === items.length ? true : chosen > 0 ? "mixed" : false}
-                      onClick={() => toggle(items, chosen !== items.length, name, child.path.join("/"))}
+                      aria-pressed={chosen === childItems.length ? true : chosen > 0 ? "mixed" : false}
+                      onClick={() => toggle(childItems, chosen !== childItems.length, name, child.path.join("/"), child.path)}
                       className={cn(
                         "w-12 shrink-0 cursor-pointer border-l border-line text-xs transition-colors hover:bg-gold/10",
                         chosen ? "text-gold-bright" : "text-ink-muted",
                       )}
                     >
-                      {chosen === items.length ? t("editor.picker.stateSelected") : chosen > 0 ? t("editor.picker.statePartial") : t("editor.picker.stateAll")}
+                      {chosen === childItems.length ? t("editor.picker.stateSelected") : chosen > 0 ? t("editor.picker.statePartial") : t("editor.picker.stateAll")}
                     </button>
                   )}
                 </div>
@@ -449,23 +474,21 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                 const item = visibleItems[row.index];
                 if (!item) return null;
                 const checked = selected.has(item.id);
-                const label = itemLabel(item, catalogLocale);
+                const label = catalogItemLabel(item, catalogLocale);
                 return (
                   <div
                     key={item.id}
                     style={{
                       position: "absolute", top: 0, left: 0, width: "100%", height: ROW_HEIGHT, transform: `translateY(${row.start}px)`,
-                      // 每行是独立的 grid，必须写死等宽列，否则两列会按各自内容分宽而错位。
                       gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                     }}
-                    // 每个格子是一条独立的虚拟行，都铺满整行；后面那条（右列）会盖住前面那条，
-                    // 所以行容器不接收鼠标事件，只有自己的那一格可以点。
                     className="pointer-events-none grid gap-2 pr-1"
                   >
                     <div style={{ gridColumn: row.lane + 1 }} className="pointer-events-auto h-full">
                       <ItemCard
                         item={item}
-                        price={market && item.priceable ? itemPrice(marketItemId(item), market) : undefined}
+                        catalogView={catalogView}
+                        priceText={showPrices && item.priceable ? priceDisplayById?.[item.id] : undefined}
                         selected={checked}
                         selectedOnly={selectedOnly}
                         onToggle={() => {
@@ -499,23 +522,17 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
   );
 }
 
-function applyToggle(current: string[], toggle: ItemPickerToggle) {
-  const next = new Set(current);
-  for (const id of toggle.ids) {
-    if (toggle.checked) next.add(id);
-    else next.delete(id);
-  }
-  return [...next];
-}
-
-/** 选择规则物品、跳过物品或单个特效来源。点选即时生效。 */
+/** 选择规则物品、跳过物品或单个特效来源。点选即时生效，全部集合运算由后端 `profile_mutate` 执行。 */
 export function ItemPickerDialog() {
   const { t } = useI18n();
   const target = useAppStore((state) => state.picker);
   const closePicker = useAppStore((state) => state.closePicker);
   const profile = useAppStore((state) => state.profile);
   const activeRuleId = useAppStore((state) => state.activeRuleId);
-  const updateRule = useAppStore((state) => state.updateRule);
+  const versionKey = profileVersionKey(profile);
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const editorSnapshot = useAppStore((state) => state.editorSnapshot);
+  const mutateRuleTarget = useAppStore((state) => state.mutateRuleTarget);
   const setRuleAppearance = useAppStore((state) => state.setRuleAppearance);
   const toggleSkipped = useAppStore((state) => state.toggleSkipped);
   const clearSkipped = useAppStore((state) => state.clearSkipped);
@@ -549,10 +566,11 @@ export function ItemPickerDialog() {
   if (typeof target !== "string") {
     const rule = profile.rules.find((entry) => entry.id === target.ruleId);
     if (!rule) return null;
-    const catalog = getCatalog(profileGameVersion(profile));
     const candidates = target.itemIds
-      ? target.itemIds.flatMap((id) => catalog.filterItemsById.get(id) ?? [])
-      : catalog.pickerItems;
+      ? target.itemIds
+          .map((id) => catalogView?.itemsById.get(id))
+          .filter((item): item is CatalogBootstrapItem => Boolean(item))
+      : catalogView?.pickerItems ?? [];
     return (
       <ConfirmDialog
         open
@@ -569,7 +587,7 @@ export function ItemPickerDialog() {
         footer={<Button onClick={closePicker}>{t("editor.picker.cancel")}</Button>}
       >
         <ItemPicker
-          items={candidates.filter(canFollowBaselineItem)}
+          items={candidates.filter((item) => item.canFollowBaseline)}
           itemIds={rule.baselineEffectItemId ? [rule.baselineEffectItemId] : []}
           flat={Boolean(target.itemIds)}
           onPick={(itemId) => {
@@ -583,29 +601,34 @@ export function ItemPickerDialog() {
 
   const rule = profile.rules.find((entry) => entry.id === activeRuleId) ?? profile.rules[0];
   if (!rule) return null;
+  const resolvedRuleItemIds = editorSnapshot?.ruleViews[rule.id]?.resolvedItemIds ?? rule.target.itemIds ?? [];
   return (
     <RuleItemPickerDialog
       rule={rule}
+      resolvedItemIds={resolvedRuleItemIds}
       onClose={closePicker}
-      onToggle={(toggle) =>
-        updateRule(rule.id, {
-          target: { ...rule.target, itemIds: applyToggle(rule.target.itemIds, toggle), ...(toggle.checked ? { itemEnabled: true } : {}) },
-        })
-      }
-      onClear={() => updateRule(rule.id, { target: { ...rule.target, itemIds: [] } })}
+      onToggle={(toggle) => {
+        const action = toggle.categoryPath?.length
+          ? { type: "toggleCategory", path: toggle.categoryPath, checked: toggle.checked }
+          : toggle.ids.length === 1
+            ? { type: "toggleItem", itemId: toggle.ids[0], checked: toggle.checked }
+            : { type: "applyItemsDelta", ids: toggle.ids, checked: toggle.checked };
+        void mutateRuleTarget(rule.id, action);
+      }}
+      onClear={() => void mutateRuleTarget(rule.id, { type: "clear" })}
     />
   );
 }
 
 /** 为规则的物品条件选择物品。有行情报价的物品带着单件价格，按价值挑选时不用另查行情。 */
-function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
+function RuleItemPickerDialog({ rule, resolvedItemIds, onClose, onToggle, onClear }: {
   rule: FilterRule;
+  resolvedItemIds: string[];
   onClose: () => void;
   onToggle: (toggle: ItemPickerToggle) => void;
   onClear: () => void;
 }) {
   const { t } = useI18n();
-  const { selected } = useEditorMarket();
   return (
     <ConfirmDialog
       open
@@ -617,14 +640,14 @@ function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
       description={t("editor.picker.pickDesc", { name: rule.name })}
       footer={
         <>
-          <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.selectedFooter", { count: rule.target.itemIds.length })}</span>
+          <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.selectedFooter", { count: resolvedItemIds.length })}</span>
           <Button variant="primary" onClick={onClose}>
             {t("editor.picker.done")}
           </Button>
         </>
       }
     >
-      <ItemPicker itemIds={rule.target.itemIds} market={selected} onToggle={onToggle} onClear={onClear} />
+      <ItemPicker itemIds={resolvedItemIds} showPrices onToggle={onToggle} onClear={onClear} />
     </ConfirmDialog>
   );
 }

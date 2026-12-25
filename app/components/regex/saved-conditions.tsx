@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { BookmarkPlus, MoreHorizontal, Pencil, RefreshCw, Trash2 } from "lucide-react";
 
-import { hasConditions } from "../../../lib/stash-regex";
-import { type SavedConditions } from "../../../lib/saved-conditions";
+import type { SavedConditions } from "../../state/regex-types";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Button, IconButton } from "../ui/button";
@@ -19,12 +18,11 @@ import { Panel } from "../ui/panel";
 export function SavedConditionsPanel() {
   const { t } = useI18n();
   const item = useAppStore((state) => state.regexItem);
-  const conditions = useAppStore((state) => state.regexConditions[item]);
+  const hasAny = useAppStore((state) => state.regexResults[item].hasConditions);
   const list = useAppStore((state) => state.savedConditions);
   const busy = useAppStore((state) => state.savedBusy);
   const setDialog = useAppStore((state) => state.setSavedDialog);
   const [failed, setFailed] = useState(false);
-  const hasAny = useMemo(() => hasConditions(conditions), [conditions]);
 
   const load = async () => {
     setFailed(false);

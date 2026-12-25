@@ -5,8 +5,10 @@ import { Square, Volume2 } from "lucide-react";
 
 import { cn } from "../../lib/cn";
 import { readSound } from "../../lib/desktop";
+import { librarySoundKey } from "../../lib/sound-library";
 import type { BaseFilter, PresetSound } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
+import { useAppStore } from "../state/store";
 import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
 
@@ -45,6 +47,8 @@ export function SoundPreviewButton({
   className?: string;
 }) {
   const { t } = useI18n();
+  const schemeId = useAppStore((state) => state.schemeId);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -98,6 +102,17 @@ export function SoundPreviewButton({
       const url = URL.createObjectURL(file);
       urlRef.current = url;
       source = url;
+    } else if (sound.type === "custom" && schemeId && storedSoundMeta[sound.fileName] && !storedSoundMeta[sound.fileName].missing) {
+      try {
+        const loaded = await readSound(sound.fileName, schemeId);
+        useAppStore.setState((state) => ({
+          customSounds: { ...state.customSounds, [librarySoundKey(sound.fileName)]: loaded },
+        }));
+        source = URL.createObjectURL(loaded);
+        urlRef.current = source;
+      } catch {
+        return;
+      }
     } else if ((sound.type === "neversink" || sound.type === "baseline") && base) {
       try {
         source = URL.createObjectURL(
@@ -136,8 +151,11 @@ export function SoundPreviewButton({
     }
   }
 
+  const hasStoredCustom = Boolean(
+    sound?.type === "custom" && schemeId && storedSoundMeta[sound.fileName] && !storedSoundMeta[sound.fileName].missing,
+  );
   const missingBuiltin = !muted && sound?.type === "builtin" && checked && !builtinSource;
-  const missingCustom = !muted && sound?.type === "custom" && !file;
+  const missingCustom = !muted && sound?.type === "custom" && !file && !hasStoredCustom;
   const disabled = Boolean(muted) || !sound || missingBuiltin || missingCustom;
   const hint = muted
     ? t("editor.unifiedSound.mutedTip")

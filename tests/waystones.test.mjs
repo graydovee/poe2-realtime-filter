@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { cleanup, data, DEFAULT_PROFILE, engine, generateOnBase, itemLabel, makeRule, ruleBlocks, snapshot, validateProfile } from "./helpers.mjs";
+import { cleanup, data, DEFAULT_PROFILE, engine, generateOnBase, itemLabel, makeRule, ruleBlocks, ruleTarget, snapshot, validateProfile } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -63,7 +63,7 @@ test("跳过物品里的换界石：跳过了一阶，剩下的逐件输出", ()
   assert.ok(ruleBlocks(one).every((block) => block.includes("\tWaystoneTier = ")));
   // 规则直接带着整类条目时：它那一类里有物品被跳过，整类块不生成。
   const profile = build([itemRule("whole", tierIds)], ["waystone-tier-5"]);
-  profile.rules[0].target.itemIds = ["class-waystones"];
+  profile.rules[0].target = { itemIds: ["class-waystones"] };
   assert.equal(ruleBlocks(engine.generateFilter(profile, snapshot).filterFile).length, 0);
   profile.skippedItemIds = [];
   const whole = engine.generateFilter(profile, snapshot);
@@ -76,9 +76,14 @@ test("旧方案里选的换界石整类条目，读取时展开成 16 阶", () =
     itemRule("maps", ["class-waystones", "exalted-orb"]),
     itemRule("logs", ["class-expedition-logbook", "class-quest-items"]),
   ], ["class-waystones", "divine-orb"]);
-  assert.deepEqual(profile.rules[0].target.itemIds, [...tierIds, "exalted-orb"]);
+  assert.deepEqual(profile.rules[0].target.categoryPaths, [["endgame", "waystones"]]);
+  assert.deepEqual(profile.rules[0].target.itemIds, ["exalted-orb"]);
+  assert.deepEqual(ruleTarget.resolveRuleItemIds(profile.rules[0].target, data.getCatalog()), [...tierIds, "exalted-orb"]);
   // 只能整类选择的远征日志、任务物品在选择器里就是一件物品，保持原样。
-  assert.deepEqual(profile.rules[1].target.itemIds, ["class-expedition-logbook", "class-quest-items"]);
+  assert.deepEqual(
+    [...ruleTarget.resolveRuleItemIds(profile.rules[1].target, data.getCatalog())].sort(),
+    ["class-expedition-logbook", "class-quest-items"],
+  );
   assert.deepEqual(profile.skippedItemIds, [...tierIds, "divine-orb"]);
   // 再读一次结果不变。
   assert.deepEqual(validateProfile(profile), profile);

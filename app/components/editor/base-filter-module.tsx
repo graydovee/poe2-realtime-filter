@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileSearch, FolderOpen, PackageSearch, Trash2 } from "lucide-react";
 
-import { itemLabel as itemName } from "../../../lib/catalog";
 import { displayDirectory, explain, local } from "../../../lib/desktop";
-import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
 import { formatDate } from "../../../lib/i18n/locale";
 import type { BaseFilter, Locale } from "../../../lib/types";
 import { useI18n } from "../../hooks/use-i18n";
 import { i18n } from "../../i18n";
+import { catalogItemLabel, profileVersionKey } from "../../state/catalog-view";
 import { isDownloadCancelled, subscribeDownloadProgress, type DownloadProgress } from "../../state/downloads";
 import { useAppStore } from "../../state/store";
 import { Alert } from "../ui/alert";
@@ -62,8 +61,9 @@ function filterSource(base: BaseFilter) {
 }
 
 function itemLabel(id: string, locale: Locale) {
-  const item = FILTER_ITEMS_BY_ID.get(id);
-  return item ? itemName(item, locale) : id;
+  const state = useAppStore.getState();
+  const view = state.catalogViews[profileVersionKey(state.profile)] ?? Object.values(state.catalogViews)[0];
+  return catalogItemLabel(view?.itemsById.get(id), locale, id);
 }
 
 const cancelledNotice = () => i18n.t("editor.base.cancelledNotice");

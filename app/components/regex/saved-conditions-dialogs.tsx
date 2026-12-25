@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 
-import { SAVED_NAME_MAX, type SavedConditions } from "../../../lib/saved-conditions";
+import { SAVED_NAME_MAX, type SavedConditions } from "../../state/regex-types";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
 import { Button } from "../ui/button";

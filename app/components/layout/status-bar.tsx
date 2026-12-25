@@ -1,8 +1,6 @@
 "use client";
 
 import { formatDateTime } from "../../../lib/i18n/locale";
-import { marketSource } from "../../../lib/pricing";
-import { STASH_REGEX_DATA } from "../../../lib/stash-regex-data";
 import { useI18n } from "../../hooks/use-i18n";
 import { effectiveRegexLocale, useAppStore, useEditorMarket } from "../../state/store";
 import { StatusDot } from "../ui/badge";
@@ -34,7 +32,7 @@ function EditorStatus() {
       <span className="truncate">
         {usable
           ? t("common.statusBar.marketStatus", {
-              source: marketSource(selected, locale),
+              source: selected.source,
               time: formatDateTime(selected.capturedAt, locale),
             })
           : t("common.statusBar.noMarket")}
@@ -46,10 +44,11 @@ function EditorStatus() {
 function RegexStatus() {
   const { t } = useI18n();
   const regexLoc = useAppStore(effectiveRegexLocale);
+  const version = useAppStore((state) => state.regexBootstrap?.version ?? "");
   return (
     <span className="truncate">
       {t("common.statusBar.regexData", {
-        version: STASH_REGEX_DATA.version,
+        version: version || "PoE2",
         locale: t(`regex.toolbar.regexLang.${regexLoc}`),
       })}
     </span>

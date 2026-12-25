@@ -2,14 +2,19 @@
 
 import { useId } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { Check, ChevronDown, PackageSearch, Share2, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Layers, PackageSearch, Share2, Trash2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
-import { itemLabel } from "../../../lib/catalog";
-import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
-import { PRICE_UNITS, formatPrice, toExalted } from "../../../lib/pricing";
 import type { BaseFilter, EffectPreset, FilterRule, MarketSnapshot, PriceCurrency, PricePoint } from "../../../lib/types";
 import { useI18n } from "../../hooks/use-i18n";
+import {
+  PRICE_UNIT_LIST,
+  catalogGroupLabel,
+  catalogItemLabel,
+  profileVersionKey,
+  type EditorRuleView,
+  type IndexedCatalogView,
+} from "../../state/catalog-view";
 import { useAppStore } from "../../state/store";
 import { CurrencyIcon } from "../currency-icon";
 import { DropConditionsEditor } from "../drop-conditions-editor";
@@ -22,23 +27,76 @@ import { Tooltip } from "../ui/tooltip";
 import { CopyPasteButtons } from "./copy-paste-buttons";
 import { EffectSection } from "./effect-section";
 
-/** 物品条件里最多直接展示多少个已选物品，其余折叠成数量。 */
+/** 物品条件里最多直接展示多少枚标签（优先展示整选分类，再展示散选物品），其余折叠成数量。 */
 const CHIPS_LIMIT = 8;
 
-function ItemChips({ ids, onRemove }: { ids: string[]; onRemove: (id: string) => void }) {
+function ItemChips({
+  categories,
+  extraIds,
+  catalogView,
+  onRemoveCategory,
+  onRemoveItem,
+}: {
+  categories: EditorRuleView["targetSummary"]["categories"];
+  extraIds: string[];
+  catalogView?: IndexedCatalogView;
+  onRemoveCategory: (path: string[]) => void;
+  onRemoveItem: (id: string) => void;
+}) {
   const { t, catalogLocale } = useI18n();
+  const shownCategories = categories.slice(0, CHIPS_LIMIT);
+  const remainingSlots = Math.max(0, CHIPS_LIMIT - shownCategories.length);
+  const shownExtras = extraIds.slice(0, remainingSlots);
+  const hiddenCount = (categories.length - shownCategories.length) + (extraIds.length - shownExtras.length);
+
   return (
     <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t("editor.rule.selectedItemsAria")}>
-      {ids.slice(0, CHIPS_LIMIT).map((id) => {
-        const item = FILTER_ITEMS_BY_ID.get(id);
-        const label = item ? itemLabel(item, catalogLocale) : id;
+      {shownCategories.map((cat) => {
+        const name = catalogGroupLabel(catalogView, cat.path, catalogLocale);
+        const label = cat.excludedCount > 0
+          ? t("editor.rule.categoryExcluded", { name, count: cat.excludedCount })
+          : t("editor.rule.categoryAll", { name });
+        const excludedPreview = cat.excludedCount > 0
+          ? cat.excludedIds
+            .slice(0, 6)
+            .map((id) => catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id))
+            .join("、") + (cat.excludedIds.length > 6 ? "…" : "")
+          : "";
+        const chip = (
+          <Chip
+            key={`cat:${cat.key}`}
+            tone="gold"
+            className="max-w-60 border-gold/60 bg-gold/12 whitespace-nowrap"
+            onRemove={() => onRemoveCategory(cat.path)}
+            removeLabel={t("editor.rule.removeItem", { label })}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <Layers aria-hidden="true" className="size-3 shrink-0 text-gold-bright" />
+              <span className="min-w-0 truncate">{label}</span>
+            </span>
+          </Chip>
+        );
+        return excludedPreview ? (
+          <Tooltip key={`cat:${cat.key}`} label={excludedPreview}>
+            <span className="inline-flex">{chip}</span>
+          </Tooltip>
+        ) : chip;
+      })}
+      {shownExtras.map((id) => {
+        const label = catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id);
         return (
-          <Chip key={id} tone="gold" className="max-w-56" onRemove={() => onRemove(id)} removeLabel={t("editor.rule.removeItem", { label })}>
-            {label}
+          <Chip
+            key={id}
+            tone="gold"
+            className="max-w-56 whitespace-nowrap"
+            onRemove={() => onRemoveItem(id)}
+            removeLabel={t("editor.rule.removeItem", { label })}
+          >
+            <span className="min-w-0 truncate">{label}</span>
           </Chip>
         );
       })}
-      {ids.length > CHIPS_LIMIT && <Chip>{t("editor.rule.moreChip", { count: ids.length - CHIPS_LIMIT })}</Chip>}
+      {hiddenCount > 0 && <Chip className="whitespace-nowrap">{t("editor.rule.moreChip", { count: hiddenCount })}</Chip>}
     </div>
   );
 }
@@ -76,7 +134,7 @@ function PriceUnitSelect({
           className="z-dropdown min-w-[8.5rem] overflow-hidden rounded-lg border border-line-strong/60 bg-surface-2 shadow-overlay"
         >
           <SelectPrimitive.Viewport className="p-1">
-            {PRICE_UNITS.map(({ value: unit }) => (
+            {PRICE_UNIT_LIST.map((unit) => (
               <SelectPrimitive.Item
                 key={unit}
                 value={unit}
@@ -101,13 +159,13 @@ function PriceUnitSelect({
 }
 
 /** 价格区间的一个端点：数值 + 计价单位图标。剥离石没有固定汇率，按它的行情报价折算。 */
-function PriceBoundEditor({ label, point, market, onChange }: {
+function PriceBoundEditor({ label, point, onChange }: {
   label: string;
   point?: PricePoint;
   market: MarketSnapshot;
   onChange: (point?: PricePoint) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const currency = point?.currency ?? "divine";
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface px-2.5 py-2">
@@ -130,11 +188,6 @@ function PriceBoundEditor({ label, point, market, onChange }: {
           onValueChange={(next) => onChange({ amount: point?.amount ?? 0, currency: next })}
         />
       </div>
-      {point?.currency === "annulment" && point.amount !== 0 && (
-        <span className="truncate font-mono text-xs text-ink-faint" title={t("editor.rule.convertedTip")}>
-          {formatPrice(point, market, locale)}
-        </span>
-      )}
     </div>
   );
 }
@@ -160,17 +213,27 @@ export function RuleEditor({
   const { t } = useI18n();
   const openPicker = useAppStore((state) => state.openPicker);
   const copySingleRuleCode = useAppStore((state) => state.copySingleRuleCode);
+  const mutateRuleTarget = useAppStore((state) => state.mutateRuleTarget);
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const ruleView = useAppStore((state) => state.editorSnapshot?.ruleViews[rule.id]);
   const conditionId = useId();
 
-  const hasItems = rule.target.itemIds.length > 0;
+  const selection = ruleView?.targetSummary ?? {
+    categories: (rule.target.categoryPaths ?? []).map((path) => ({
+      path,
+      key: path.join("/"),
+      excludedIds: [],
+      excludedCount: 0,
+    })),
+    extraItemIds: rule.target.itemIds ?? [],
+    totalCount: (rule.target.itemIds ?? []).length,
+  };
+  const hasItems = selection.totalCount > 0 || selection.categories.length > 0;
   const hasPrice = Boolean(rule.target.range?.min || rule.target.range?.max);
   const itemConditionOn = rule.target.itemEnabled !== false && hasItems;
   const priceConditionOn = rule.target.priceEnabled !== false && hasPrice;
-  // 换算成崇高石比较，两个端点单位不同（比如 1 C 对 1 枚剥离石）时也能看出区间是否反了。
-  const inExalted = (point: PricePoint | undefined) => (point ? toExalted(point, market.rates, market.prices) : undefined);
-  const lower = inExalted(rule.target.range?.min);
-  const upper = inExalted(rule.target.range?.max);
-  const inverted = priceConditionOn && lower !== undefined && upper !== undefined && lower >= upper;
+  const inverted = priceConditionOn && ruleView?.priceBoundsValid === false;
 
   function editTarget(patch: Partial<FilterRule["target"]>) {
     onChange({ target: { ...rule.target, ...patch } });
@@ -268,18 +331,21 @@ export function RuleEditor({
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
                   <PackageSearch aria-hidden="true" />
-                  {hasItems ? t("editor.rule.selectedCount", { count: rule.target.itemIds.length }) : t("editor.rule.selectItems")}
+                  {hasItems ? t("editor.rule.selectedCount", { count: selection.totalCount }) : t("editor.rule.selectItems")}
                 </Button>
                 {hasItems && (
-                  <Button size="sm" variant="ghost" onClick={() => editTarget({ itemIds: [] })}>
+                  <Button size="sm" variant="ghost" onClick={() => void mutateRuleTarget(rule.id, { type: "clear" })}>
                     {t("editor.rule.clear")}
                   </Button>
                 )}
               </div>
               {hasItems && (
                 <ItemChips
-                  ids={rule.target.itemIds}
-                  onRemove={(id) => editTarget({ itemIds: rule.target.itemIds.filter((entry) => entry !== id) })}
+                  categories={selection.categories}
+                  extraIds={selection.extraItemIds}
+                  catalogView={catalogView}
+                  onRemoveCategory={(path) => void mutateRuleTarget(rule.id, { type: "removeCategory", path })}
+                  onRemoveItem={(id) => void mutateRuleTarget(rule.id, { type: "toggleItem", itemId: id, checked: false })}
                 />
               )}
             </div>

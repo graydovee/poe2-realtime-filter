@@ -26,7 +26,7 @@ const DOWNLOAD_SOURCES: &[DownloadSource] = &[DownloadSource {
     zipball: "https://api.github.com/repos/NeverSinkDev/NeverSink-Filter-for-PoE2/zipball/",
     asset: "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2/releases/download/",
 }];
-pub use poe2_filter_core::base_filter_types::{
+pub use crate::base_filter_types::{
     audio_name, filter_text, safe_relative, valid_base_id, BaseOrigin, SubscriptionSource,
     MAX_FILTER,
 };
@@ -73,6 +73,7 @@ pub enum BaseFilter {
     },
 }
 
+#[derive(Clone)]
 pub struct Baseline {
     pub path: PathBuf,
     pub name: String,
@@ -146,7 +147,7 @@ impl BaseFilter {
         })
     }
 
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Local { name, .. }
             | Self::Subscribed { name, .. }

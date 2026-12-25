@@ -11,6 +11,7 @@ import { CLASS_ITEMS_BY_VERSION, ITEM_CLASS_NAMES_BY_VERSION, deriveCatalogView,
 import { STRICTNESS_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { ItemRenamesFile } from "./item-renames";
+import { buildCategoryPathIndex } from "./rule-target";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot, Strictness } from "./types";
 import {
   CURRENT_GAME_VERSION,
@@ -109,6 +110,9 @@ export type CatalogBundle = {
   classOfItem: Map<string, ClassMatch>;
   classOnlyItems: ItemDefinition[];
   pickerItems: ItemDefinition[];
+  pickerIdsByCategoryPath: ReadonlyMap<string, readonly string[]>;
+  validCategoryPaths: ReadonlySet<string>;
+  patchAddedItemIds: readonly string[];
   uniques: ItemDefinition[];
   legacyItemAliases: ReadonlyMap<string, string>;
   retiredItemIds: ReadonlySet<string>;
@@ -128,16 +132,31 @@ function buildBundle(version: GameVersion): CatalogBundle {
       .flatMap((group) => Object.keys(group.slots))
       .filter((id) => !filterItemsById.has(id)),
   );
-  const pricedItemIds = view.pickerItems
-    .filter((item) => PRICED_ROOTS.has(item.categoryPath[0]))
-    .map((item) => item.id);
+  const { pickerIdsByCategoryPath, validCategoryPaths } = buildCategoryPathIndex(view.pickerItems);
+  const patchAddedItemIds: readonly string[] = version === "1.0.0"
+    ? [
+        "bloodbound-essence",
+        "essence-of-the-sanguar",
+        "bat-idol",
+        "base:enriched-crimson-amulet",
+        "base:enriched-bloodstone-amulet",
+      ].filter((id) => filterItemsById.has(id))
+    : [];
+  const defaultPricedCategories = [...PRICED_ROOTS]
+    .filter((root) => validCategoryPaths.has(root))
+    .map((root) => [root]);
   const defaultRules: FilterRule[] = (rulesData as { rules: FilterRule[] }).rules.map((rule) => ({
     id: rule.id,
     name: rule.name,
     enabled: true,
     hidden: false,
     baselineEffectItemId: legacyEffectItemId(rule.id),
-    target: { ...rule.target, itemIds: [...pricedItemIds], itemEnabled: true },
+    target: {
+      ...rule.target,
+      itemIds: [],
+      categoryPaths: defaultPricedCategories.map((path) => [...path]),
+      itemEnabled: true,
+    },
     effects: {},
   }));
   const catalogVersion: number = catalog.catalogVersion;
@@ -158,6 +177,9 @@ function buildBundle(version: GameVersion): CatalogBundle {
     classOfItem,
     classOnlyItems: view.classOnlyItems,
     pickerItems: view.pickerItems,
+    pickerIdsByCategoryPath,
+    validCategoryPaths,
+    patchAddedItemIds,
     uniques: view.uniques,
     legacyItemAliases: view.legacyItemAliases,
     retiredItemIds,
@@ -170,25 +192,31 @@ function buildBundle(version: GameVersion): CatalogBundle {
   };
 }
 
-const BUNDLES: Record<GameVersion, CatalogBundle> = {
-  "0.5.5": buildBundle("0.5.5"),
-  "1.0.0": buildBundle("1.0.0"),
-};
+const BUNDLES = new Map<GameVersion, CatalogBundle>();
 
-/** 按版本号或市场赛季别名取得对应游戏大版本的独立目录包。 */
+function bundleFor(version: GameVersion): CatalogBundle {
+  let bundle = BUNDLES.get(version);
+  if (!bundle) {
+    bundle = buildBundle(version);
+    BUNDLES.set(version, bundle);
+  }
+  return bundle;
+}
+
+/** 按版本号或市场赛季别名取得对应游戏大版本的独立目录包（按版本懒加载）。 */
 export function getCatalog(versionOrLeague?: string | null): CatalogBundle {
-  return BUNDLES[resolveGameVersion(versionOrLeague)];
+  return bundleFor(resolveGameVersion(versionOrLeague));
 }
 
 /** 按分享码协议头里的 catalogVersion 取得对应目录包。 */
 export function getCatalogByVersionNumber(catalogVersion: number): CatalogBundle | undefined {
   const version = gameVersionByCatalogNumber(catalogVersion);
-  return version ? BUNDLES[version] : undefined;
+  return version ? bundleFor(version) : undefined;
 }
 
 /** 所有已注册游戏版本的分享码目录表，供 Rust 分享码编解码器一次性加载。 */
 export function allShareCatalogs() {
-  return SUPPORTED_GAME_VERSIONS.map((version) => BUNDLES[version].shareCatalog());
+  return SUPPORTED_GAME_VERSIONS.map((version) => bundleFor(version).shareCatalog());
 }
 
 type RawDefaultRule = FilterRule & { localeNames?: Partial<Record<UiLocale, string>> };
@@ -208,7 +236,7 @@ export function defaultRulesFor(versionOrLeague?: string | null, uiLocale: UiLoc
   });
 }
 
-const CURRENT = BUNDLES[CURRENT_GAME_VERSION];
+const CURRENT = bundleFor(CURRENT_GAME_VERSION);
 export const ITEM_CATALOG = CURRENT.itemCatalog;
 export const FILTER_ITEMS = CURRENT.filterItems;
 export const CLASS_MATCHES = CURRENT.classMatches;

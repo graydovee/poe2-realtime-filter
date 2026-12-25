@@ -2763,6 +2763,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "rayon",
+ "regex",
  "reqwest 0.12.28",
  "rquickjs",
  "serde",
@@ -2770,6 +2771,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "uuid",
+ "windows-sys 0.59.0",
  "zip 2.6.1",
 ]
 

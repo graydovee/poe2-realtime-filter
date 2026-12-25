@@ -21,22 +21,19 @@ import {
   Upload,
 } from "lucide-react";
 
-import {
-  buildCatalogTree,
-  catalogIcons,
-  catalogItems,
-  catalogNode,
-  groupName,
-  groupOrder,
-  itemLabel,
-  searchCatalog,
-  type CatalogNode,
-} from "../../../lib/catalog";
 import { cn } from "../../../lib/cn";
-import { getCatalog, profileGameVersion } from "../../../lib/data";
-import { customSoundOptions, resolveCustomSoundFile } from "../../../lib/sound-library";
-import type { BaseFilter, ItemDefinition, Locale, PresetSound, UnifiedSoundEntry } from "../../../lib/types";
+import type { CatalogBootstrapItem, CatalogBootstrapNode } from "../../../lib/desktop";
+import { customSoundOptions, hasCustomSound, resolveCustomSoundFile } from "../../../lib/sound-library";
+import type { BaseFilter, Locale, PresetSound, UnifiedSoundEntry } from "../../../lib/types";
 import { useI18n } from "../../hooks/use-i18n";
+import {
+  catalogGroupLabel,
+  catalogItemLabel,
+  collectNodeItemIds,
+  filterBootstrapItems,
+  findCatalogNode,
+  profileVersionKey,
+} from "../../state/catalog-view";
 import { POPULAR_CURRENCY_PRESETS } from "../../state/editor";
 import { useAppStore } from "../../state/store";
 import { CachedItemImage } from "../cached-item-image";
@@ -76,14 +73,14 @@ export function scrollToSoundsModule() {
   });
 }
 
-function SmallItemGlyph({ item, size = 20 }: { item?: ItemDefinition; size?: number }) {
+function SmallItemGlyph({ item, size = 20 }: { item?: CatalogBootstrapItem; size?: number }) {
   const [failed, setFailed] = useState(false);
   const group = item?.categoryPath[0];
   const Icon = group === "gems" ? Gem : group === "equipment" || group === "uniques" ? Shield : Coins;
-  if (item?.iconUrl && !failed) {
+  if (item?.icon && !failed) {
     return (
       <CachedItemImage
-        src={item.iconUrl}
+        src={item.icon}
         alt=""
         width={size}
         height={size}
@@ -99,7 +96,7 @@ type PickerState =
   | { mode: "add" }
   | { mode: "edit"; entryId: string; initialIds: string[] };
 
-type TreeRow = { node: CatalogNode; depth: number; open: boolean };
+type TreeRow = { node: CatalogBootstrapNode; depth: number; open: boolean };
 
 /** 自定义音效专用的物品选择对话框：默认定位在「通货」分类，标注其他条目已配置的物品，支持多选逐条添加或合并为同一条。 */
 function UnifiedSoundItemPickerDialog({
@@ -116,17 +113,16 @@ function UnifiedSoundItemPickerDialog({
   onSubmitEdit: (entryId: string, itemIds: string[]) => void;
 }) {
   const { t, catalogLocale } = useI18n();
-  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
-  const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
-  const tree = useMemo(() => buildCatalogTree(catalog.pickerItems), [catalog]);
-  const icons = useMemo(() => catalogIcons(tree, gameVersion), [tree, gameVersion]);
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
+  const tree = catalogView?.categoryTree;
 
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     pickerState.mode === "edit" ? [...pickerState.initialIds] : [],
   );
   const [grouped, setGrouped] = useState(false);
   const [activePath, setActivePath] = useState<string[]>(() =>
-    pickerState.mode === "edit" ? [] : tree.children.some((node) => node.key === "currency") ? ["currency"] : [],
+    pickerState.mode === "edit" ? [] : tree?.children.some((node) => node.key === "currency") ? ["currency"] : [],
   );
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(["currency"]));
   const [search, setSearch] = useState("");
@@ -145,18 +141,21 @@ function UnifiedSoundItemPickerDialog({
   }, []);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const currentNode = useMemo(() => catalogNode(tree, activePath) ?? tree, [tree, activePath]);
-  const scopeItems = useMemo(
-    () => (selectedOnly ? catalog.pickerItems.filter((item) => selectedSet.has(item.id)) : catalogItems(currentNode)),
-    [selectedOnly, catalog.pickerItems, selectedSet, currentNode],
-  );
-  const visibleItems = useMemo(() => searchCatalog(scopeItems, search), [scopeItems, search]);
+  const currentNode = useMemo(() => (tree ? findCatalogNode(tree, activePath) ?? tree : undefined), [tree, activePath]);
+  const scopeItems = useMemo(() => {
+    if (!catalogView) return [];
+    if (selectedOnly) return catalogView.pickerItems.filter((item) => selectedSet.has(item.id));
+    return collectNodeItemIds(currentNode)
+      .map((id) => catalogView.itemsById.get(id))
+      .filter((item): item is CatalogBootstrapItem => Boolean(item));
+  }, [selectedOnly, catalogView, selectedSet, currentNode]);
+  const visibleItems = useMemo(() => filterBootstrapItems(scopeItems, search), [scopeItems, search]);
 
   const treeRows = useMemo(() => {
     const rows: TreeRow[] = [];
-    const walk = (nodes: CatalogNode[], depth: number) => {
-      const sorted = [...nodes].sort((a, b) => groupOrder(a.path, gameVersion) - groupOrder(b.path, gameVersion));
-      for (const node of sorted) {
+    if (!tree) return rows;
+    const walk = (nodes: CatalogBootstrapNode[], depth: number) => {
+      for (const node of nodes) {
         const key = node.path.join("/");
         const isOpen = expanded.has(key);
         rows.push({ node, depth, open: isOpen });
@@ -165,7 +164,7 @@ function UnifiedSoundItemPickerDialog({
     };
     walk(tree.children, 0);
     return rows;
-  }, [tree, expanded, gameVersion]);
+  }, [tree, expanded]);
 
   const virtualizer = useVirtualizer({
     count: visibleItems.length,
@@ -258,8 +257,8 @@ function UnifiedSoundItemPickerDialog({
             {treeRows.map(({ node, depth, open }) => {
               const key = node.path.join("/");
               const isSelected = !selectedOnly && activePath.join("/") === key;
-              const label = groupName(node.path, catalogLocale as Locale, gameVersion);
-              const iconSrc = icons.get(key);
+              const label = catalogGroupLabel(catalogView, node.path, catalogLocale as Locale);
+              const iconSrc = node.icon;
               return (
                 <li key={key} className="flex items-center" style={{ paddingLeft: depth * 12 }}>
                   {node.children.length > 0 ? (
@@ -342,7 +341,7 @@ function UnifiedSoundItemPickerDialog({
                   if (!item) return null;
                   const checked = selectedSet.has(item.id);
                   const locked = pickerState.mode === "add" && assignedElsewhere.has(item.id);
-                  const label = itemLabel(item, catalogLocale);
+                  const label = catalogItemLabel(item, catalogLocale);
                   return (
                     <div
                       key={item.id}
@@ -431,32 +430,30 @@ function UnifiedSoundRow({
 }: {
   entry: UnifiedSoundEntry;
   base?: BaseFilter;
-  customOptions: Array<{ fileName: string; file: File }>;
+  customOptions: Array<{ fileName: string; file?: File }>;
   baseAudioFiles: Array<{ fileName: string; originalPath: string }>;
   onEditItems: () => void;
   onRemove: (label: string) => void;
 }) {
   const { t, catalogLocale } = useI18n();
-  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
+  const versionKey = useAppStore((state) => profileVersionKey(state.profile));
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const updateEntry = useAppStore((state) => state.updateUnifiedSoundEntry);
   const setCustomFile = useAppStore((state) => state.setUnifiedEntryCustomFile);
   const pickExistingSound = useAppStore((state) => state.pickUnifiedEntryExistingSound);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
-  const firstItem = entry.itemIds[0] ? catalog.filterItemsById.get(entry.itemIds[0]) : undefined;
-  const primaryLabel = firstItem ? itemLabel(firstItem, catalogLocale) : entry.itemIds[0] ?? "";
+  const firstItem = entry.itemIds[0] ? catalogView?.itemsById.get(entry.itemIds[0]) : undefined;
+  const primaryLabel = catalogItemLabel(firstItem, catalogLocale, entry.itemIds[0] ?? "");
   const allLabels = entry.itemIds
-    .map((id) => {
-      const item = catalog.filterItemsById.get(id);
-      return item ? itemLabel(item, catalogLocale) : id;
-    })
+    .map((id) => catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id))
     .join(" · ");
 
   const sound = entry.muted ? undefined : entry.sound;
   const resolvedFile = resolveCustomSoundFile(customSounds, entry.id, sound);
-  const missingCustom = !entry.muted && sound?.type === "custom" && !resolvedFile;
+  const missingCustom = !entry.muted && sound?.type === "custom" && !hasCustomSound(customSounds, storedSoundMeta, entry.id, sound);
 
   const soundValue = entry.muted
     ? MUTE_VALUE
@@ -664,6 +661,7 @@ export function SoundModule() {
   const setOpen = useAppStore((state) => state.setSoundModuleOpen);
   const profile = useAppStore((state) => state.profile);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const baseSoundInspection = useAppStore((state) => state.baseSoundInspection);
   const baseSoundLoading = useAppStore((state) => state.baseSoundLoading);
   const loadBaseSoundInspection = useAppStore((state) => state.loadBaseSoundInspection);
@@ -693,29 +691,29 @@ export function SoundModule() {
     }
   }, [open, base, baseSoundInspection, baseSoundLoading, loadBaseSoundInspection]);
 
-  const gameVersion = profileGameVersion(profile);
-  const catalog = useMemo(() => getCatalog(gameVersion), [gameVersion]);
+  const versionKey = profileVersionKey(profile);
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
   const customOptions = useMemo(
-    () => customSoundOptions(profile.rules, customSounds, profile.overlays, entries),
-    [profile.rules, customSounds, profile.overlays, entries],
+    () => customSoundOptions(profile.rules, customSounds, profile.overlays, entries, storedSoundMeta),
+    [profile.rules, customSounds, profile.overlays, entries, storedSoundMeta],
   );
 
   const missingCount = useMemo(
     () =>
       activeEntries.filter(
-        (entry) => !entry.muted && entry.sound?.type === "custom" && !resolveCustomSoundFile(customSounds, entry.id, entry.sound),
+        (entry) => !entry.muted && entry.sound?.type === "custom" && !hasCustomSound(customSounds, storedSoundMeta, entry.id, entry.sound),
       ).length,
-    [activeEntries, customSounds],
+    [activeEntries, customSounds, storedSoundMeta],
   );
 
   const assignedSet = useMemo(() => new Set(entries.flatMap((entry) => entry.itemIds)), [entries]);
   const popularCatalogItems = useMemo(
     () =>
       POPULAR_CURRENCY_PRESETS.flatMap((preset) => {
-        const item = catalog.filterItemsById.get(preset.itemId);
+        const item = catalogView?.itemsById.get(preset.itemId);
         return item ? [{ preset, item }] : [];
       }),
-    [catalog],
+    [catalogView],
   );
   const remainingPopularCount = useMemo(
     () => popularCatalogItems.filter(({ item }) => !assignedSet.has(item.id)).length,
@@ -730,14 +728,14 @@ export function SoundModule() {
         entry.sound && "fileName" in entry.sound && entry.sound.fileName?.toLocaleLowerCase().includes(normalized);
       if (soundMatch) return true;
       return entry.itemIds.some((id) => {
-        const item = catalog.filterItemsById.get(id);
+        const item = catalogView?.itemsById.get(id);
         if (!item) return id.toLocaleLowerCase().includes(normalized);
-        return [item.name, itemLabel(item, catalogLocale), ...(item.searchNames ?? [])].some((text) =>
+        return [item.name, catalogItemLabel(item, catalogLocale), ...(item.searchNames ?? [])].some((text) =>
           text?.toLocaleLowerCase().includes(normalized),
         );
       });
     });
-  }, [entries, query, catalog, catalogLocale]);
+  }, [entries, query, catalogView, catalogLocale]);
 
   const pickerAssignedElsewhere = useMemo(() => {
     if (!pickerState) return new Set<string>();
@@ -873,7 +871,7 @@ export function SoundModule() {
                   <DropdownMenuSeparator />
                   {popularCatalogItems.map(({ item }) => {
                     const added = assignedSet.has(item.id);
-                    const label = itemLabel(item, catalogLocale);
+                    const label = catalogItemLabel(item, catalogLocale);
                     return (
                       <DropdownMenuItem
                         key={item.id}

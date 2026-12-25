@@ -40,6 +40,8 @@ pub(crate) struct Catalog {
 
 #[derive(Deserialize)]
 pub(crate) struct Node {
+    #[serde(default)]
+    pub(crate) key: String,
     pub(crate) group: Option<usize>,
     pub(crate) children: Vec<Node>,
 }
@@ -89,6 +91,42 @@ impl Catalog {
             .get(id)
             .filter(|group| group.id == id)
             .ok_or_else(|| format!("分享码包含未知的物品分类编号 {id}，请升级客户端"))
+    }
+
+    pub(crate) fn keys_to_ordinal_path(&self, keys: &[String]) -> Result<Vec<usize>> {
+        if keys.is_empty() {
+            return Err(invalid());
+        }
+        let mut node = &self.tree;
+        let mut ordinals = Vec::with_capacity(keys.len());
+        for segment in keys {
+            let (ord, child) = node
+                .children
+                .iter()
+                .enumerate()
+                .find(|(_, child)| child.key == *segment)
+                .ok_or_else(|| format!("当前物品目录不包含分类「{}」", keys.join("/")))?;
+            ordinals.push(ord);
+            node = child;
+        }
+        Ok(ordinals)
+    }
+
+    pub(crate) fn ordinal_path_to_keys(&self, ordinals: &[usize]) -> Result<Vec<String>> {
+        if ordinals.is_empty() {
+            return Err(invalid());
+        }
+        let mut node = &self.tree;
+        let mut keys = Vec::with_capacity(ordinals.len());
+        for &ord in ordinals {
+            let child = node.children.get(ord).ok_or_else(invalid)?;
+            if child.key.is_empty() {
+                return Err(invalid());
+            }
+            keys.push(child.key.clone());
+            node = child;
+        }
+        Ok(keys)
     }
 
     fn hidden_group(&self) -> Result<&Group> {
@@ -637,6 +675,7 @@ mod tests {
         let children = groups
             .iter()
             .map(|group| Node {
+                key: format!("g{}", group.id),
                 group: Some(group.id),
                 children: vec![],
             })
@@ -647,6 +686,7 @@ mod tests {
             groups,
             current,
             tree: Node {
+                key: String::new(),
                 group: None,
                 children,
             },
@@ -674,6 +714,7 @@ mod tests {
     fn nest_under_first(catalog: &mut Catalog) {
         let children = std::mem::take(&mut catalog.tree.children);
         catalog.tree.children.push(Node {
+            key: "root".into(),
             group: None,
             children,
         });

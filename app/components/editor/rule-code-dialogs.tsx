@@ -13,9 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { itemLabel } from "../../../lib/catalog";
 import { cn } from "../../../lib/cn";
-import { getCatalog, profileGameVersion } from "../../../lib/data";
 import {
   encodeRuleCode,
   explain,
@@ -27,6 +25,7 @@ import { describeEffects } from "../../../lib/effect-labels";
 import { copiedRuleName } from "../../../lib/rule-clipboard";
 import { customSoundOptions } from "../../../lib/sound-library";
 import { useI18n } from "../../hooks/use-i18n";
+import { catalogGroupLabel, catalogItemLabel, profileVersionKey } from "../../state/catalog-view";
 import { useAppStore } from "../../state/store";
 import type { RuleImportMissingSoundMode, RuleImportPosition } from "../../state/types";
 import { Alert } from "../ui/alert";
@@ -287,6 +286,7 @@ function ImportRuleCodeDialog() {
   const setOpen = useAppStore((state) => state.setRuleCodeImportOpen);
   const profile = useAppStore((state) => state.profile);
   const customSounds = useAppStore((state) => state.customSounds);
+  const storedSoundMeta = useAppStore((state) => state.storedSoundMeta);
   const schemeId = useAppStore((state) => state.schemeId);
   const activeRuleId = useAppStore((state) => state.activeRuleId);
   const activeBase = useAppStore((state) => state.activeBase);
@@ -321,10 +321,10 @@ function ImportRuleCodeDialog() {
 
   const knownSounds = useMemo(
     () =>
-      customSoundOptions(profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries).map(
+      customSoundOptions(profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries, storedSoundMeta).map(
         (option) => option.fileName,
       ),
-    [profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries],
+    [profile.rules, customSounds, profile.overlays, profile.unifiedSounds?.entries, storedSoundMeta],
   );
   const knownSoundSet = useMemo(() => new Set(knownSounds), [knownSounds]);
 
@@ -363,7 +363,8 @@ function ImportRuleCodeDialog() {
     };
   }, [open, rawCode, profile.league, schemeId, knownSounds]);
 
-  const catalog = useMemo(() => getCatalog(profileGameVersion(profile)), [profile]);
+  const versionKey = profileVersionKey(profile);
+  const catalogView = useAppStore((state) => state.catalogViews[versionKey]);
   const checkedSet = useMemo(() => new Set(checkedIndices), [checkedIndices]);
   const selectedItems: RuleCodeInspectItem[] = useMemo(
     () => (inspection ? inspection.items.filter((_, index) => checkedSet.has(index)) : []),
@@ -507,13 +508,13 @@ function ImportRuleCodeDialog() {
                 const checked = checkedSet.has(index);
                 const resolvedName = resolvedNames[index] ?? rule.name;
                 const renamed = checked && resolvedName !== rule.name;
-                const previewNames = rule.target.itemIds
-                  .slice(0, 6)
-                  .map((id) => {
-                    const entry = catalog.filterItemsById.get(id);
-                    return entry ? itemLabel(entry, catalogLocale) : id;
-                  })
-                  .join("、");
+                const catPreview = (rule.target.categoryPaths ?? []).map((p) => catalogGroupLabel(catalogView, p, catalogLocale));
+                const previewNames = [
+                  ...catPreview,
+                  ...(rule.target.itemIds ?? []).slice(0, Math.max(0, 6 - catPreview.length)).map((id) =>
+                    catalogItemLabel(catalogView?.itemsById.get(id), catalogLocale, id),
+                  ),
+                ].join("、");
                 const effectDesc = rule.baselineEffectItemId
                   ? t("editor.effect.sourceItem", {
                       name: effectSourceLabel(rule.baselineEffectItemId, catalogLocale),
@@ -562,7 +563,7 @@ function ImportRuleCodeDialog() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-                          {rule.target.itemIds.length > 0 ? (
+                          {previewNames ? (
                             <Tooltip label={previewNames}>
                               <span className="underline decoration-dotted underline-offset-2">
                                 {ruleSummary(rule)}
