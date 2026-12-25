@@ -34,12 +34,23 @@ const comparePaths = (a: readonly string[], b: readonly string[]) => {
   return a.length - b.length;
 };
 
+type CategoryNode = {
+  path: string[];
+  key: string;
+  members: readonly string[];
+  directItems: string[];
+  children: CategoryNode[];
+};
+
 type CategoryIndex = {
   byPath: ReadonlyMap<string, readonly string[]>;
   validPaths: ReadonlySet<string>;
-  /** 按深度从深到浅排列的节点，便于自底向上折叠。 */
+  /** 按深度从深到浅排列的节点，便于自底向上迁移。 */
   bottomUpPaths: string[][];
   childrenByPath: Map<string, string[][]>;
+  roots: CategoryNode[];
+  prefixesByItemId: Map<string, readonly string[]>;
+  pickerItemSet: Set<string>;
 };
 
 const INDEX_CACHE = new WeakMap<readonly ItemDefinition[], CategoryIndex>();
@@ -51,12 +62,21 @@ function getCategoryIndex(catalog: RuleTargetCatalog): CategoryIndex {
   const byPath = new Map<string, string[]>();
   const pathList = new Map<string, string[]>();
   const childrenByPath = new Map<string, Map<string, string[]>>();
+  const directItemsByPath = new Map<string, string[]>();
+  const prefixesByItemId = new Map<string, string[]>();
+  const pickerItemSet = new Set<string>();
+  const rootPaths = new Map<string, string[]>();
 
   for (const item of catalog.pickerItems) {
+    pickerItemSet.add(item.id);
     const full = item.categoryPath;
+    if (!full.length) continue;
+
+    const prefixes: string[] = [];
     for (let depth = 1; depth <= full.length; depth += 1) {
       const prefix = full.slice(0, depth);
       const key = pathKey(prefix);
+      prefixes.push(key);
       let list = byPath.get(key);
       if (!list) {
         list = [];
@@ -64,7 +84,9 @@ function getCategoryIndex(catalog: RuleTargetCatalog): CategoryIndex {
         pathList.set(key, prefix);
       }
       list.push(item.id);
-      if (depth > 1) {
+      if (depth === 1) {
+        if (!rootPaths.has(key)) rootPaths.set(key, prefix);
+      } else {
         const parentKey = pathKey(full.slice(0, depth - 1));
         let children = childrenByPath.get(parentKey);
         if (!children) {
@@ -74,6 +96,15 @@ function getCategoryIndex(catalog: RuleTargetCatalog): CategoryIndex {
         if (!children.has(key)) children.set(key, prefix);
       }
     }
+    prefixesByItemId.set(item.id, prefixes);
+
+    const leafKey = prefixes[prefixes.length - 1];
+    let direct = directItemsByPath.get(leafKey);
+    if (!direct) {
+      direct = [];
+      directItemsByPath.set(leafKey, direct);
+    }
+    direct.push(item.id);
   }
 
   const bottomUpPaths = [...pathList.values()].sort(
@@ -84,11 +115,28 @@ function getCategoryIndex(catalog: RuleTargetCatalog): CategoryIndex {
     childrenMap.set(parent, [...kids.values()].sort(comparePaths));
   }
 
+  const resolvedByPath = catalog.pickerIdsByCategoryPath ?? byPath;
+  const buildNode = (path: string[]): CategoryNode => {
+    const key = pathKey(path);
+    const childPaths = childrenMap.get(key) ?? [];
+    return {
+      path,
+      key,
+      members: resolvedByPath.get(key) ?? [],
+      directItems: directItemsByPath.get(key) ?? [],
+      children: childPaths.map(buildNode),
+    };
+  };
+  const roots = [...rootPaths.values()].sort(comparePaths).map(buildNode);
+
   const index: CategoryIndex = {
-    byPath: catalog.pickerIdsByCategoryPath ?? byPath,
+    byPath: resolvedByPath,
     validPaths: catalog.validCategoryPaths ?? new Set(byPath.keys()),
     bottomUpPaths,
     childrenByPath: childrenMap,
+    roots,
+    prefixesByItemId,
+    pickerItemSet,
   };
   INDEX_CACHE.set(catalog.pickerItems, index);
   return index;
@@ -256,139 +304,238 @@ function isCoveredByKeySet(
   return false;
 }
 
-function isPathCoveredByKeySet(path: readonly string[], coveredKeys: ReadonlySet<string>): boolean {
-  if (coveredKeys.size === 0) return false;
-  let prefix = "";
-  for (let depth = 0; depth < path.length; depth += 1) {
-    prefix = depth === 0 ? path[0] : `${prefix}/${path[depth]}`;
-    if (coveredKeys.has(prefix)) return true;
-  }
-  return false;
-}
+type DpResult = {
+  cost: number;
+  excludedCount: number;
+  usesCategory: boolean;
+};
 
 /**
- * 规范化规则目标的物品选择：
- * 1. 合并整选分类（去重、去冗余子路径、父子折叠）。
- * 2. 散选 itemIds 剔除已被整选分类覆盖的项；excludedItemIds 仅保留在整选分类内的项。
- * 3. 当某分类的所有成员均已被选中且无排除项（或旧方案命中补丁新增前全集）时，自动折叠为整选分类。
- * 4. 若某整选分类的所有成员均被排除，自动移除该分类。
+ * 规范化规则目标的物品选择，基于分类树自底向上最小代价 DP 求全局最简表示：
+ * 1. 先解析当前有效已选集合 `(⋃ categoryPaths \ excludedItemIds) ∪ itemIds`（非目录未知 ID 原样保留给校验层报错）。
+ * 2. 对无 categoryPaths 的历史规则，若某分类剔除补丁新增物品后已全选，则自动并入补丁新增项。
+ * 3. 自底向上比较「拆成子节点/散选（代价 = Σ 子节点最优代价）」与「整选分类 + 排除未选项（代价 = 1 + 未选数）」，
+ *    取严格更小者；平局时优先不引入新排除项（仅单子节点父分类零新增排除时向上合并），使结果与点击顺序无关。
  */
 export function normalizeRuleTargetSelection(
   target: RuleTarget,
   catalog: RuleTargetCatalog,
   options?: {
-    /** 将已覆盖整类所有当前物品的散选自动折叠为 categoryPaths。 */
+    /** 将已选集合按分类树最小代价自动折叠为 categoryPaths / itemIds / excludedItemIds。 */
     collapseFullCategories?: boolean;
-    /** 针对无 categoryPaths 的历史规则，剔除这些小补丁新增物品后若恰好为旧全集则升级为整选分类。 */
+    /** 针对无 categoryPaths 的历史规则，剔除这些小补丁新增物品后若恰好为旧全集则升级纳入新物品。 */
     patchAdditions?: readonly string[];
   },
 ): RuleTarget {
   const index = getCategoryIndex(catalog);
   const hadExplicitCategories = target.categoryPaths !== undefined || target.excludedItemIds !== undefined;
-
-  let categories = dedupeAndCollapsePaths(target.categoryPaths ?? [], index);
-  const categoryKeys = new Set(categories.map(pathKey));
-  const rawItemSet = new Set(target.itemIds);
-  const rawExcluded = new Set<string>();
-  for (const id of target.excludedItemIds ?? []) {
-    if (rawItemSet.has(id)) {
-      // 同时在散选和排除中出现时，视作重新选中（从两边同时移除，由分类覆盖）。
-      rawItemSet.delete(id);
-      continue;
-    }
-    if (isCoveredByKeySet(id, categoryKeys, catalog)) {
-      rawExcluded.add(id);
-    }
-  }
-
-  // 移除已被整选分类覆盖的散选项并保序去重（通过消费 rawItemSet 实现 O(1) 判重）。
-  let extraItems: string[] = [];
-  for (const id of target.itemIds) {
-    if (!rawItemSet.delete(id)) continue;
-    if (isCoveredByKeySet(id, categoryKeys, catalog)) continue;
-    extraItems.push(id);
-  }
-
-  // 若启用折叠（或存在散选填满某分类的情况），自底向上把全选的分类折叠进 categoryPaths。
   const collapse = options?.collapseFullCategories ?? true;
-  if (collapse && extraItems.length > 0) {
-    const selectedIds = new Set<string>(extraItems);
-    for (const path of categories) {
-      const members = index.byPath.get(pathKey(path));
-      if (!members) continue;
-      for (const id of members) {
-        if (!rawExcluded.has(id)) selectedIds.add(id);
+
+  if (!collapse) {
+    const categories = dedupeAndCollapsePaths(target.categoryPaths ?? [], index);
+    const categoryKeys = new Set(categories.map(pathKey));
+    const rawItemSet = new Set(target.itemIds);
+    const rawExcluded = new Set<string>();
+    for (const id of target.excludedItemIds ?? []) {
+      if (rawItemSet.has(id)) {
+        rawItemSet.delete(id);
+        continue;
+      }
+      if (isCoveredByKeySet(id, categoryKeys, catalog)) {
+        rawExcluded.add(id);
       }
     }
+    const extraItems: string[] = [];
+    for (const id of target.itemIds) {
+      if (!rawItemSet.delete(id)) continue;
+      if (isCoveredByKeySet(id, categoryKeys, catalog)) continue;
+      extraItems.push(id);
+    }
+    const excludedList = categories.length > 0 && rawExcluded.size > 0
+      ? [...rawExcluded].filter((id) => isCoveredByKeySet(id, categoryKeys, catalog))
+      : [];
+    return compactSelection(target, categories, extraItems, excludedList);
+  }
 
-    const additionsSet = !hadExplicitCategories && options?.patchAdditions?.length
-      ? new Set(options.patchAdditions)
-      : undefined;
-    const newlyCovered: string[][] = [];
-    const coveredKeys = new Set<string>(categoryKeys);
+  // 1. 还原当前有效已选集合（picker 内物品走集合规范化，目录外未知 ID 保序留给校验器报错）。
+  const selectedIds = new Set<string>();
+  const unknownItems: string[] = [];
+  const seenUnknown = new Set<string>();
 
+  for (const path of target.categoryPaths ?? []) {
+    if (!Array.isArray(path) || !path.length) continue;
+    const key = pathKey(path);
+    const members = index.byPath.get(key);
+    if (!members) continue;
+    for (let i = 0; i < members.length; i += 1) {
+      selectedIds.add(members[i]);
+    }
+  }
+  for (const id of target.excludedItemIds ?? []) {
+    selectedIds.delete(id);
+  }
+  for (const id of target.itemIds) {
+    if (index.pickerItemSet.has(id)) {
+      selectedIds.add(id);
+    } else if (!seenUnknown.has(id)) {
+      seenUnknown.add(id);
+      unknownItems.push(id);
+    }
+  }
+
+  // 2. 历史无 categoryPaths 规则的小补丁全集迁移：仅检查含补丁新增项的分类路径。
+  if (!hadExplicitCategories && options?.patchAdditions?.length && selectedIds.size > 0) {
+    const additionsSet = new Set(options.patchAdditions);
+    const candidateKeys = new Set<string>();
+    for (const id of additionsSet) {
+      const prefixes = index.prefixesByItemId.get(id);
+      if (!prefixes) continue;
+      for (let i = 0; i < prefixes.length; i += 1) {
+        candidateKeys.add(prefixes[i]);
+      }
+    }
     for (const path of index.bottomUpPaths) {
-      if (isPathCoveredByKeySet(path, coveredKeys)) continue;
-      const members = index.byPath.get(pathKey(path));
+      const key = pathKey(path);
+      if (!candidateKeys.has(key)) continue;
+      const members = index.byPath.get(key);
       if (!members?.length) continue;
-
-      let allSelected = true;
       let nonAddedCount = 0;
       let addedCount = 0;
       let allNonAddedSelected = true;
-
-      for (const id of members) {
-        const selected = selectedIds.has(id);
-        if (!selected) allSelected = false;
-        if (additionsSet?.has(id)) {
+      for (let i = 0; i < members.length; i += 1) {
+        const id = members[i];
+        if (additionsSet.has(id)) {
           addedCount += 1;
         } else {
           nonAddedCount += 1;
-          if (!selected) allNonAddedSelected = false;
+          if (!selectedIds.has(id)) {
+            allNonAddedSelected = false;
+            break;
+          }
         }
-        if (!allSelected && (!additionsSet || !allNonAddedSelected)) break;
       }
-
-      if (allSelected || (additionsSet && addedCount > 0 && nonAddedCount > 0 && allNonAddedSelected)) {
-        newlyCovered.push(path);
-        coveredKeys.add(pathKey(path));
-        for (const id of members) selectedIds.add(id);
-      }
-    }
-
-    if (newlyCovered.length > 0) {
-      categories = dedupeAndCollapsePaths([...categories, ...newlyCovered], index);
-      const finalCategoryKeys = new Set(categories.map(pathKey));
-      const newlyCoveredKeys = new Set(newlyCovered.map(pathKey));
-      // 折叠后清理已落入整选分类的散选项与被重新覆写的排除项。
-      extraItems = extraItems.filter((id) => !isCoveredByKeySet(id, finalCategoryKeys, catalog));
-      for (const id of [...rawExcluded]) {
-        if (isCoveredByKeySet(id, newlyCoveredKeys, catalog)) rawExcluded.delete(id);
+      if (addedCount > 0 && nonAddedCount > 0 && allNonAddedSelected) {
+        for (let i = 0; i < members.length; i += 1) {
+          const id = members[i];
+          if (additionsSet.has(id)) selectedIds.add(id);
+        }
       }
     }
   }
 
-  // 若某个整选分类下全部物品都被排除，去掉该分类及对应排除项。
-  if (categories.length > 0 && rawExcluded.size > 0) {
-    const surviving: string[][] = [];
-    for (const path of categories) {
-      const members = index.byPath.get(pathKey(path)) ?? [];
-      if (members.length > 0 && members.every((id) => rawExcluded.has(id))) {
-        for (const id of members) rawExcluded.delete(id);
-      } else {
-        surviving.push(path);
-      }
-    }
-    categories = surviving;
+  if (selectedIds.size === 0) {
+    return compactSelection(target, [], unknownItems, []);
   }
 
-  const finalKeys = categories.length > 0 && rawExcluded.size > 0
-    ? new Set(categories.map(pathKey))
-    : undefined;
-  const excludedList = finalKeys
-    ? [...rawExcluded].filter((id) => isCoveredByKeySet(id, finalKeys, catalog))
-    : [];
-  return compactSelection(target, categories, extraItems, excludedList);
+  // 3. 统计各活跃分类节点下的已选数量（利用预计算前缀键，零字符串拼接）。
+  const selectedCount = new Map<string, number>();
+  for (const id of selectedIds) {
+    const prefixes = index.prefixesByItemId.get(id);
+    if (!prefixes) continue;
+    for (let i = 0; i < prefixes.length; i += 1) {
+      const key = prefixes[i];
+      selectedCount.set(key, (selectedCount.get(key) ?? 0) + 1);
+    }
+  }
+
+  // 4. 分类树自底向上最小代价 DP：代价 = |categoryPaths| + |itemIds| + |excludedItemIds|。
+  const pickedKeys = new Set<string>();
+  const solve = (node: CategoryNode): DpResult => {
+    const sel = selectedCount.get(node.key) ?? 0;
+    if (sel === 0) {
+      return { cost: 0, excludedCount: 0, usesCategory: false };
+    }
+    let noPickCost = 0;
+    let noPickExcluded = 0;
+    let noPickUsesCategory = false;
+    for (let i = 0; i < node.children.length; i += 1) {
+      const child = node.children[i];
+      if (!selectedCount.has(child.key)) continue;
+      const r = solve(child);
+      noPickCost += r.cost;
+      noPickExcluded += r.excludedCount;
+      if (r.usesCategory) noPickUsesCategory = true;
+    }
+    for (let i = 0; i < node.directItems.length; i += 1) {
+      if (selectedIds.has(node.directItems[i])) noPickCost += 1;
+    }
+
+    const unselected = node.members.length - sel;
+    const pickCost = 1 + unselected;
+    const shouldPick = pickCost < noPickCost
+      || (pickCost === noPickCost && noPickUsesCategory && unselected <= noPickExcluded);
+
+    if (shouldPick) {
+      pickedKeys.add(node.key);
+      return { cost: pickCost, excludedCount: unselected, usesCategory: true };
+    }
+    return { cost: noPickCost, excludedCount: noPickExcluded, usesCategory: noPickUsesCategory };
+  };
+
+  for (let i = 0; i < index.roots.length; i += 1) {
+    const root = index.roots[i];
+    if (selectedCount.has(root.key)) solve(root);
+  }
+
+  // 5. 自顶向下收集最优表示（整选分类、排除项、散选物品）。
+  const categories: string[][] = [];
+  const extraItems: string[] = [];
+  const excludedItems: string[] = [];
+
+  const collect = (node: CategoryNode) => {
+    const sel = selectedCount.get(node.key) ?? 0;
+    if (sel === 0) return;
+    if (pickedKeys.has(node.key)) {
+      categories.push([...node.path]);
+      if (sel < node.members.length) {
+        for (let i = 0; i < node.members.length; i += 1) {
+          const id = node.members[i];
+          if (!selectedIds.has(id)) excludedItems.push(id);
+        }
+      }
+      return;
+    }
+    for (let i = 0; i < node.children.length; i += 1) {
+      const child = node.children[i];
+      if (selectedCount.has(child.key)) collect(child);
+    }
+    for (let i = 0; i < node.directItems.length; i += 1) {
+      const id = node.directItems[i];
+      if (selectedIds.has(id)) extraItems.push(id);
+    }
+  };
+
+  for (let i = 0; i < index.roots.length; i += 1) {
+    const root = index.roots[i];
+    if (selectedCount.has(root.key)) collect(root);
+  }
+  for (let i = 0; i < unknownItems.length; i += 1) {
+    extraItems.push(unknownItems[i]);
+  }
+
+  // 保留原 itemIds 中仍在散选列表里的顺序，新退化出来的项按目录顺序排在后面。
+  let orderedExtra = extraItems;
+  if (extraItems.length > 1 && target.itemIds.length > 0) {
+    const extraSet = new Set(extraItems);
+    const emitted = new Set<string>();
+    orderedExtra = [];
+    for (let i = 0; i < target.itemIds.length; i += 1) {
+      const id = target.itemIds[i];
+      if (extraSet.has(id) && !emitted.has(id)) {
+        emitted.add(id);
+        orderedExtra.push(id);
+      }
+    }
+    for (let i = 0; i < extraItems.length; i += 1) {
+      const id = extraItems[i];
+      if (!emitted.has(id)) {
+        emitted.add(id);
+        orderedExtra.push(id);
+      }
+    }
+  }
+
+  return compactSelection(target, categories, orderedExtra, excludedItems);
 }
 
 /** 切换单件物品的选中状态。 */

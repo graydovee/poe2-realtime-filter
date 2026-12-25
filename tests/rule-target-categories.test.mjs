@@ -185,3 +185,79 @@ test("generateFilter 与内置粘贴板完整支持 categoryPaths 与 excludedIt
   assert.deepEqual(pasted.target.excludedItemIds, ["bloodbound-essence"]);
   assert.deepEqual(pasted.target.itemIds, ["divine-orb"]);
 });
+
+test("分类树最小代价 DP：增选与排除路径无关，自动在散选与整选+排除间选最优", () => {
+  const corrupted = [...catalog.pickerIdsByCategoryPath.get("essences/corrupted")];
+  assert.equal(corrupted.length, 6);
+
+  // 对 k = 0..6，分别从「逐件勾选」和「整选后逐件取消」两种操作路径构造相同集合，结果必须完全一致。
+  for (let k = 0; k <= corrupted.length; k += 1) {
+    let additive = { itemIds: [] };
+    for (let i = 0; i < k; i += 1) {
+      additive = toggleTargetItem(additive, corrupted[i], catalog);
+    }
+
+    let subtractive = toggleTargetCategory({ itemIds: [] }, ["essences", "corrupted"], true, catalog);
+    for (let i = k; i < corrupted.length; i += 1) {
+      subtractive = toggleTargetItem(subtractive, corrupted[i], catalog);
+    }
+
+    assert.deepEqual(additive, subtractive, `k=${k} 时增选与减选必须规范化为同一形态`);
+    assert.equal(resolveRuleItemIds(additive, catalog).length, k);
+
+    if (k === 0) {
+      assert.equal(additive.categoryPaths, undefined);
+      assert.deepEqual(additive.itemIds, []);
+      assert.equal(additive.excludedItemIds, undefined);
+    } else if (k <= 3) {
+      // 1~3 项：散选代价 k < 1 + (6 - k)，不得出现「污染精髓 · 排除 5/4/3 项」。
+      assert.equal(additive.categoryPaths, undefined);
+      assert.equal(additive.itemIds.length, k);
+      assert.equal(additive.excludedItemIds, undefined);
+    } else if (k < 6) {
+      // 4~5 项：整选+排除代价 1 + (6 - k) < k，自动折叠为「污染精髓 · 排除 2/1 项」。
+      assert.deepEqual(additive.categoryPaths, [["essences", "corrupted"]]);
+      assert.deepEqual(additive.itemIds, []);
+      assert.equal(additive.excludedItemIds?.length, 6 - k);
+    } else {
+      assert.deepEqual(additive.categoryPaths, [["essences", "corrupted"]]);
+      assert.deepEqual(additive.itemIds, []);
+      assert.equal(additive.excludedItemIds, undefined);
+    }
+  }
+});
+
+test("分类树最小代价 DP：跨层级自动合并与防止大子类爆排除项", () => {
+  // 1) 玩法共 195 项，散选其中 194 项 → 自动折叠为 ["gameplay"] + 排除 1 项（代价 2）。
+  const gameplay = [...catalog.pickerIdsByCategoryPath.get("gameplay")];
+  const dropOne = gameplay[0];
+  const almostGameplay = ruleTarget.normalizeRuleTargetSelection(
+    { itemIds: gameplay.filter((id) => id !== dropOne) },
+    catalog,
+  );
+  assert.deepEqual(almostGameplay.categoryPaths, [["gameplay"]]);
+  assert.deepEqual(almostGameplay.itemIds, []);
+  assert.deepEqual(almostGameplay.excludedItemIds, [dropOne]);
+
+  // 2) 精髓整选后取消整个「污染精髓」（6 项）→ 拆成其余子分类，不把 6 项塞进 excludedItemIds。
+  let essencesWithoutCorrupted = toggleTargetCategory({ itemIds: [] }, ["essences"], true, catalog);
+  essencesWithoutCorrupted = toggleTargetCategory(
+    essencesWithoutCorrupted,
+    ["essences", "corrupted"],
+    false,
+    catalog,
+  );
+  assert.equal(essencesWithoutCorrupted.excludedItemIds, undefined);
+  assert.ok(
+    essencesWithoutCorrupted.categoryPaths.every((p) => p.join("/") !== "essences/corrupted"),
+    "不应再包含污染精髓",
+  );
+
+  // 3) 单物品叶分类不强行升为分类标签；单子分类父节点零新增排除时向上合并。
+  const singleLeaf = toggleTargetItem({ itemIds: [] }, "kulemak-s-invitation", catalog);
+  assert.equal(singleLeaf.categoryPaths, undefined);
+  assert.deepEqual(singleLeaf.itemIds, ["kulemak-s-invitation"]);
+
+  const conquerors = toggleTargetCategory({ itemIds: [] }, ["gameplay", "conquerors", "currency"], true, catalog);
+  assert.deepEqual(conquerors.categoryPaths, [["gameplay", "conquerors"]]);
+});
