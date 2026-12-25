@@ -160,8 +160,13 @@ func TestManifestRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.cachedBody = manifestBytes
-	srv.cachedAt = srv.now()
+	srv.manifests["stable"] = &cachedManifest{
+		Channel:   "stable",
+		Available: true,
+		Manifest:  updateManifest{Version: "0.7.2"},
+		Body:      manifestBytes,
+		FetchedAt: srv.now(),
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/latest.json", nil)
 	rec := httptest.NewRecorder()
@@ -189,8 +194,13 @@ func TestMetricsExpositionIsolationAndPersistence(t *testing.T) {
 	srv := newServer(cfg)
 	now := time.Unix(1700000000, 0).UTC()
 	srv.now = func() time.Time { return now }
-	srv.cachedBody = []byte(`{"version":"0.7.4","platforms":{}}`)
-	srv.cachedAt = now
+	srv.manifests["stable"] = &cachedManifest{
+		Channel:   "stable",
+		Available: true,
+		Manifest:  updateManifest{Version: "0.7.4"},
+		Body:      []byte(`{"version":"0.7.4","platforms":{}}`),
+		FetchedAt: now,
+	}
 
 	publicHandler := srv.routes()
 	metricsHandler := srv.metricsRoutes()
