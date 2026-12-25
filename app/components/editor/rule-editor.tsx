@@ -2,12 +2,13 @@
 
 import { useId } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { Check, ChevronDown, PackageSearch, Share2, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Layers, PackageSearch, Share2, Trash2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
-import { itemLabel } from "../../../lib/catalog";
-import { FILTER_ITEMS_BY_ID } from "../../../lib/data";
+import { groupName, itemLabel } from "../../../lib/catalog";
+import { getCatalog, profileGameVersion } from "../../../lib/data";
 import { PRICE_UNITS, formatPrice, toExalted } from "../../../lib/pricing";
+import { clearTargetSelection, removeTargetCategory, summarizeRuleTarget, toggleTargetItem, type CategoryChipSummary } from "../../../lib/rule-target";
 import type { BaseFilter, EffectPreset, FilterRule, MarketSnapshot, PriceCurrency, PricePoint } from "../../../lib/types";
 import { useI18n } from "../../hooks/use-i18n";
 import { useAppStore } from "../../state/store";
@@ -22,23 +23,81 @@ import { Tooltip } from "../ui/tooltip";
 import { CopyPasteButtons } from "./copy-paste-buttons";
 import { EffectSection } from "./effect-section";
 
-/** 物品条件里最多直接展示多少个已选物品，其余折叠成数量。 */
+/** 物品条件里最多直接展示多少枚标签（优先展示整选分类，再展示散选物品），其余折叠成数量。 */
 const CHIPS_LIMIT = 8;
 
-function ItemChips({ ids, onRemove }: { ids: string[]; onRemove: (id: string) => void }) {
+function ItemChips({
+  categories,
+  extraIds,
+  gameVersion,
+  onRemoveCategory,
+  onRemoveItem,
+}: {
+  categories: CategoryChipSummary[];
+  extraIds: string[];
+  gameVersion: string;
+  onRemoveCategory: (path: string[]) => void;
+  onRemoveItem: (id: string) => void;
+}) {
   const { t, catalogLocale } = useI18n();
+  const catalog = getCatalog(gameVersion);
+  const shownCategories = categories.slice(0, CHIPS_LIMIT);
+  const remainingSlots = Math.max(0, CHIPS_LIMIT - shownCategories.length);
+  const shownExtras = extraIds.slice(0, remainingSlots);
+  const hiddenCount = (categories.length - shownCategories.length) + (extraIds.length - shownExtras.length);
+
   return (
     <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t("editor.rule.selectedItemsAria")}>
-      {ids.slice(0, CHIPS_LIMIT).map((id) => {
-        const item = FILTER_ITEMS_BY_ID.get(id);
+      {shownCategories.map((cat) => {
+        const name = groupName(cat.path, catalogLocale, gameVersion);
+        const label = cat.excludedCount > 0
+          ? t("editor.rule.categoryExcluded", { name, count: cat.excludedCount })
+          : t("editor.rule.categoryAll", { name });
+        const excludedPreview = cat.excludedCount > 0
+          ? cat.excludedIds
+            .slice(0, 6)
+            .map((id) => {
+              const item = catalog.filterItemsById.get(id);
+              return item ? itemLabel(item, catalogLocale) : id;
+            })
+            .join("、") + (cat.excludedIds.length > 6 ? "…" : "")
+          : "";
+        const chip = (
+          <Chip
+            key={`cat:${cat.key}`}
+            tone="gold"
+            className="max-w-60 border-gold/60 bg-gold/12 whitespace-nowrap"
+            onRemove={() => onRemoveCategory(cat.path)}
+            removeLabel={t("editor.rule.removeItem", { label })}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <Layers aria-hidden="true" className="size-3 shrink-0 text-gold-bright" />
+              <span className="min-w-0 truncate">{label}</span>
+            </span>
+          </Chip>
+        );
+        return excludedPreview ? (
+          <Tooltip key={`cat:${cat.key}`} label={excludedPreview}>
+            <span className="inline-flex">{chip}</span>
+          </Tooltip>
+        ) : chip;
+      })}
+      {shownExtras.map((id) => {
+        const item = catalog.filterItemsById.get(id);
         const label = item ? itemLabel(item, catalogLocale) : id;
         return (
-          <Chip key={id} tone="gold" className="max-w-56" onRemove={() => onRemove(id)} removeLabel={t("editor.rule.removeItem", { label })}>
-            {label}
+          <Chip
+            key={id}
+            tone="gold"
+            className="max-w-56 whitespace-nowrap"
+            onRemove={() => onRemoveItem(id)}
+            removeLabel={t("editor.rule.removeItem", { label })}
+          >
+            <span className="min-w-0 truncate">{label}</span>
           </Chip>
         );
       })}
-      {ids.length > CHIPS_LIMIT && <Chip>{t("editor.rule.moreChip", { count: ids.length - CHIPS_LIMIT })}</Chip>}
+      {hiddenCount > 0 && <Chip className="whitespace-nowrap">{t("editor.rule.moreChip", { count: hiddenCount })}</Chip>}
     </div>
   );
 }
@@ -160,9 +219,12 @@ export function RuleEditor({
   const { t } = useI18n();
   const openPicker = useAppStore((state) => state.openPicker);
   const copySingleRuleCode = useAppStore((state) => state.copySingleRuleCode);
+  const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
+  const catalog = getCatalog(gameVersion);
   const conditionId = useId();
 
-  const hasItems = rule.target.itemIds.length > 0;
+  const selection = summarizeRuleTarget(rule.target, catalog);
+  const hasItems = selection.totalCount > 0;
   const hasPrice = Boolean(rule.target.range?.min || rule.target.range?.max);
   const itemConditionOn = rule.target.itemEnabled !== false && hasItems;
   const priceConditionOn = rule.target.priceEnabled !== false && hasPrice;
@@ -268,18 +330,21 @@ export function RuleEditor({
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button size="sm" variant={hasItems ? "secondary" : "primary"} onClick={() => openPicker("rule")}>
                   <PackageSearch aria-hidden="true" />
-                  {hasItems ? t("editor.rule.selectedCount", { count: rule.target.itemIds.length }) : t("editor.rule.selectItems")}
+                  {hasItems ? t("editor.rule.selectedCount", { count: selection.totalCount }) : t("editor.rule.selectItems")}
                 </Button>
                 {hasItems && (
-                  <Button size="sm" variant="ghost" onClick={() => editTarget({ itemIds: [] })}>
+                  <Button size="sm" variant="ghost" onClick={() => onChange({ target: clearTargetSelection(rule.target) })}>
                     {t("editor.rule.clear")}
                   </Button>
                 )}
               </div>
               {hasItems && (
                 <ItemChips
-                  ids={rule.target.itemIds}
-                  onRemove={(id) => editTarget({ itemIds: rule.target.itemIds.filter((entry) => entry !== id) })}
+                  categories={selection.categories}
+                  extraIds={selection.extraItemIds}
+                  gameVersion={gameVersion}
+                  onRemoveCategory={(path) => onChange({ target: removeTargetCategory(rule.target, path, catalog) })}
+                  onRemoveItem={(id) => onChange({ target: toggleTargetItem(rule.target, id, catalog) })}
                 />
               )}
             </div>

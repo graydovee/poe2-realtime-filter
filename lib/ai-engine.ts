@@ -6,6 +6,7 @@ import { AI_ENGINE_TEXT as T } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, isUiLocale, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
 import { DROP_KEYS, rarityInterval, supportsDropField } from "./drop-conditions";
 import { displayPrice, itemPrice, marketSource, toDivines, toExalted } from "./pricing";
+import { normalizeRuleTargetSelection } from "./rule-target";
 import { restoreConditions, type StoredConditions } from "./saved-conditions";
 import { STASH_SEARCH_LIMIT, buildRegex } from "./stash-regex";
 import { REGEX_ITEMS, STASH_REGEX_DATA, getRegexDomainLabel, getRegexItemLabel, regexLocale, type RegexItem, type RegexLocale } from "./stash-regex-data";
@@ -436,14 +437,19 @@ export function expandRuleCategories(input: { rule: Record<string, unknown>; lea
     return { rule, expandedCount: 0, skippedUnsupportedCount: 0, skippedSample: [] as string[] };
   }
   const targetObj = target as Record<string, unknown>;
-  const explicitPaths = Array.isArray(targetObj.categoryPaths)
-    ? targetObj.categoryPaths.filter((p): p is string => typeof p === "string" && Boolean(p.trim()))
-    : [];
+  const rawCategoryPaths = Array.isArray(targetObj.categoryPaths) ? targetObj.categoryPaths : [];
+  const explicitStringPaths = rawCategoryPaths.filter((p): p is string => typeof p === "string" && Boolean(p.trim()));
+  const explicitStructuredPaths = rawCategoryPaths
+    .filter((p): p is string[] => Array.isArray(p) && p.length > 0 && p.every((s) => typeof s === "string" && Boolean(s.trim())))
+    .map((p) => p.join("/"));
   const excludePaths = Array.isArray(targetObj.excludeCategoryPaths)
     ? targetObj.excludeCategoryPaths.filter((p): p is string => typeof p === "string" && Boolean(p.trim()))
     : [];
   const rawItemIds = Array.isArray(targetObj.itemIds)
     ? targetObj.itemIds.filter((id): id is string => typeof id === "string" && Boolean(id.trim()))
+    : [];
+  const rawExcludedItemIds = Array.isArray(targetObj.excludedItemIds)
+    ? targetObj.excludedItemIds.filter((id): id is string => typeof id === "string" && Boolean(id.trim()))
     : [];
 
   const keptIds: string[] = [];
@@ -458,7 +464,7 @@ export function expandRuleCategories(input: { rule: Record<string, unknown>; lea
     }
   }
 
-  const allPaths = [...explicitPaths, ...inferredPaths];
+  const allPaths = [...explicitStringPaths, ...explicitStructuredPaths, ...inferredPaths];
   delete targetObj.categoryPaths;
   delete targetObj.excludeCategoryPaths;
 
@@ -476,11 +482,23 @@ export function expandRuleCategories(input: { rule: Record<string, unknown>; lea
     locale: input.locale,
     uiLocale: input.uiLocale,
   });
-  const merged = [...new Set([...keptIds, ...expanded.itemIds])];
+  const excludedSet = new Set(rawExcludedItemIds);
+  const merged = [...new Set([...keptIds, ...expanded.itemIds])].filter((id) => !excludedSet.has(id));
   if (merged.length > 2000) {
     throw new Error(T.expandedCategoryTooMany(merged.length, resolveUiLocale(input.uiLocale)));
   }
-  targetObj.itemIds = merged;
+  const normalized = normalizeRuleTargetSelection(
+    {
+      itemIds: merged,
+      ...(targetObj.itemEnabled === false ? { itemEnabled: false } : {}),
+    },
+    catalog,
+    { collapseFullCategories: true },
+  );
+  targetObj.itemIds = normalized.itemIds;
+  if (normalized.categoryPaths?.length) targetObj.categoryPaths = normalized.categoryPaths;
+  if (normalized.excludedItemIds?.length) targetObj.excludedItemIds = normalized.excludedItemIds;
+  else delete targetObj.excludedItemIds;
   if (targetObj.itemEnabled === undefined && merged.length > 0) {
     targetObj.itemEnabled = true;
   }

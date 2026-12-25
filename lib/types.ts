@@ -131,8 +131,13 @@ export type DropConditions = Partial<Record<DropField, DropNumber>> & { rarity?:
 
 /** 同时启用的物品、单件价格和掉落条件取交集。 */
 export type RuleTarget = {
+  /** 散选物品 ID（不含已被 categoryPaths 覆盖的物品）。 */
   itemIds: string[];
-  /** 关闭时忽略 itemIds（保留已选内容）。 */
+  /** 整选的分类路径（最简规范集合，例如 [["currency"], ["essences"]]）。 */
+  categoryPaths?: string[][];
+  /** 从整选分类中排除的个别物品 ID（仅保留位于 categoryPaths 内的项）。 */
+  excludedItemIds?: string[];
+  /** 关闭时忽略物品选择条件（保留已选内容）。 */
   itemEnabled?: boolean;
   range?: PriceRange;
   /** 关闭时忽略 range（保留区间内容）。 */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-import { DEFAULT_PROFILE, cleanup, data, engine, generateOnBase, itemLabel, makeRule, ruleBlocks, snapshot, validateProfile, withPrice } from "./helpers.mjs";
+import { DEFAULT_PROFILE, cleanup, data, engine, generateOnBase, itemLabel, makeRule, ruleBlocks, ruleTarget, snapshot, validateProfile, withPrice } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -33,9 +33,11 @@ test("整类条目不是可选物品", () => {
   assert.equal(itemLabel(data.FILTER_ITEMS_BY_ID.get("class-quest-items"), "cn"), "任务物品");
   for (const item of data.PICKER_ITEMS) assert.ok(!itemLabel(item, "cn").includes("整类"), item.id);
   // 默认价格档覆盖全部玩法分类（包含探险日志），不包含其他分类下的任务物品。
+  const catalog = data.getCatalog();
   for (const rule of DEFAULT_PROFILE.rules) {
-    assert.ok(rule.target.itemIds.includes("class-expedition-logbook"), rule.id);
-    assert.ok(!rule.target.itemIds.includes("class-quest-items"), rule.id);
+    const resolved = ruleTarget.resolveRuleItemIds(rule.target, catalog);
+    assert.ok(resolved.includes("class-expedition-logbook"), rule.id);
+    assert.ok(!resolved.includes("class-quest-items"), rule.id);
   }
 });
 

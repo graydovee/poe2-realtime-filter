@@ -17,6 +17,7 @@ import { useAppStore } from "../state/store";
 import { CopyPasteButtons } from "./editor/copy-paste-buttons";
 import { Button } from "./ui/button";
 import { Disclosure } from "./ui/collapsible";
+import { applyTargetItemsDelta, resolveRuleItemIds } from "../../lib/rule-target";
 import { Input } from "./ui/input";
 import { Select } from "./ui/select";
 import { Switch } from "./ui/switch";
@@ -33,9 +34,10 @@ export function DropConditionsEditor({
   const gameVersion = useAppStore((state) => profileGameVersion(state.profile));
   const catalog = getCatalog(gameVersion);
   const drop = rule.target.dropConditions ?? {};
+  const resolvedItemIds = resolveRuleItemIds(rule.target, catalog);
   const issue = dropConditionsIssue(rule, gameVersion, locale);
   const invalidStackIds = drop.stackSize?.enabled
-    ? rule.target.itemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
+    ? resolvedItemIds.filter((id) => !catalog.filterItemsById.get(id)?.stackable)
     : [];
 
   function update(patch: DropConditions) {
@@ -49,8 +51,8 @@ export function DropConditionsEditor({
     const bounds = setting?.bounds.length ? setting.bounds : [{ op: ">=" as const, value: 1 }];
     const setNumber = (next: DropNumber) => update({ [field]: next });
     const allSupported =
-      rule.target.itemIds.length > 0 &&
-      rule.target.itemIds.every((id) => {
+      resolvedItemIds.length > 0 &&
+      resolvedItemIds.every((id) => {
         const item = catalog.filterItemsById.get(id);
         return item && supportsDropField(item, field, catalog.equipmentClasses);
       });
@@ -100,7 +102,7 @@ export function DropConditionsEditor({
               </Button>
             )}
             {field === "stackSize" && allSupported && (
-              <span className="text-xs text-ink-muted">{t("editor.drop.sharedStack", { count: rule.target.itemIds.length })}</span>
+              <span className="text-xs text-ink-muted">{t("editor.drop.sharedStack", { count: resolvedItemIds.length })}</span>
             )}
           </div>
         )}
@@ -154,7 +156,7 @@ export function DropConditionsEditor({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => onChange({ itemIds: rule.target.itemIds.filter((id) => !invalidStackIds.includes(id)) })}
+          onClick={() => onChange(applyTargetItemsDelta(rule.target, invalidStackIds, false, catalog))}
         >
           {t("editor.drop.removeNonStackable", { count: invalidStackIds.length })}
         </Button>

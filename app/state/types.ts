@@ -107,7 +107,7 @@ export type PackageImport = {
   baseDecisions: Record<number, BaseDecision>;
 };
 
-export type ItemPickerToggle = { ids: string[]; checked: boolean; label: string; key: string };
+export type ItemPickerToggle = { ids: string[]; checked: boolean; label: string; key: string; categoryPath?: string[] };
 
 /** 生成预览的返回结构（后端 `preview` 命令）。 */
 export type Generated = {

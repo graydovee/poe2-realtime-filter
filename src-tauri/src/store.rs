@@ -1791,7 +1791,7 @@ mod tests {
         // Export has no effect on the stored scheme or its local IDs.
         assert_eq!(
             scheme.profile["rules"][0]["target"]["itemIds"],
-            json!(["divine-orb", "chaos-orb", "divine-orb"])
+            json!(["divine-orb", "chaos-orb"])
         );
         assert_eq!(
             scheme.profile["rules"][1]["id"],

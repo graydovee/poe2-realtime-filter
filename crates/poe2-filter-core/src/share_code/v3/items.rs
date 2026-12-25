@@ -37,6 +37,95 @@ const GROUP_SPARSE: usize = 3;
 
 const PRICED_ROOTS: [usize; 5] = [6, 7, 8, 9, 10];
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum EncodedSelection {
+    Flat(Vec<Address>),
+    Structured {
+        categories: Vec<Vec<usize>>,
+        plus: Vec<Address>,
+        minus: Vec<Address>,
+    },
+}
+
+pub(crate) struct DecodedItemSet<'a> {
+    pub(crate) flat: Vec<&'a str>,
+    pub(crate) category_paths: Vec<Vec<String>>,
+    pub(crate) extra_items: Vec<&'a str>,
+    pub(crate) excluded_items: Vec<&'a str>,
+}
+
+pub(crate) fn encode_selection(selection: &EncodedSelection, catalog: &Catalog) -> Result<Vec<u8>> {
+    match selection {
+        EncodedSelection::Flat(slots) => encode_item_set(slots, catalog),
+        EncodedSelection::Structured {
+            categories,
+            plus,
+            minus,
+        } => {
+            if categories.is_empty() && plus.is_empty() {
+                return Ok(vec![MODE_EMPTY]);
+            }
+            let mut root_toggles = Vec::new();
+            let mut sub_toggles = Vec::new();
+            for path in categories {
+                if path.len() == 1 && path[0] < 16 {
+                    root_toggles.push(path[0]);
+                } else {
+                    sub_toggles.push(path.clone());
+                }
+            }
+            root_toggles.sort_unstable();
+            root_toggles.dedup();
+            sub_toggles.sort();
+            sub_toggles.dedup();
+
+            let is_priced5_base = catalog.tree.children.len() >= 11
+                && root_toggles.as_slice() == PRICED_ROOTS.as_slice();
+            if is_priced5_base && sub_toggles.is_empty() && plus.is_empty() && minus.is_empty() {
+                return Ok(vec![MODE_PRICED5_EXACT]);
+            }
+
+            let mut flags = FLAG_DIFF;
+            if is_priced5_base {
+                flags |= FLAG_PRICED5_BASE;
+            } else if !root_toggles.is_empty() {
+                flags |= FLAG_ROOT_MASK;
+            }
+            if !sub_toggles.is_empty() {
+                flags |= FLAG_SUB_PATHS;
+            }
+            if !plus.is_empty() {
+                flags |= FLAG_PLUS_ITEMS;
+            }
+            if !minus.is_empty() {
+                flags |= FLAG_MINUS_ITEMS;
+            }
+
+            let mut out = vec![flags];
+            if !is_priced5_base && !root_toggles.is_empty() {
+                let mut mask = 0u16;
+                for root in root_toggles {
+                    mask |= 1u16 << root;
+                }
+                out.extend_from_slice(&mask.to_le_bytes());
+            }
+            if !sub_toggles.is_empty() {
+                put_uint(&mut out, sub_toggles.len());
+                for path in &sub_toggles {
+                    write_sub_path(&mut out, path);
+                }
+            }
+            if !plus.is_empty() {
+                out.extend_from_slice(&encode_pairs(plus));
+            }
+            if !minus.is_empty() {
+                out.extend_from_slice(&encode_pairs(minus));
+            }
+            Ok(out)
+        }
+    }
+}
+
 pub(crate) fn canonical_addresses(item_ids: &[String], catalog: &Catalog) -> Result<Vec<Address>> {
     let mut slots = Vec::with_capacity(item_ids.len());
     for id in item_ids {
@@ -130,24 +219,39 @@ pub(crate) fn encode_item_set(slots: &[Address], catalog: &Catalog) -> Result<Ve
     Ok(out)
 }
 
-pub(crate) fn decode_item_set<'a>(
+pub(crate) fn decode_item_set_structured<'a>(
     reader: &mut Reader<'_>,
     catalog: &'a Catalog,
     cap: usize,
-) -> Result<Vec<&'a str>> {
+) -> Result<DecodedItemSet<'a>> {
     let flags = reader.take(1)?[0];
     if flags == MODE_EMPTY {
-        return Ok(Vec::new());
+        return Ok(DecodedItemSet {
+            flat: Vec::new(),
+            category_paths: Vec::new(),
+            extra_items: Vec::new(),
+            excluded_items: Vec::new(),
+        });
     }
     if flags == MODE_PRICED5_EXACT {
         if catalog.tree.children.len() < 11 {
             return Err(invalid());
         }
         let mut addresses = BTreeSet::new();
+        let mut category_paths = Vec::with_capacity(PRICED_ROOTS.len());
         for root in PRICED_ROOTS {
             collect_active_addresses(&catalog.tree.children[root], catalog, &mut addresses)?;
+            if let Ok(keys) = catalog.ordinal_path_to_keys(&[root]) {
+                category_paths.push(keys);
+            }
         }
-        return resolve_addresses(addresses, catalog, cap);
+        let flat = resolve_addresses(addresses, catalog, cap)?;
+        return Ok(DecodedItemSet {
+            flat,
+            category_paths,
+            extra_items: Vec::new(),
+            excluded_items: Vec::new(),
+        });
     }
     if flags & FLAG_DIFF == 0 || flags & 0x81 != 0 {
         return Err(invalid());
@@ -217,14 +321,75 @@ pub(crate) fn decode_item_set<'a>(
         &mut selected,
     )?;
 
-    for addr in plus {
+    for &addr in &plus {
         selected.insert(addr);
     }
     for addr in &minus {
         selected.remove(addr);
     }
 
-    resolve_addresses(selected, catalog, cap)
+    let flat = resolve_addresses(selected, catalog, cap)?;
+    let mut category_paths = Vec::new();
+    if !toggled_paths.is_empty() {
+        let mut ord_paths = Vec::new();
+        let mut walk_buf = Vec::new();
+        collect_effective_categories(
+            &catalog.tree,
+            &toggled_paths,
+            &mut walk_buf,
+            false,
+            &mut ord_paths,
+        );
+        for ord_path in ord_paths {
+            if let Ok(keys) = catalog.ordinal_path_to_keys(&ord_path) {
+                category_paths.push(keys);
+            }
+        }
+    }
+    let extra_items = if category_paths.is_empty() {
+        Vec::new()
+    } else {
+        resolve_addresses(plus, catalog, cap)?
+    };
+    let excluded_items = if category_paths.is_empty() {
+        Vec::new()
+    } else {
+        resolve_addresses(minus, catalog, cap)?
+    };
+
+    Ok(DecodedItemSet {
+        flat,
+        category_paths,
+        extra_items,
+        excluded_items,
+    })
+}
+
+fn collect_effective_categories(
+    node: &Node,
+    toggled: &HashSet<Vec<usize>>,
+    path: &mut Vec<usize>,
+    mut covered: bool,
+    out: &mut Vec<Vec<usize>>,
+) {
+    if !path.is_empty() && toggled.contains(path.as_slice()) {
+        covered = !covered;
+    }
+    if !path.is_empty() && covered && !has_toggled_descendant(path, toggled) {
+        out.push(path.clone());
+        return;
+    }
+    for (ordinal, child) in node.children.iter().enumerate() {
+        path.push(ordinal);
+        collect_effective_categories(child, toggled, path, covered, out);
+        path.pop();
+    }
+}
+
+fn has_toggled_descendant(prefix: &[usize], toggled: &HashSet<Vec<usize>>) -> bool {
+    toggled
+        .iter()
+        .any(|p| p.len() > prefix.len() && p.starts_with(prefix))
 }
 
 fn resolve_addresses<'a>(

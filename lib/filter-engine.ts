@@ -7,6 +7,7 @@ import { parseFilterBlocks, soundLine, tokenize, type FilterBlock, type ParsedFi
 import { FILTER_ENGINE_TEXT as T } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { marketSource, toExalted } from "./pricing";
+import { resolveRuleItemIds } from "./rule-target";
 import type {
   BaseOverlay,
   DropConditions,
@@ -165,8 +166,8 @@ function withinRange(exaltedValue: number | undefined, range: PriceRange | undef
 }
 
 /** 物品条件 / 价格条件各自可关闭；两个都关闭的规则不会命中任何物品。 */
-function conditionUse(rule: FilterRule) {
-  const itemIds = rule.target.itemIds ?? [];
+function conditionUse(rule: FilterRule, catalog: CatalogBundle) {
+  const itemIds = resolveRuleItemIds(rule.target, catalog);
   return {
     itemIds,
     useItems: rule.target.itemEnabled !== false && itemIds.length > 0,
@@ -175,14 +176,13 @@ function conditionUse(rule: FilterRule) {
 }
 
 /** 规则参与生成：启用了，并且物品条件或价格条件有一个在起作用。两个条件都没启用的规则按停用处理。 */
-function inEffect(rule: FilterRule) {
+function inEffect(rule: FilterRule, catalog: CatalogBundle) {
   if (!rule.enabled) return false;
-  const { useItems, usePrice } = conditionUse(rule);
+  const { useItems, usePrice } = conditionUse(rule, catalog);
   return useItems || usePrice;
 }
 
-function matches(rule: FilterRule, item: ItemDefinition, exaltedValue: number | undefined, snapshot: MarketSnapshot): boolean {
-  const { useItems, usePrice } = conditionUse(rule);
+function matches(rule: FilterRule, useItems: boolean, usePrice: boolean, exaltedValue: number | undefined, snapshot: MarketSnapshot): boolean {
   if (!useItems && !usePrice) return false;
   // 开启价格条件时只匹配有明确行情报价且落入区间的物品；无报价物品交给后续无价格规则或基础过滤器兜底。
   if (usePrice && !withinRange(exaltedValue, rule.target.range, snapshot)) return false;
@@ -714,7 +714,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
     : { ...FALLBACK_SNAPSHOT, league };
   const skipped = new Set(standalone ? [] : profile.skippedItemIds ?? []);
   const rawRules = profile.rules ?? [];
-  const rules = rawRules.filter(inEffect);
+  const rules = rawRules.filter((rule) => inEffect(rule, catalog));
 
   const overrides: string[] = [];
   const hidden: Array<{ item: ItemDefinition; exaltedValue?: number }> = [];
@@ -805,7 +805,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   const coveredRules: SafetyReport["coveredRules"] = [];
 
   for (const rule of rules) {
-    const { itemIds, useItems, usePrice } = conditionUse(rule);
+    const { itemIds, useItems, usePrice } = conditionUse(rule, catalog);
     // 没选物品时规则作用于整个目录，但整类条目只在被选中（或由全选换出来）时才生成规则。
     const selectedItems = useItems
       ? [...new Set(itemIds)].map((id) => catalog.filterItemsById.get(id)).filter((item): item is ItemDefinition => Boolean(item))
@@ -833,7 +833,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
       // 没登记的整类条目（Stackable Currency 等）不生成任何规则。
       if (item.matcher.class && !catalog.classMatchById.has(item.id)) continue;
       const exaltedValue = item.priceable ? exaltedValues.get(marketItemId(item)) : undefined;
-      if (!matches(rule, item, exaltedValue, snapshot)) continue;
+      if (!matches(rule, useItems, usePrice, exaltedValue, snapshot)) continue;
       eligibleCount += 1;
       const key = matchKey(item) ?? "";
       const prior = priorByBase.get(key) ?? [];
@@ -874,7 +874,7 @@ export function generateFilter(profile: FilterProfile, baseline: string | null, 
   }
 
   const defaultDisplay = standalone ? T.defaultDisplayStandalone(uiLocale) : T.defaultDisplayBase(uiLocale);
-  if (!rawRules.some(inEffect)) warnings.push(T.noEnabledRules(defaultDisplay, uiLocale));
+  if (!rawRules.some((rule) => inEffect(rule, catalog))) warnings.push(T.noEnabledRules(defaultDisplay, uiLocale));
   const unused = rules.filter((rule) => !applied.has(rule.id) && !coveredRules.some((entry) => entry.ruleId === rule.id)).map((rule) => rule.name);
   if (unused.length) warnings.push(T.unusedRules(unused, uiLocale));
   if (!snapshot.rates || snapshot.source === FALLBACK_SNAPSHOT.source) {

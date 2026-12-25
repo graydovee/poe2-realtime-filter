@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { baseStyles, blockFor, cleanup, data, DEFAULT_PROFILE, generateOnBase, inspectBaseFilter, makeRule, ruleBlocks, snapshot, validateProfile, withPrice } from './helpers.mjs';
+import { baseStyles, blockFor, cleanup, data, DEFAULT_PROFILE, generateOnBase, inspectBaseFilter, makeRule, ruleBlocks, ruleTarget, snapshot, validateProfile, withPrice } from './helpers.mjs';
 
 const { DEFAULT_EFFECT_ITEMS } = data;
 
@@ -247,8 +247,11 @@ test('new price tiers cover currency, uniques, gameplay, runes and essences, ski
   const pricedRoots = ['currency', 'uniques', 'gameplay', 'runes', 'essences'];
   const priced = data.PICKER_ITEMS.filter((item) => pricedRoots.includes(item.categoryPath[0]));
   const equipment = data.ITEM_CATALOG.find((item) => item.categoryPath[0] === 'equipment' && item.categoryPath[1] === 'one-hand' && item.priceable && !item.ambiguous);
+  const catalog = data.getCatalog();
   for (const rule of DEFAULT_PROFILE.rules) {
-    assert.deepEqual(rule.target.itemIds, priced.map((item) => item.id));
+    assert.deepEqual(rule.target.itemIds, []);
+    assert.deepEqual(rule.target.categoryPaths, pricedRoots.map((root) => [root]));
+    assert.deepEqual([...ruleTarget.resolveRuleItemIds(rule.target, catalog)].sort(), priced.map((item) => item.id).sort());
     assert.equal(rule.target.itemEnabled, true);
     assert.equal(rule.baselineEffectItemId, DEFAULT_EFFECT_ITEMS[rule.id]);
     assert.equal(rule.followBaseline, undefined);

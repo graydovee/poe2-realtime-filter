@@ -13,7 +13,8 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { itemLabel } from "../../../lib/catalog";
+import { groupName, itemLabel } from "../../../lib/catalog";
+import { resolveRuleItemIds } from "../../../lib/rule-target";
 import { cn } from "../../../lib/cn";
 import { getCatalog, profileGameVersion } from "../../../lib/data";
 import {
@@ -507,13 +508,15 @@ function ImportRuleCodeDialog() {
                 const checked = checkedSet.has(index);
                 const resolvedName = resolvedNames[index] ?? rule.name;
                 const renamed = checked && resolvedName !== rule.name;
-                const previewNames = rule.target.itemIds
-                  .slice(0, 6)
-                  .map((id) => {
+                const resolvedIds = resolveRuleItemIds(rule.target, catalog);
+                const catPreview = (rule.target.categoryPaths ?? []).map((p) => groupName(p, catalogLocale, catalog.version));
+                const previewNames = [
+                  ...catPreview,
+                  ...resolvedIds.slice(0, Math.max(0, 6 - catPreview.length)).map((id) => {
                     const entry = catalog.filterItemsById.get(id);
                     return entry ? itemLabel(entry, catalogLocale) : id;
-                  })
-                  .join("、");
+                  }),
+                ].join("、");
                 const effectDesc = rule.baselineEffectItemId
                   ? t("editor.effect.sourceItem", {
                       name: effectSourceLabel(rule.baselineEffectItemId, catalogLocale),
@@ -562,7 +565,7 @@ function ImportRuleCodeDialog() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-                          {rule.target.itemIds.length > 0 ? (
+                          {resolvedIds.length > 0 ? (
                             <Tooltip label={previewNames}>
                               <span className="underline decoration-dotted underline-offset-2">
                                 {ruleSummary(rule)}

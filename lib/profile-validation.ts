@@ -6,6 +6,7 @@ import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { mapIconShapes } from "./effect-labels";
 import { normalizeProfile } from "./profile";
+import { resolveRuleItemIds } from "./rule-target";
 import type { BaseOverlay, BuiltinSound, FilterProfile, FilterRule, PresetSound, PricePoint, RuleEffects, UnifiedSoundSettings } from "./types";
 
 export const MAX_UNIFIED_SOUNDS = 200;
@@ -36,6 +37,15 @@ function validateRule(rule:FilterRule,ids:Set<string>,catalog:CatalogBundle,l:Ui
  if(!rule.target||typeof rule.target!=='object')throw new Error(E.missingTargetItems(l));
  const itemIds=rule.target.itemIds;
  if(!Array.isArray(itemIds)||itemIds.length>2000||itemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error(E.invalidRuleItems(l));
+ const categoryPaths=rule.target.categoryPaths;
+ if(categoryPaths!==undefined){
+  if(!Array.isArray(categoryPaths)||categoryPaths.length>100||categoryPaths.some(path=>!Array.isArray(path)||!path.length||path.some(part=>typeof part!=='string'||!part)||!catalog.validCategoryPaths.has(path.join('/'))))throw new Error(E.invalidRuleItems(l));
+ }
+ const excludedItemIds=rule.target.excludedItemIds;
+ if(excludedItemIds!==undefined){
+  if(!Array.isArray(excludedItemIds)||excludedItemIds.length>2000||excludedItemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error(E.invalidRuleItems(l));
+ }
+ if(resolveRuleItemIds(rule.target,catalog).length>4000)throw new Error(E.invalidRuleItems(l));
  const range=rule.target.range;
  if(range){
   if(typeof range!=='object')throw new Error(E.invalidPriceRange(l));

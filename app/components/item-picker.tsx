@@ -8,6 +8,7 @@ import { canFollowBaselineItem } from "../../lib/baseline-effects";
 import { buildCatalogTree, catalogIcons, catalogItems, catalogNode, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "../../lib/catalog";
 import { cn } from "../../lib/cn";
 import { getCatalog, marketItemId, profileGameVersion } from "../../lib/data";
+import { applyTargetItemsDelta, clearTargetSelection, resolveRuleItemIds, toggleTargetCategory, toggleTargetItem } from "../../lib/rule-target";
 import { itemPrice, type CurrencyPoint } from "../../lib/pricing";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
@@ -210,8 +211,8 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
     });
   }
 
-  function toggle(items: ItemDefinition[], checked: boolean, label: string, key: string) {
-    onToggle?.({ ids: items.map((item) => item.id), checked, label, key });
+  function toggle(items: ItemDefinition[], checked: boolean, label: string, key: string, categoryPath?: string[]) {
+    onToggle?.({ ids: items.map((item) => item.id), checked, label, key, ...(categoryPath?.length ? { categoryPath } : {}) });
   }
 
   const virtualizer = useVirtualizer({
@@ -296,7 +297,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                   <Checkbox
                     aria-label={t("editor.picker.selectCategory", { name })}
                     checked={chosen === 0 ? false : chosen === total ? true : "indeterminate"}
-                    onCheckedChange={(checked) => toggle(catalogItems(node), checked === true, name, id)}
+                    onCheckedChange={(checked) => toggle(catalogItems(node), checked === true, name, id, node.path)}
                   />
                 )}
                 <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center">
@@ -366,12 +367,12 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
           <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1.5">
             {canBatch && <span className="mr-auto px-1 text-xs text-ink-muted">{t("editor.picker.selectedOfTotal", { selected: count(scope), total: scope.length })}</span>}
             {canBatch && (
-              <Button size="sm" variant="ghost" disabled={scope.length === count(scope)} onClick={() => toggle(scope, true, group, search ? "search" : path.join("/"))}>
+              <Button size="sm" variant="ghost" disabled={scope.length === count(scope)} onClick={() => toggle(scope, true, group, search ? "search" : path.join("/"), !search && path.length ? path : undefined)}>
                 {search ? t("editor.picker.selectAllSearch") : t("editor.picker.selectAllCategory")}
               </Button>
             )}
             {canBatch && (
-              <Button size="sm" variant="ghost" disabled={count(scope) === 0} onClick={() => toggle(scope, false, group, path.join("/"))}>
+              <Button size="sm" variant="ghost" disabled={count(scope) === 0} onClick={() => toggle(scope, false, group, path.join("/"), !search && path.length ? path : undefined)}>
                 {t("editor.picker.clearSelected")}
               </Button>
             )}
@@ -420,7 +421,7 @@ function ItemPicker({ itemIds, items: customItems, flat = false, market, onToggl
                       type="button"
                       aria-label={t("editor.picker.selectCategory", { name })}
                       aria-pressed={chosen === items.length ? true : chosen > 0 ? "mixed" : false}
-                      onClick={() => toggle(items, chosen !== items.length, name, child.path.join("/"))}
+                      onClick={() => toggle(items, chosen !== items.length, name, child.path.join("/"), child.path)}
                       className={cn(
                         "w-12 shrink-0 cursor-pointer border-l border-line text-xs transition-colors hover:bg-gold/10",
                         chosen ? "text-gold-bright" : "text-ink-muted",
@@ -583,23 +584,32 @@ export function ItemPickerDialog() {
 
   const rule = profile.rules.find((entry) => entry.id === activeRuleId) ?? profile.rules[0];
   if (!rule) return null;
+  const catalog = getCatalog(profileGameVersion(profile));
+  const resolvedRuleItemIds = resolveRuleItemIds(rule.target, catalog);
   return (
     <RuleItemPickerDialog
       rule={rule}
+      resolvedItemIds={resolvedRuleItemIds}
       onClose={closePicker}
-      onToggle={(toggle) =>
+      onToggle={(toggle) => {
+        const nextTarget = toggle.categoryPath?.length
+          ? toggleTargetCategory(rule.target, toggle.categoryPath, toggle.checked, catalog)
+          : toggle.ids.length === 1
+            ? toggleTargetItem(rule.target, toggle.ids[0], catalog)
+            : applyTargetItemsDelta(rule.target, toggle.ids, toggle.checked, catalog);
         updateRule(rule.id, {
-          target: { ...rule.target, itemIds: applyToggle(rule.target.itemIds, toggle), ...(toggle.checked ? { itemEnabled: true } : {}) },
-        })
-      }
-      onClear={() => updateRule(rule.id, { target: { ...rule.target, itemIds: [] } })}
+          target: { ...nextTarget, ...(toggle.checked ? { itemEnabled: true } : {}) },
+        });
+      }}
+      onClear={() => updateRule(rule.id, { target: clearTargetSelection(rule.target) })}
     />
   );
 }
 
 /** 为规则的物品条件选择物品。有行情报价的物品带着单件价格，按价值挑选时不用另查行情。 */
-function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
+function RuleItemPickerDialog({ rule, resolvedItemIds, onClose, onToggle, onClear }: {
   rule: FilterRule;
+  resolvedItemIds: string[];
   onClose: () => void;
   onToggle: (toggle: ItemPickerToggle) => void;
   onClear: () => void;
@@ -617,14 +627,14 @@ function RuleItemPickerDialog({ rule, onClose, onToggle, onClear }: {
       description={t("editor.picker.pickDesc", { name: rule.name })}
       footer={
         <>
-          <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.selectedFooter", { count: rule.target.itemIds.length })}</span>
+          <span className="mr-auto text-xs text-ink-muted">{t("editor.picker.selectedFooter", { count: resolvedItemIds.length })}</span>
           <Button variant="primary" onClick={onClose}>
             {t("editor.picker.done")}
           </Button>
         </>
       }
     >
-      <ItemPicker itemIds={rule.target.itemIds} market={selected} onToggle={onToggle} onClear={onClear} />
+      <ItemPicker itemIds={resolvedItemIds} market={selected} onToggle={onToggle} onClear={onClear} />
     </ConfirmDialog>
   );
 }

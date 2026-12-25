@@ -162,22 +162,9 @@ fn unified_sounds_custom_volume_overlays_and_continue_round_trip() {
 
 #[test]
 fn real_reported_poe2f2_decodes_and_upgrades_to_over_70_percent_shorter_poe2f3() {
-    fn canonicalize_item_orders(share: &mut Share) {
-        if let Some(sk) = share.profile["skippedItemIds"].as_array_mut() {
-            sk.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-        }
-        if let Some(rules) = share.profile["rules"].as_array_mut() {
-            for r in rules {
-                if let Some(items) = r["target"]["itemIds"].as_array_mut() {
-                    items.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-                }
-            }
-        }
-    }
-
     let v2_reported = "POE2F2.CAgCEAIYAiACZTZHbKI0AJDjwI3VeAUeuJPTH_fzxa-trc-LBjzC3YCnXRqZpj9ooDuY11zytSUxgy_kASiJKctbvfhRSXr4EDVFIQnJEMzMZkQ5SSaxywUIRfKcYG3Otv7Iqn6TRq29ACUt4Q_hS035XfUNPSsoRGAC07760nxevvlhHRF3RYe-nY_DvMCQw3-OsqTyLX5hAFKCMnJH9TlHkOuvGUkhwGbqALVRu8QDNh5EmUgwBlFREOYdxcjaQTteSdBnQbBERB54gGeOei18YM4NLif1XxtNECzxM2rXLGWGOcaYCZgIydAeD-1c7UyxMhoWBYEZammmzz_aiZiZIWeivt_a-ShFYCBDn_XV7sSYX3Fq-ywvsESwZ9Potx-2o5M66JfkIhSxSMUMMBB8EYpCUSxKJnMxQzaO8DabDQ";
-    let mut from_v2 = decode(v2_reported).unwrap().share;
-    let v3_code = encode(&from_v2).unwrap();
+    let from_v2 = decode(v2_reported).unwrap();
+    let v3_code = encode(&from_v2.share).unwrap();
     assert!(v3_code.starts_with("POE2F3"));
     assert!(v3_code.bytes().all(|b| b.is_ascii_alphanumeric()), "{v3_code}");
     assert!(
@@ -185,10 +172,72 @@ fn real_reported_poe2f2_decodes_and_upgrades_to_over_70_percent_shorter_poe2f3()
         "expected <= 125 chars, got {} ({v3_code})",
         v3_code.len()
     );
-    let mut from_v3 = decode(&v3_code).unwrap().share;
-    canonicalize_item_orders(&mut from_v2);
-    canonicalize_item_orders(&mut from_v3);
-    assert_eq!(from_v3, from_v2);
+    let from_v3 = decode(&v3_code).unwrap();
+    // 真实用户的 4 条价格档从 953 项自动还原为 5 大整选分类 + 1 项排除。
+    let r2 = &from_v3.share.profile["rules"][2]["target"];
+    assert!(r2["categoryPaths"].as_array().is_some_and(|a| !a.is_empty()));
+    assert_eq!(r2["excludedItemIds"].as_array().map(Vec::len), Some(1));
+
+    // 两份方案经同一 validate 管线规范化后，规则结构与生成的过滤器完全一致。
+    let mut norm_v2: Value =
+        crate::engine::call("validate", &from_v2.into_import().unwrap().profile).unwrap();
+    let mut norm_v3: Value =
+        crate::engine::call("validate", &from_v3.into_import().unwrap().profile).unwrap();
+    for p in [&mut norm_v2, &mut norm_v3] {
+        for (i, r) in p["rules"].as_array_mut().unwrap().iter_mut().enumerate() {
+            r["id"] = json!(format!("rule-{i}"));
+        }
+    }
+    let gen_v2: Value = crate::engine::call(
+        "generate",
+        &json!({ "profile": norm_v2, "baseline": null, "snapshot": null }),
+    )
+    .unwrap();
+    let gen_v3: Value = crate::engine::call(
+        "generate",
+        &json!({ "profile": norm_v3, "baseline": null, "snapshot": null }),
+    )
+    .unwrap();
+    assert_eq!(gen_v3["filterFile"], gen_v2["filterFile"]);
+}
+
+#[test]
+fn structured_category_paths_and_exclusions_round_trip_in_poe2f3() {
+    let share = Share {
+        name: "分类整选方案".into(),
+        description: String::new(),
+        profile: json!({
+            "schemaVersion": 3,
+            "gameVersion": "1.0.0",
+            "league": "Conquerors of Wraeclast",
+            "originalLeague": "Conquerors of Wraeclast",
+            "strictness": 2,
+            "style": "default",
+            "locale": "cn",
+            "rules": [{
+                "id": "r0000001",
+                "name": "精髓与雕像",
+                "enabled": true,
+                "hidden": false,
+                "target": {
+                    "itemIds": ["divine-orb"],
+                    "categoryPaths": [["essences"], ["runes", "idols"]],
+                    "excludedItemIds": ["bloodbound-essence"]
+                },
+                "effects": {}
+            }],
+            "skippedItemIds": [],
+            "overlays": [],
+            "editsEnabled": true
+        }),
+    };
+    let code = encode(&share).unwrap();
+    assert!(code.starts_with("POE2F3"));
+    let decoded = decode(&code).unwrap().share;
+    let target = &decoded.profile["rules"][0]["target"];
+    assert_eq!(target["categoryPaths"], json!([["runes", "idols"], ["essences"]]));
+    assert_eq!(target["itemIds"], json!(["divine-orb"]));
+    assert_eq!(target["excludedItemIds"], json!(["bloodbound-essence"]));
 }
 
 #[test]

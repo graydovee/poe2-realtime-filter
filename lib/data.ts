@@ -11,6 +11,7 @@ import { CLASS_ITEMS_BY_VERSION, ITEM_CLASS_NAMES_BY_VERSION, deriveCatalogView,
 import { STRICTNESS_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { ItemRenamesFile } from "./item-renames";
+import { buildCategoryPathIndex } from "./rule-target";
 import type { FilterRule, ItemDefinition, Locale, MarketSnapshot, Strictness } from "./types";
 import {
   CURRENT_GAME_VERSION,
@@ -109,6 +110,9 @@ export type CatalogBundle = {
   classOfItem: Map<string, ClassMatch>;
   classOnlyItems: ItemDefinition[];
   pickerItems: ItemDefinition[];
+  pickerIdsByCategoryPath: ReadonlyMap<string, readonly string[]>;
+  validCategoryPaths: ReadonlySet<string>;
+  patchAddedItemIds: readonly string[];
   uniques: ItemDefinition[];
   legacyItemAliases: ReadonlyMap<string, string>;
   retiredItemIds: ReadonlySet<string>;
@@ -128,16 +132,31 @@ function buildBundle(version: GameVersion): CatalogBundle {
       .flatMap((group) => Object.keys(group.slots))
       .filter((id) => !filterItemsById.has(id)),
   );
-  const pricedItemIds = view.pickerItems
-    .filter((item) => PRICED_ROOTS.has(item.categoryPath[0]))
-    .map((item) => item.id);
+  const { pickerIdsByCategoryPath, validCategoryPaths } = buildCategoryPathIndex(view.pickerItems);
+  const patchAddedItemIds: readonly string[] = version === "1.0.0"
+    ? [
+        "bloodbound-essence",
+        "essence-of-the-sanguar",
+        "bat-idol",
+        "base:enriched-crimson-amulet",
+        "base:enriched-bloodstone-amulet",
+      ].filter((id) => filterItemsById.has(id))
+    : [];
+  const defaultPricedCategories = [...PRICED_ROOTS]
+    .filter((root) => validCategoryPaths.has(root))
+    .map((root) => [root]);
   const defaultRules: FilterRule[] = (rulesData as { rules: FilterRule[] }).rules.map((rule) => ({
     id: rule.id,
     name: rule.name,
     enabled: true,
     hidden: false,
     baselineEffectItemId: legacyEffectItemId(rule.id),
-    target: { ...rule.target, itemIds: [...pricedItemIds], itemEnabled: true },
+    target: {
+      ...rule.target,
+      itemIds: [],
+      categoryPaths: defaultPricedCategories.map((path) => [...path]),
+      itemEnabled: true,
+    },
     effects: {},
   }));
   const catalogVersion: number = catalog.catalogVersion;
@@ -158,6 +177,9 @@ function buildBundle(version: GameVersion): CatalogBundle {
     classOfItem,
     classOnlyItems: view.classOnlyItems,
     pickerItems: view.pickerItems,
+    pickerIdsByCategoryPath,
+    validCategoryPaths,
+    patchAddedItemIds,
     uniques: view.uniques,
     legacyItemAliases: view.legacyItemAliases,
     retiredItemIds,

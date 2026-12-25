@@ -198,6 +198,8 @@
   },
   "rule": {
     "moreChip": "{{count}} more",
+    "categoryAll": "{{name}} · All",
+    "categoryExcluded": "{{name}} · Excl. {{count}}",
     "selectedItemsAria": "Selected items",
     "removeItem": "Remove {{label}}",
     "priceUnitAria": "{{label}}: {{unit}}",

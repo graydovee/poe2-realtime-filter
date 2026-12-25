@@ -198,6 +198,8 @@
   },
   "rule": {
     "moreChip": "另有 {{count}} 项",
+    "categoryAll": "{{name}} · 全部",
+    "categoryExcluded": "{{name}} · 排除 {{count}} 项",
     "selectedItemsAria": "已选物品",
     "removeItem": "移除 {{label}}",
     "priceUnitAria": "{{label}}：{{unit}}",

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
-import { catalogView, cleanup, data, newRuleId } from "./helpers.mjs";
+import { catalogView, cleanup, data, newRuleId, ruleTarget } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -81,7 +81,7 @@ test("桌面引擎的分享码目录与选择器及合法物品一致", async ()
   for (const node of nodes) {
     const path = ordinalPath(catalog.shareTree, node.path);
     const projected = shareNode(projection.tree, path);
-    assert.deepEqual(Object.keys(projected).sort(), ["children", "group"]);
+    assert.deepEqual(Object.keys(projected).sort(), ["children", "group", "key"]);
     assert.equal(projected.group, node.items.length ? projection.current[node.items[0].id][0] : null, node.path.join("/"));
     // 分类里每件物品的当前地址都在这个节点的整选范围内。
     const current = catalogItems(node).map(({ id }) => projection.current[id]);
@@ -96,10 +96,11 @@ test("默认价格档的物品正好是通货、传奇、玩法、符文、精�
   const nodeAt = (path) => shareNode(projection.tree, ordinalPath(catalog.shareTree, path));
   const pricedRoots = [["currency"], ["uniques"], ["gameplay"], ["runes"], ["essences"]];
   const picker = new Set(data.PICKER_ITEMS.map((item) => item.id));
+  const bundle = data.getCatalog();
   for (const rule of data.DEFAULT_RULES) {
     const selected = [...new Set(pricedRoots.flatMap((path) => selectedIds(projection, nodeAt(path))))]
       .filter((id) => picker.has(id));
-    assert.deepEqual([...selected].sort(), [...rule.target.itemIds].sort(), rule.id);
+    assert.deepEqual([...selected].sort(), [...ruleTarget.resolveRuleItemIds(rule.target, bundle)].sort(), rule.id);
   }
   // 分类重排后，新分类的分组号接在原有的分组之后。
   const paths = [["runes"], ["equipment", "one-hand"]];
@@ -359,9 +360,9 @@ test("数据校验要求同级序号连续、唯一，已有分类也必须保�
   const branch = shareEntry(0, { b: shareEntry(1), a: shareEntry(0) });
   const tree = { other: shareEntry(1), branch };
   const project = (ordinals) => projectShareCatalog(groups, selectable([]), ordinals);
-  assert.deepEqual(project(tree).tree, { group: null, children: [
-    { group: null, children: [{ group: 0, children: [] }, { group: 1, children: [] }] },
-    { group: 3, children: [] },
+  assert.deepEqual(project(tree).tree, { key: "", group: null, children: [
+    { key: "branch", group: null, children: [{ key: "a", group: 0, children: [] }, { key: "b", group: 1, children: [] }] },
+    { key: "other", group: 3, children: [] },
   ] });
   for (const invalid of [undefined, null, []]) assert.throws(() => project(invalid), /shareTree/);
   assert.throws(() => project({ ...tree, branch: { ordinal: 0 } }), /子分类记录/);
