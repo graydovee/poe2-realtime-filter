@@ -422,48 +422,26 @@ func (a *adminAuth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	var tokenData struct {
 		AccessToken string `json:"access_token"`
+		IDToken     string `json:"id_token"`
 		Error       string `json:"error"`
 	}
-	if err := json.Unmarshal(tokenRaw, &tokenData); err != nil || tokenData.AccessToken == "" {
-		http.Error(w, "OIDC response missing access_token", http.StatusUnauthorized)
+	if err := json.Unmarshal(tokenRaw, &tokenData); err != nil || (tokenData.IDToken == "" && tokenData.AccessToken == "") {
+		http.Error(w, "OIDC response missing token", http.StatusUnauthorized)
 		return
 	}
 
-	userReq, err := http.NewRequest(http.MethodGet, disc.UserinfoEndpoint, nil)
+	claims, err := a.extractUserClaims(disc, tokenData.IDToken, tokenData.AccessToken)
 	if err != nil {
-		http.Error(w, "failed to create userinfo request", http.StatusInternalServerError)
-		return
-	}
-	userReq.Header.Set("Authorization", "Bearer "+tokenData.AccessToken)
-	userReq.Header.Set("Accept", "application/json")
-
-	userResp, err := a.httpClient.Do(userReq)
-	if err != nil {
-		log.Printf("oidc userinfo error: %v", err)
-		http.Error(w, "OIDC userinfo request failed", http.StatusBadGateway)
-		return
-	}
-	defer userResp.Body.Close()
-
-	userRaw, err := io.ReadAll(io.LimitReader(userResp.Body, 1<<20))
-	if err != nil || userResp.StatusCode != http.StatusOK {
-		log.Printf("oidc userinfo HTTP %d: %s", userResp.StatusCode, strings.TrimSpace(string(userRaw)))
+		log.Printf("oidc claims error: %v", err)
 		http.Error(w, "OIDC userinfo failed", http.StatusUnauthorized)
-		return
-	}
-	var claims struct {
-		Sub               string `json:"sub"`
-		PreferredUsername string `json:"preferred_username"`
-		Name              string `json:"name"`
-		Email             string `json:"email"`
-	}
-	if err := json.Unmarshal(userRaw, &claims); err != nil {
-		http.Error(w, "invalid userinfo payload", http.StatusUnauthorized)
 		return
 	}
 	username := strings.TrimSpace(claims.PreferredUsername)
 	if username == "" {
 		username = strings.TrimSpace(claims.Name)
+	}
+	if username == "" {
+		username = strings.TrimSpace(claims.DisplayName)
 	}
 	if username == "" {
 		username = strings.TrimSpace(claims.Sub)
@@ -506,6 +484,103 @@ func (a *adminAuth) handleCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/admin", http.StatusFound)
+}
+
+type oidcUserClaims struct {
+	Iss               string `json:"iss"`
+	Sub               string `json:"sub"`
+	Aud               any    `json:"aud"`
+	Exp               int64  `json:"exp"`
+	PreferredUsername string `json:"preferred_username"`
+	Name              string `json:"name"`
+	DisplayName       string `json:"displayName"`
+	Email             string `json:"email"`
+}
+
+func audMatches(aud any, clientID string) bool {
+	if aud == nil || clientID == "" {
+		return false
+	}
+	switch v := aud.(type) {
+	case string:
+		return v == clientID
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok && s == clientID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *adminAuth) parseIDTokenClaims(idToken string) (oidcUserClaims, error) {
+	parts := strings.Split(idToken, ".")
+	if len(parts) < 2 {
+		return oidcUserClaims{}, errors.New("malformed id_token")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return oidcUserClaims{}, fmt.Errorf("decode id_token payload: %w", err)
+	}
+	var claims oidcUserClaims
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return oidcUserClaims{}, fmt.Errorf("unmarshal id_token payload: %w", err)
+	}
+	if strings.TrimRight(claims.Iss, "/") != a.oidcIssuer {
+		return oidcUserClaims{}, fmt.Errorf("id_token issuer mismatch: %q", claims.Iss)
+	}
+	if claims.Aud != nil && !audMatches(claims.Aud, a.oidcClientID) {
+		return oidcUserClaims{}, errors.New("id_token audience mismatch")
+	}
+	if claims.Exp > 0 && a.now().Unix() > claims.Exp+60 {
+		return oidcUserClaims{}, errors.New("id_token expired")
+	}
+	if strings.TrimSpace(claims.Sub) == "" {
+		return oidcUserClaims{}, errors.New("id_token missing sub")
+	}
+	return claims, nil
+}
+
+func (a *adminAuth) extractUserClaims(disc *oidcDiscovery, idToken, accessToken string) (oidcUserClaims, error) {
+	// 1. 优先使用经服务端直连 token endpoint 换回的 id_token（与 Casdoor 标准 OIDC 行为一致）
+	if strings.TrimSpace(idToken) != "" {
+		claims, err := a.parseIDTokenClaims(idToken)
+		if err == nil {
+			return claims, nil
+		}
+		log.Printf("parse id_token warning (falling back to userinfo): %v", err)
+	}
+
+	// 2. 回退到 userinfo_endpoint
+	if accessToken == "" || disc.UserinfoEndpoint == "" {
+		return oidcUserClaims{}, errors.New("missing id_token and userinfo fallback unavailable")
+	}
+	userReq, err := http.NewRequest(http.MethodGet, disc.UserinfoEndpoint, nil)
+	if err != nil {
+		return oidcUserClaims{}, err
+	}
+	userReq.Header.Set("Authorization", "Bearer "+accessToken)
+	userReq.Header.Set("Accept", "application/json")
+
+	userResp, err := a.httpClient.Do(userReq)
+	if err != nil {
+		return oidcUserClaims{}, fmt.Errorf("userinfo request failed: %w", err)
+	}
+	defer userResp.Body.Close()
+
+	userRaw, err := io.ReadAll(io.LimitReader(userResp.Body, 1<<20))
+	if err != nil {
+		return oidcUserClaims{}, err
+	}
+	if userResp.StatusCode != http.StatusOK {
+		return oidcUserClaims{}, fmt.Errorf("userinfo HTTP %d: %s", userResp.StatusCode, strings.TrimSpace(string(userRaw)))
+	}
+	var claims oidcUserClaims
+	if err := json.Unmarshal(userRaw, &claims); err != nil {
+		return oidcUserClaims{}, fmt.Errorf("invalid userinfo payload: %w", err)
+	}
+	return claims, nil
 }
 
 func (a *adminAuth) handleLogout(w http.ResponseWriter, r *http.Request) {

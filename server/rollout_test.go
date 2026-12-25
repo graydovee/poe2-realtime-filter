@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -329,5 +330,74 @@ func TestAdminOIDCFlow(t *testing.T) {
 	}
 	if !strings.Contains(stateRec.Body.String(), `"username":"graydove"`) {
 		t.Fatalf("unexpected admin state body: %s", stateRec.Body.String())
+	}
+}
+
+func TestAdminOIDCIDTokenWhenUserinfoUnavailable(t *testing.T) {
+	var idpURL string
+	now := time.Unix(1700000000, 0).UTC()
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(oidcDiscovery{
+				Issuer:                idpURL,
+				AuthorizationEndpoint: idpURL + "/login/oauth/authorize",
+				TokenEndpoint:         idpURL + "/api/login/oauth/access_token",
+				UserinfoEndpoint:      idpURL + "/api/userinfo",
+			})
+		case "/api/login/oauth/access_token":
+			hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+			payloadBytes, _ := json.Marshal(map[string]any{
+				"iss":                idpURL,
+				"sub":                "u-42",
+				"aud":                []string{"cid-test"},
+				"exp":                now.Add(time.Hour).Unix(),
+				"preferred_username": "graydove",
+				"displayName":        "Graydove",
+				"email":              "dev@example.com",
+			})
+			payload := base64.RawURLEncoding.EncodeToString(payloadBytes)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"access_token": "opaque-token",
+				"id_token":     hdr + "." + payload + ".sig",
+			})
+		case "/api/userinfo":
+			// 模拟 Casdoor userinfo 返回 401，验证应优先解析 id_token 不依赖 userinfo
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer idp.Close()
+	idpURL = idp.URL
+
+	cfg := testConfig()
+	cfg.OIDCIssuer = idpURL
+	cfg.OIDCClientID = "cid-test"
+	cfg.OIDCClientSecret = "csec-test"
+	cfg.OIDCRedirectURL = "https://poe2-filter.qaer.io/api/auth/callback"
+	srv := newServer(cfg)
+	srv.now = func() time.Time { return now }
+	srv.httpClient = idp.Client()
+	srv.auth.httpClient = idp.Client()
+	srv.manifests["stable"] = makeCached("stable", "0.7.6", now)
+	srv.manifests["rc"] = &cachedManifest{Channel: "rc", Available: false, FetchedAt: now}
+	srv.manifests["beta"] = &cachedManifest{Channel: "beta", Available: false, FetchedAt: now}
+	srv.manifests["alpha"] = &cachedManifest{Channel: "alpha", Available: false, FetchedAt: now}
+
+	handler := srv.routes()
+	loginRec := httptest.NewRecorder()
+	handler.ServeHTTP(loginRec, httptest.NewRequest(http.MethodGet, "/admin/login", nil))
+	loc, _ := url.Parse(loginRec.Header().Get("Location"))
+	state := loc.Query().Get("state")
+
+	cbReq := httptest.NewRequest(http.MethodGet, "/api/auth/callback?code=ok&state="+url.QueryEscape(state), nil)
+	for _, c := range loginRec.Result().Cookies() {
+		cbReq.AddCookie(c)
+	}
+	cbRec := httptest.NewRecorder()
+	handler.ServeHTTP(cbRec, cbReq)
+	if cbRec.Code != http.StatusFound || cbRec.Header().Get("Location") != "/admin" {
+		t.Fatalf("expected 302 to /admin using id_token, got %d (%s)", cbRec.Code, cbRec.Body.String())
 	}
 }
