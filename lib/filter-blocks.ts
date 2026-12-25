@@ -37,7 +37,8 @@ export function soundLine(sound: PresetSound, distinguishCustom: boolean): strin
     return sound.fallback ? `${soundLine(sound.fallback, distinguishCustom)}\n${alert}` : alert;
   }
   const name = (distinguishCustom && sound.type === "custom" ? "@poe2rf-custom/" : "") + sound.fileName;
-  return `\tCustomAlertSound ${quote(name)} 300`;
+  const volume = sound.type === "custom" && sound.volume !== undefined ? sound.volume : 300;
+  return `\tCustomAlertSound ${quote(name)} ${volume}`;
 }
 
 export type BlockPart =

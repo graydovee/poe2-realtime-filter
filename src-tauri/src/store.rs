@@ -1,5 +1,6 @@
 mod import;
 mod package;
+mod sound_pack;
 
 use crate::{
     base_filter::{self, BaseFilter, Baseline},
@@ -23,6 +24,7 @@ use uuid::Uuid;
 
 pub use import::{catalog_leagues, validate_replacement_league};
 pub use package::PackageDecisions;
+pub use sound_pack::ExportSoundPackInput;
 pub use poe2_filter_core::common::{
     digest, display_directory, scheme_description, scheme_name, valid_audio, valid_windows_name,
     write_file, Server, AUDIO_MAX,
@@ -82,6 +84,14 @@ impl Scheme {
     pub fn clear_status(&mut self) {
         self.status.clear();
         self.status_kind = None;
+    }
+
+    pub fn sound_names(&self) -> Vec<String> {
+        self.sounds.keys().cloned().collect()
+    }
+
+    pub fn sound_hashes(&self) -> &BTreeMap<String, String> {
+        &self.sounds
     }
 }
 
@@ -175,7 +185,10 @@ pub struct Edit {
     #[serde(default)]
     pub description: String,
     pub profile: Value,
+    #[serde(default)]
     pub sounds: BTreeMap<String, String>,
+    #[serde(default)]
+    pub retain_sounds: Option<Vec<String>>,
     pub base_filter_changed: Option<bool>,
 }
 
@@ -340,9 +353,9 @@ fn expand_filter(
 const BASE_SOUND_PREFIX: &str = "@poe2rf-baseline/";
 const CUSTOM_SOUND_PREFIX: &str = "@poe2rf-custom/";
 
-/// 方案里引用的自定义音效文件名，规则和修改都算。
+/// 方案里引用的自定义音效文件名，规则、基础规则修改和统一音效都算。
 fn sound_names(profile: &Value) -> BTreeSet<String> {
-    ["rules", "overlays"]
+    let rules_and_overlays = ["rules", "overlays"]
         .into_iter()
         .filter_map(|list| profile[list].as_array())
         .flatten()
@@ -352,8 +365,20 @@ fn sound_names(profile: &Value) -> BTreeSet<String> {
                 .then(|| sound["fileName"].as_str())
                 .flatten()
                 .map(str::to_owned)
-        })
-        .collect()
+        });
+    let unified = profile["unifiedSounds"]["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["muted"] != true)
+        .filter_map(|entry| {
+            let sound = &entry["sound"];
+            (sound["type"] == "custom")
+                .then(|| sound["fileName"].as_str())
+                .flatten()
+                .map(str::to_owned)
+        });
+    rules_and_overlays.chain(unified).collect()
 }
 
 fn paths_same(left: &str, right: &str) -> bool {
@@ -406,14 +431,27 @@ impl Store {
         profile: Value,
         sounds: BTreeMap<String, String>,
     ) -> Result<String> {
+        self.add_with_retained(library, raw_name, raw_description, profile, sounds, None)
+    }
+
+    pub fn add_with_retained(
+        &self,
+        library: &mut Library,
+        raw_name: &str,
+        raw_description: &str,
+        profile: Value,
+        sounds: BTreeMap<String, String>,
+        retain: Option<&[String]>,
+    ) -> Result<String> {
         let sounds = decode_sounds(sounds)?;
-        let scheme = self.prepare_scheme(
+        let scheme = self.prepare_scheme_with_retained(
             library,
             Uuid::new_v4().to_string(),
             raw_name,
             raw_description,
             profile,
             sounds,
+            retain,
         )?;
         let id = scheme.id.clone();
         library.schemes.push(scheme);
@@ -432,6 +470,29 @@ impl Store {
         profile: Value,
         sounds: BTreeMap<String, Vec<u8>>,
     ) -> Result<Scheme> {
+        let retain: Vec<String> = sounds.keys().cloned().collect();
+        self.prepare_scheme_with_retained(
+            library,
+            id,
+            raw_name,
+            raw_description,
+            profile,
+            sounds,
+            if retain.is_empty() { None } else { Some(&retain) },
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_scheme_with_retained(
+        &self,
+        library: &Library,
+        id: String,
+        raw_name: &str,
+        raw_description: &str,
+        profile: Value,
+        sounds: BTreeMap<String, Vec<u8>>,
+        retain: Option<&[String]>,
+    ) -> Result<Scheme> {
         let name = scheme_name(raw_name)?;
         let description = scheme_description(raw_description)?;
         let profile: Value = engine::call("validate", profile)?;
@@ -447,7 +508,7 @@ impl Store {
             sounds: BTreeMap::new(),
         };
         self.check_unique(library, scheme.server(), &scheme.name, None)?;
-        self.store_sound_bytes(&mut scheme, sounds)?;
+        self.store_sound_bytes_with_retained(&mut scheme, sounds, retain)?;
         Ok(scheme)
     }
 
@@ -518,12 +579,13 @@ impl Store {
     pub fn save(&self, library: &mut Library, edit: Edit, market: Option<Value>) -> Result<Saved> {
         let Some(id) = edit.id else {
             return self
-                .add(
+                .add_with_retained(
                     library,
                     &edit.name,
                     &edit.description,
                     edit.profile,
                     edit.sounds,
+                    edit.retain_sounds.as_deref(),
                 )
                 .map(|id| Saved {
                     id,
@@ -559,7 +621,7 @@ impl Store {
         }
         scheme.profile = profile;
         scheme.description = description;
-        self.store_sounds(scheme, edit.sounds)?;
+        self.store_sounds_with_retained(scheme, edit.sounds, edit.retain_sounds.as_deref())?;
         self.persist(library)?;
         let scheme = Self::get_mut(library, &id)?;
         if scheme.installed.is_none() {
@@ -747,8 +809,18 @@ impl Store {
             .collect()
     }
 
+    #[allow(dead_code)]
     fn store_sounds(&self, scheme: &mut Scheme, sounds: BTreeMap<String, String>) -> Result<()> {
         self.store_sound_bytes(scheme, decode_sounds(sounds)?)
+    }
+
+    fn store_sounds_with_retained(
+        &self,
+        scheme: &mut Scheme,
+        sounds: BTreeMap<String, String>,
+        retain: Option<&[String]>,
+    ) -> Result<()> {
+        self.store_sound_bytes_with_retained(scheme, decode_sounds(sounds)?, retain)
     }
 
     fn store_sound_bytes(
@@ -756,7 +828,30 @@ impl Store {
         scheme: &mut Scheme,
         sounds: BTreeMap<String, Vec<u8>>,
     ) -> Result<()> {
-        let names = sound_names(&scheme.profile);
+        self.store_sound_bytes_with_retained(scheme, sounds, None)
+    }
+
+    fn store_sound_bytes_with_retained(
+        &self,
+        scheme: &mut Scheme,
+        sounds: BTreeMap<String, Vec<u8>>,
+        retain: Option<&[String]>,
+    ) -> Result<()> {
+        let mut names = sound_names(&scheme.profile);
+        if let Some(retained) = retain {
+            for name in retained {
+                if !valid_audio(name) {
+                    return Err(format!("音效无效或超过 8 MB: {name}"));
+                }
+                names.insert(name.clone());
+            }
+            for name in sounds.keys() {
+                if !valid_audio(name) {
+                    return Err(format!("音效无效或超过 8 MB: {name}"));
+                }
+                names.insert(name.clone());
+            }
+        }
         scheme.sounds.retain(|name, _| names.contains(name));
         let mut total = 0;
         for (name, bytes) in sounds {
@@ -773,6 +868,15 @@ impl Store {
                 write_file(&path, &bytes, false)?;
             }
             scheme.sounds.insert(name, hash);
+        }
+        let mut stored_total = 0usize;
+        for hash in scheme.sounds.values() {
+            if let Ok(meta) = fs::metadata(self.root.join("sounds").join(hash)) {
+                stored_total = stored_total.saturating_add(meta.len() as usize);
+                if stored_total > AUDIO_TOTAL_MAX {
+                    return Err("单个音效最多 8 MB，合计最多 32 MB".into());
+                }
+            }
         }
         Ok(())
     }
@@ -1586,15 +1690,11 @@ mod tests {
         let library_path = store.root.join("library.json");
         let saved = fs::read(&library_path).unwrap();
         let count = library.schemes.len();
-        let (head, payload) = code.rsplit_once('.').unwrap();
-        let mut payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .decode(payload)
-            .unwrap();
-        payload[0] ^= 1;
-        let broken = format!(
-            "{head}.{}",
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
-        );
+        assert!(code.starts_with("POE2F3"));
+        let mut broken = code.clone();
+        let replacement = if broken.ends_with('0') { '1' } else { '0' };
+        broken.pop();
+        broken.push(replacement);
         assert!(store.import(&mut library, &broken, None).is_err());
         assert_eq!(library.schemes.len(), count);
         assert_eq!(fs::read(&library_path).unwrap(), saved);
@@ -1683,7 +1783,7 @@ mod tests {
         scheme.profile["rules"][0]["target"]["range"]["min"]["referenceItemId"] =
             json!("exalted-orb");
         let code = Store::share(scheme).unwrap();
-        assert!(code.starts_with("POE2F2."));
+        assert!(code.starts_with("POE2F3"));
         let shared = share_code::decode(&code).unwrap().share;
         assert!(shared.profile["rules"].as_array().unwrap().iter().all(|rule| rule.get("id").is_none()));
         assert_eq!(shared.profile["rules"][0]["baselineEffectItemId"], "exalted-orb");
@@ -1934,6 +2034,7 @@ mod tests {
                     description: String::new(),
                     profile: initial,
                     sounds: BTreeMap::new(),
+                    retain_sounds: None,
                     base_filter_changed: Some(false),
                 },
                 None,
@@ -2282,6 +2383,7 @@ mod tests {
             description: "  开荒期的\n方案  ".into(),
             profile: profile(&store),
             sounds: BTreeMap::new(),
+            retain_sounds: None,
         };
         let saved = store.save(&mut library, edit, None).unwrap();
         assert!(saved.regenerated);
@@ -2425,6 +2527,7 @@ mod tests {
             description: String::new(),
             profile,
             sounds: BTreeMap::new(),
+            retain_sounds: None,
         };
         let captured_at = |library: &Library| {
             Store::get(library, &id)
@@ -2518,6 +2621,7 @@ mod tests {
             description: String::new(),
             profile: draft(json!([show(42)])),
             sounds: BTreeMap::new(),
+            retain_sounds: None,
         };
         let saved = store.save(&mut library, fresh, None).unwrap();
         assert_ne!(saved.id, id);
@@ -2745,18 +2849,126 @@ mod tests {
     }
 
     #[test]
-    fn custom_sound_names_come_from_rules_and_edits() {
+    fn custom_sound_names_come_from_rules_edits_and_unified_sounds() {
         let profile = json!({
             "rules": [
                 {"effects": {"sound": {"type": "custom", "fileName": "a.ogg"}}},
                 {"effects": {"sound": {"type": "builtin", "id": 1, "volume": 100}}}
             ],
-            "overlays": [{"effects": {"sound": {"type": "custom", "fileName": "b.ogg"}}}]
+            "overlays": [{"effects": {"sound": {"type": "custom", "fileName": "b.ogg"}}}],
+            "unifiedSounds": {
+                "enabled": true,
+                "entries": [
+                    {"id": "u1", "enabled": true, "itemIds": ["divine-orb"], "sound": {"type": "custom", "fileName": "c.mp3", "volume": 240}},
+                    {"id": "u2", "enabled": true, "itemIds": ["scroll-of-wisdom"], "muted": true, "sound": {"type": "custom", "fileName": "ignored.mp3"}}
+                ]
+            }
         });
         assert_eq!(
             sound_names(&profile),
-            BTreeSet::from(["a.ogg".to_string(), "b.ogg".to_string()])
+            BTreeSet::from([
+                "a.ogg".to_string(),
+                "b.ogg".to_string(),
+                "c.mp3".to_string()
+            ])
         );
+    }
+
+    #[test]
+    fn retains_unassigned_sound_library_and_exports_stages_sound_pack() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = fixture(temp.path());
+        let mut library = store.load().unwrap();
+
+        let base_path = store.root.join("sounds_base.filter");
+        fs::create_dir_all(&store.root).unwrap();
+        fs::write(
+            &base_path,
+            "Show\n\tClass == \"Stackable Currency\"\n\tBaseType == \"Exalted Orb\"\n\tCustomAlertSound \"exalt_base.mp3\" 220\n",
+        )
+        .unwrap();
+        fs::write(store.root.join("exalt_base.mp3"), b"base exalt audio").unwrap();
+        let base = BaseFilter::from_file(&base_path).unwrap();
+
+        let inspected = store.inspect_base_sounds(&base, Some("Standard")).unwrap();
+        assert_eq!(inspected["files"].as_array().unwrap().len(), 1);
+        assert_eq!(inspected["files"][0]["fileName"], "exalt_base.mp3");
+        assert_eq!(inspected["currencyMappings"][0]["itemIds"], json!(["exalted-orb"]));
+        assert_eq!(inspected["currencyMappings"][0]["volume"], 220);
+
+        let mut draft = profile(&store);
+        draft["baseFilter"] = json!(base.clone());
+        draft["unifiedSounds"] = json!({
+            "enabled": true,
+            "entries": [{
+                "id": "u-div",
+                "enabled": true,
+                "itemIds": ["divine-orb"],
+                "sound": { "type": "custom", "fileName": "divine.mp3", "volume": 260 }
+            }]
+        });
+        let sounds = BTreeMap::from([
+            (
+                "divine.mp3".into(),
+                base64::engine::general_purpose::STANDARD.encode(b"divine audio"),
+            ),
+            (
+                "spare.ogg".into(),
+                base64::engine::general_purpose::STANDARD.encode(b"spare library audio"),
+            ),
+        ]);
+        let saved = store
+            .save(
+                &mut library,
+                Edit {
+                    id: None,
+                    name: "音效库方案".into(),
+                    description: String::new(),
+                    profile: draft.clone(),
+                    sounds,
+                    retain_sounds: Some(vec!["divine.mp3".into(), "spare.ogg".into()]),
+                    base_filter_changed: None,
+                },
+                None,
+            )
+            .unwrap();
+        let scheme = Store::get(&library, &saved.id).unwrap();
+        assert_eq!(
+            scheme.sound_names(),
+            vec!["divine.mp3".to_string(), "spare.ogg".to_string()]
+        );
+
+        let (pack_input, suggested) = store
+            .plan_sound_pack(ExportSoundPackInput {
+                scheme_id: Some(saved.id.clone()),
+                scheme_name: "音效库方案".into(),
+                title: Some("通货音效合集".into()),
+                base: Some(base),
+                league: Some("Standard".into()),
+                include_scheme_sounds: true,
+                include_base_sounds: true,
+                include_base_mappings: true,
+                unified_sounds: None,
+                draft_sounds: None,
+                scheme_sound_names: None,
+            })
+            .unwrap();
+        assert_eq!(suggested, "通货音效合集.zip");
+        assert_eq!(pack_input.files.len(), 3);
+        assert_eq!(pack_input.entries.len(), 2);
+
+        let pack_path = temp.path().join("pack.zip");
+        poe2_filter_core::sound_pack::pack_sound_pack_file(&pack_input, &pack_path, false)
+            .unwrap();
+
+        let recv_dir = tempfile::tempdir().unwrap();
+        let recv_store = fixture(recv_dir.path());
+        let staged = recv_store.stage_sound_pack(&pack_path).unwrap();
+        assert_eq!(staged["title"], "通货音效合集");
+        assert_eq!(staged["files"].as_array().unwrap().len(), 3);
+        let first_sha = staged["files"][0]["sha256"].as_str().unwrap();
+        let b64 = recv_store.read_staged_sound(first_sha).unwrap();
+        assert!(!b64.is_empty());
     }
 
     /// 一份带两种音效引用的基础过滤器，和一处改了显示、字号、音效的修改。

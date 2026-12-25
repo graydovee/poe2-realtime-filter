@@ -7,9 +7,17 @@ import { inspectBaseRules } from "../../lib/base-overlays";
 import { inspectBaseFilter } from "../../lib/baseline-effects";
 import type { AiConfigView, AiSession, AiToolTrace } from "../../lib/ai";
 import { groupName } from "../../lib/catalog";
-import type { Library } from "../../lib/desktop";
+import type {
+  BaseSoundInspection,
+  ExportSoundPackInput,
+  Library,
+  PickedSoundPack,
+  RuleCodeInspectItem,
+  RuleCodeInspection,
+} from "../../lib/desktop";
 import { DEFAULT_RULES, ITEM_CATALOG } from "../../lib/data";
 import { generateFilter } from "../../lib/filter-engine";
+import { newRuleId } from "../../lib/rule-id";
 import type { SavedConditions, SavedConditionsInput } from "../../lib/saved-conditions";
 import { DOWNLOAD_CANCELLED, reportDownloadProgress } from "../state/downloads";
 import { useAppStore } from "../state/store";
@@ -24,6 +32,7 @@ import type {
   GameServer,
   LeagueCatalog,
   MarketSnapshot,
+  UnifiedSoundSettings,
 } from "../../lib/types";
 
 type Args = Record<string, unknown>;
@@ -380,6 +389,186 @@ let sharedDescription = "";
 /** 演示里的下载是否被取消。 */
 let downloadStopped = false;
 
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function bytesToBase62(bytes: Uint8Array): string {
+  if (!bytes.length) return "";
+  let zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros += 1;
+  let num = 0n;
+  for (const byte of bytes) num = (num << 8n) | BigInt(byte);
+  const chars: string[] = [];
+  while (num > 0n) {
+    const rem = Number(num % 62n);
+    chars.push(BASE62[rem]);
+    num /= 62n;
+  }
+  for (let i = 0; i < zeros; i += 1) chars.push("0");
+  return chars.reverse().join("");
+}
+
+function base62ToBytes(text: string): Uint8Array {
+  if (!text) return new Uint8Array();
+  let zeros = 0;
+  while (zeros < text.length && text[zeros] === "0") zeros += 1;
+  let num = 0n;
+  for (let i = 0; i < text.length; i += 1) {
+    const idx = BASE62.indexOf(text[i]);
+    if (idx < 0) throw new Error("Invalid Base62 character");
+    num = num * 62n + BigInt(idx);
+  }
+  const rev: number[] = [];
+  while (num > 0n) {
+    rev.push(Number(num & 0xffn));
+    num >>= 8n;
+  }
+  const out = new Uint8Array(zeros + rev.length);
+  for (let i = 0; i < rev.length; i += 1) out[zeros + i] = rev[rev.length - 1 - i];
+  return out;
+}
+
+/** 生成一段短促可播放的 WAV 提示音（Base64），供浏览器演示模式下试听自定义音效和音效包。 */
+function makeMockWavBase64(freq = 660, durationMs = 140): string {
+  const sampleRate = 8000;
+  const samples = Math.floor((sampleRate * durationMs) / 1000);
+  const buffer = new ArrayBuffer(44 + samples * 2);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + samples * 2, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; i += 1) {
+    const envelope = Math.max(0, 1 - i / samples);
+    const val = Math.sin((2 * Math.PI * freq * i) / sampleRate) * envelope * 0.45;
+    view.setInt16(44 + i * 2, Math.round(val * 32767), true);
+  }
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+const DEFAULT_PRICED_MARKER = "__MOCK_DEFAULT_PRICED__";
+const DEFAULT_PRICED_IDS = DEFAULT_RULES[0]?.target.itemIds ?? [];
+const DEFAULT_PRICED_KEY = JSON.stringify(DEFAULT_PRICED_IDS);
+
+/** 演示模式下的暂存音效池（sha256 -> base64）及方案音效表（schemeId -> fileName -> sha256）。 */
+const mockStagedSounds: Record<string, string> = {
+  "a1b2c3d4divine00000000000000000000000000000000000000000000000001": makeMockWavBase64(880, 180),
+  "a1b2c3d4exalt000000000000000000000000000000000000000000000000002": makeMockWavBase64(660, 150),
+  "a1b2c3d4chaos000000000000000000000000000000000000000000000000003": makeMockWavBase64(520, 140),
+  "a1b2c3d4mirror00000000000000000000000000000000000000000000000004": makeMockWavBase64(1046, 220),
+};
+const mockSchemeSounds: Record<string, Record<string, string>> = {};
+
+let mockSoundPackCandidate: PickedSoundPack = {
+  fileName: "高辨识度通货音效包.zip",
+  title: "高辨识度通货音效包",
+  source: { schemeName: "崇高石开荒", baseFilterName: BASE.name },
+  files: [
+    { fileName: "divine_alert.wav", sha256: "a1b2c3d4divine00000000000000000000000000000000000000000000000001", size: 24_580, origin: "custom" },
+    { fileName: "exalt_alert.wav", sha256: "a1b2c3d4exalt000000000000000000000000000000000000000000000000002", size: 19_200, origin: "custom" },
+    { fileName: "chaos_alert.wav", sha256: "a1b2c3d4chaos000000000000000000000000000000000000000000000000003", size: 18_432, origin: "custom" },
+    { fileName: "mirror_fanfare.wav", sha256: "a1b2c3d4mirror00000000000000000000000000000000000000000000000004", size: 32_768, origin: "base" },
+  ],
+  totalBytes: 94_980,
+  entries: [
+    { enabled: true, itemIds: ["mirror-of-kalandra"], sound: { type: "custom", fileName: "mirror_fanfare.wav", volume: 300 } },
+    { enabled: true, itemIds: ["divine-orb"], sound: { type: "custom", fileName: "divine_alert.wav", volume: 300 } },
+    { enabled: true, itemIds: ["exalted-orb"], sound: { type: "custom", fileName: "exalt_alert.wav", volume: 260 } },
+    { enabled: true, itemIds: ["chaos-orb"], sound: { type: "custom", fileName: "chaos_alert.wav", volume: 250 } },
+  ],
+};
+
+function encodeMockRuleCode(rules: FilterRule[]): string {
+  const compact = rules.map((rule) => {
+    const copy = clone(rule);
+    delete (copy as Partial<FilterRule>).id;
+    if (JSON.stringify(copy.target.itemIds) === DEFAULT_PRICED_KEY) {
+      copy.target = { ...copy.target, itemIds: [DEFAULT_PRICED_MARKER] };
+    }
+    return copy;
+  });
+  const encoded = new TextEncoder().encode(JSON.stringify(compact));
+  return "POE2R1" + bytesToBase62(encoded);
+}
+
+function decodeMockRuleTokens(rawText: string, knownSounds: string[]): RuleCodeInspection {
+  const trimmed = rawText.trim();
+  if (!trimmed) throw new Error(i18n.t("editor.ruleCode.errEmpty"));
+  const tokenRegex = /(?:^|[^0-9A-Za-z])(POE2R1[0-9A-Za-z]+)/g;
+  const tokens: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = tokenRegex.exec(trimmed)) !== null) {
+    tokens.push(match[1]);
+  }
+  if (!tokens.length) {
+    if (/(?:^|[^0-9A-Za-z])POE2F[123]/.test(trimmed)) {
+      throw new Error(i18n.t("editor.ruleCode.errIsShareCode"));
+    }
+    throw new Error(i18n.t("editor.ruleCode.errInvalid"));
+  }
+  const knownSet = new Set(knownSounds);
+  const items: RuleCodeInspectItem[] = [];
+  const usedIds: string[] = [];
+  for (const token of tokens) {
+    const payload = token.slice("POE2R1".length);
+    let decoded: Array<Omit<FilterRule, "id">>;
+    try {
+      const json = new TextDecoder().decode(base62ToBytes(payload));
+      const parsed = JSON.parse(json) as unknown;
+      if (!Array.isArray(parsed) || !parsed.length) throw new Error("empty");
+      decoded = parsed as Array<Omit<FilterRule, "id">>;
+    } catch {
+      throw new Error(i18n.t("editor.ruleCode.errInvalid"));
+    }
+    for (const rawRule of decoded) {
+      const id = newRuleId(usedIds);
+      usedIds.push(id);
+      const itemIds =
+        rawRule.target?.itemIds?.length === 1 && rawRule.target.itemIds[0] === DEFAULT_PRICED_MARKER
+          ? [...DEFAULT_PRICED_IDS]
+          : [...(rawRule.target?.itemIds ?? [])];
+      const rule: FilterRule = {
+        ...rawRule,
+        id,
+        name: String(rawRule.name || i18n.t("editor.ruleList.namePlaceholder")),
+        enabled: rawRule.enabled !== false,
+        hidden: Boolean(rawRule.hidden),
+        target: { ...rawRule.target, itemIds },
+        effects: rawRule.effects ?? {},
+      };
+      let matchedSoundInStore: RuleCodeInspectItem["matchedSoundInStore"] = null;
+      let missingSound: RuleCodeInspectItem["missingSound"] = null;
+      if (!rule.baselineEffectItemId && rule.effects.sound?.type === "custom") {
+        const fileName = rule.effects.sound.fileName;
+        if (!knownSet.has(fileName)) {
+          const storeFound = Object.values(mockSchemeSounds).find((map) => map[fileName])?.[fileName];
+          if (storeFound) {
+            matchedSoundInStore = { fileName, sha256: storeFound };
+          } else {
+            missingSound = { fileName, fallback: { type: "builtin", id: 6, volume: rule.effects.sound.volume ?? 300 } };
+          }
+        }
+      }
+      items.push({ rule, matchedSoundInStore, missingSound });
+    }
+  }
+  return { catalogVersion: 2, ignored: 0, items };
+}
+
 const schemeById = (id: unknown) => library.schemes.find((entry) => entry.id === id);
 
 let longList: string | undefined;
@@ -544,9 +733,33 @@ const handlers: Record<string, Handler> = {
     return { ...generateFilter(profile, baseline, snapshot), market: snapshot };
   },
   scheme_save: ({ edit }) => {
-    const value = edit as { id: string | null; name: string; description: string; profile: FilterProfile; baseFilterChanged?: boolean };
+    const value = edit as {
+      id: string | null;
+      name: string;
+      description: string;
+      profile: FilterProfile;
+      sounds?: Record<string, string>;
+      retainSounds?: string[];
+      baseFilterChanged?: boolean;
+    };
     const existing = value.id ? schemeById(value.id) : undefined;
     const draft = clone(value.profile);
+    const persistSounds = (schemeId: string) => {
+      const table = { ...(mockSchemeSounds[schemeId] ?? {}) };
+      for (const [fileName, b64] of Object.entries(value.sounds ?? {})) {
+        const sha = `mocksha-${schemeId}-${fileName}`;
+        mockStagedSounds[sha] = b64;
+        table[fileName] = sha;
+      }
+      if (value.retainSounds) {
+        const keep = new Set([...value.retainSounds, ...Object.keys(value.sounds ?? {})]);
+        for (const key of Object.keys(table)) {
+          if (!keep.has(key)) delete table[key];
+        }
+      }
+      mockSchemeSounds[schemeId] = table;
+      return Object.keys(table);
+    };
     if (existing) {
       if (value.baseFilterChanged === false) {
         draft.baseFilter = existing.profile.baseFilter;
@@ -554,12 +767,23 @@ const handlers: Record<string, Handler> = {
       }
       existing.description = oneLine(value.description);
       existing.profile = draft;
+      existing.soundNames = persistSounds(existing.id);
       // 已安装的方案保存后马上重新生成，行情时间跟着更新。
       if (existing.installed) existing.installed.marketCapturedAt = new Date().toISOString();
       return { id: existing.id, regenerated: Boolean(existing.installed), error: null };
     }
     const id = `scheme-${nextId++}`;
-    library.schemes.push({ id, name: value.name, description: oneLine(value.description), profile: draft, autoRefresh: false, installed: null, status: "" });
+    const soundNames = persistSounds(id);
+    library.schemes.push({
+      id,
+      name: value.name,
+      description: oneLine(value.description),
+      profile: draft,
+      autoRefresh: false,
+      installed: null,
+      status: "",
+      soundNames,
+    });
     return { id, regenerated: false, error: null };
   },
   scheme_copy: ({ id }) => {
@@ -598,7 +822,96 @@ const handlers: Record<string, Handler> = {
     const scheme = schemeById(id);
     if (scheme) scheme.autoRefresh = Boolean(enabled);
   },
-  scheme_share: ({ id }) => `POE2F1.${btoa(String(id))}`,
+  scheme_share: ({ id }) => {
+    const scheme = schemeById(id);
+    const payload = new TextEncoder().encode(JSON.stringify({ id: String(id), name: scheme?.name ?? "Scheme" }));
+    return "POE2F3" + bytesToBase62(payload);
+  },
+  local_sound: ({ id, name }) => {
+    const fileName = String(name ?? "").replace(/^@poe2rf-(?:baseline|custom)\//, "");
+    const sha = id ? mockSchemeSounds[String(id)]?.[fileName] : undefined;
+    if (sha && mockStagedSounds[sha]) return mockStagedSounds[sha];
+    return makeMockWavBase64(fileName.includes("divine") || fileName.includes("6") ? 880 : 620, 160);
+  },
+  read_staged_sound: ({ sha256 }) => mockStagedSounds[String(sha256)] ?? makeMockWavBase64(740, 160),
+  rule_code_encode: ({ rules }) => encodeMockRuleCode((rules as FilterRule[]) ?? []),
+  rule_code_inspect: ({ code, knownSounds }) => decodeMockRuleTokens(String(code ?? ""), (knownSounds as string[]) ?? []),
+  inspect_base_sounds: ({ base }): BaseSoundInspection => {
+    const filter = base as BaseFilter | null | undefined;
+    if (!filter || filter.name === LARGE_BASE.name) {
+      return { files: [], totalBytes: 0, currencyMappings: [] };
+    }
+    return {
+      files: [
+        { fileName: "6veryvaluable.mp3", size: 58_320, originalPath: "6veryvaluable.mp3" },
+        { fileName: "2currency.mp3", size: 46_080, originalPath: "2currency.mp3" },
+        { fileName: "1maybevaluable.mp3", size: 44_080, originalPath: "1maybevaluable.mp3" },
+      ],
+      totalBytes: 148_480,
+      currencyMappings: [
+        { itemIds: ["divine-orb"], fileName: "6veryvaluable.mp3", volume: 300 },
+        { itemIds: ["exalted-orb", "chaos-orb"], fileName: "2currency.mp3", volume: 300 },
+      ],
+    };
+  },
+  export_sound_pack: ({ input }) => {
+    const payload = input as ExportSoundPackInput;
+    const files: PickedSoundPack["files"] = [];
+    let totalBytes = 0;
+    if (payload.includeSchemeSounds) {
+      for (const [fileName, b64] of Object.entries(payload.draftSounds ?? {})) {
+        const sha = `mockpack-custom-${fileName}`;
+        mockStagedSounds[sha] = b64;
+        const size = Math.max(1024, Math.floor((b64.length * 3) / 4));
+        files.push({ fileName, sha256: sha, size, origin: "custom" });
+        totalBytes += size;
+      }
+    }
+    if (payload.includeBaseSounds && payload.base && payload.base.name !== LARGE_BASE.name) {
+      for (const baseFile of [
+        { fileName: "6veryvaluable.mp3", size: 58_320, freq: 880 },
+        { fileName: "2currency.mp3", size: 46_080, freq: 660 },
+        { fileName: "1maybevaluable.mp3", size: 44_080, freq: 520 },
+      ]) {
+        if (files.some((entry) => entry.fileName === baseFile.fileName)) continue;
+        const sha = `mockpack-base-${baseFile.fileName}`;
+        mockStagedSounds[sha] = makeMockWavBase64(baseFile.freq, 170);
+        files.push({ fileName: baseFile.fileName, sha256: sha, size: baseFile.size, origin: "base" });
+        totalBytes += baseFile.size;
+      }
+    }
+    const entries: PickedSoundPack["entries"] = [];
+    const unified = payload.unifiedSounds as UnifiedSoundSettings | null | undefined;
+    if (payload.includeSchemeSounds && unified?.entries.length) {
+      for (const entry of unified.entries) {
+        entries.push({
+          enabled: entry.enabled,
+          itemIds: [...entry.itemIds],
+          ...(entry.muted ? { muted: true } : { sound: entry.sound }),
+        });
+      }
+    }
+    if (payload.includeBaseMappings && payload.base && payload.base.name !== LARGE_BASE.name) {
+      const covered = new Set(entries.flatMap((entry) => entry.itemIds));
+      if (!covered.has("divine-orb")) {
+        entries.push({ enabled: true, itemIds: ["divine-orb"], sound: { type: "custom", fileName: "6veryvaluable.mp3", volume: 300 } });
+      }
+      if (!covered.has("exalted-orb")) {
+        entries.push({ enabled: true, itemIds: ["exalted-orb"], sound: { type: "custom", fileName: "2currency.mp3", volume: 300 } });
+      }
+    }
+    const packTitle = payload.title?.trim() || `${payload.schemeName}-音效包`;
+    mockSoundPackCandidate = {
+      fileName: `${packTitle}.zip`,
+      title: packTitle,
+      source: { schemeName: payload.schemeName, baseFilterName: payload.base?.name ?? null },
+      files,
+      totalBytes,
+      entries,
+    };
+    return true;
+  },
+  pick_sound_pack: () => clone(mockSoundPackCandidate),
   scheme_download: () => false,
   scheme_download_base: ({ id, source }) => {
     const scheme = schemeById(id);
@@ -610,12 +923,16 @@ const handlers: Record<string, Handler> = {
   },
   base_download_offers: () => ({ "NeverSink's filter 2 - 3-STRICT": [{ source: "neversink", label: "NeverSink" }] }),
   inspect_share: ({ code }) => {
+    const text = String(code ?? "").trim();
+    if (/(?:^|[^0-9A-Za-z])POE2R1[0-9A-Za-z]+/.test(text) && !/POE2F[123]/.test(text)) {
+      throw new Error(i18n.t("manager.dialogs.errIsRuleCode"));
+    }
     sharedDescription = "分享者写的说明：开荒到中期都适用，崇高石以上高亮。";
-    const tencent = /tencent/i.test(String(code));
+    const tencent = /tencent/i.test(text);
     return {
       // 分享码里带 tencent 的当作腾讯服的方案，用来演示跨服务器的确认框。
       server: tencent ? "tencent" : "international",
-      name: `分享方案 ${String(code).slice(-4)}`,
+      name: `分享方案 ${text.slice(-4)}`,
       description: sharedDescription,
       league: "Standard",
       gameVersion: "1.0.0",

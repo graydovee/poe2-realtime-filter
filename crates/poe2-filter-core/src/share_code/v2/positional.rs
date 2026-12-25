@@ -3,16 +3,18 @@
 //! carry their length, so that later fields can be added without a new format or revision.
 //! Keep the released layouts readable.
 
-mod items;
+pub(crate) mod items;
 mod metadata;
-mod wire;
+pub(crate) mod wire;
 
 use super::{BodyCodec, BodyVersion, Unpacked};
 use crate::{
     engine::Result,
     share_code::{Share, MAX_JSON},
 };
-use items::{catalog, catalog_by_version, catalog_for_share, read_list, write_list, Catalog};
+use items::{catalog_by_version, catalog_for_share, read_list, write_list, Catalog};
+#[cfg(any(test, feature = "test-helpers"))]
+use items::catalog;
 use metadata::Layout;
 pub(super) use metadata::Packed;
 use serde_json::{Map, Value};
@@ -20,6 +22,7 @@ use std::collections::HashMap;
 use wire::{invalid, put_uint, Reader};
 
 /// Latest item catalog version supported by this client.
+#[cfg(any(test, feature = "test-helpers"))]
 pub(super) fn catalog_version() -> Result<u32> {
     Ok(catalog()?.version)
 }

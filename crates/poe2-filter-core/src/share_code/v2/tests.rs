@@ -1,7 +1,11 @@
 use super::*;
-use crate::share_code::{decode, encode, INVALID_HEADER, MAX_HEADER, UNSUPPORTED_VERSION};
+use crate::share_code::{decode, encode, ShareEncoder, INVALID_HEADER, MAX_HEADER, UNSUPPORTED_VERSION};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::json;
+
+fn encode_v2(share: &Share) -> Result<String> {
+    Codec.encode(share)
+}
 
 const INVALID_COMPRESSED_DATA: &str = "分享码压缩数据损坏";
 
@@ -341,7 +345,7 @@ fn packed_frame_requires_unpadded_base64url_and_supported_version() {
     ] {
         assert_eq!(decode(&code).unwrap_err(), "分享码不是有效的 Base64URL");
     }
-    assert_eq!(decode("POE2F3.A").unwrap_err(), UNSUPPORTED_VERSION);
+    assert_eq!(decode("POE2F9.A").unwrap_err(), UNSUPPORTED_VERSION);
     assert_eq!(decode("POE2F.A").unwrap_err(), UNSUPPORTED_VERSION);
     assert_eq!(decode("POE2F2").unwrap_err(), UNSUPPORTED_VERSION);
     assert_eq!(
@@ -431,8 +435,8 @@ fn packed_header_carries_the_catalog_version() {
         None
     );
 
-    // The exported code carries the current catalog version.
-    let code = encode(&plain()).unwrap();
+    // The v2 exported code carries the current catalog version.
+    let code = encode_v2(&plain()).unwrap();
     let wire = decode_base64(code.strip_prefix("POE2F2.").unwrap(), MAX_PAYLOAD).unwrap();
     let frame = frame::Frame::read(&wire).unwrap();
     assert_eq!(frame.catalog, Some(positional::catalog_version().unwrap()));
@@ -497,7 +501,7 @@ fn described_revision_vectors_keep_wire_and_decoded_shares() {
             encode_shortest(&bytes, DESCRIBED_VERSION, 1).unwrap(),
             fixture
         );
-        let encoded = encode(share).unwrap();
+        let encoded = encode_v2(share).unwrap();
         let expected_code = encode_shortest(
             &bytes,
             DESCRIBED_VERSION,
@@ -539,7 +543,7 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
         decode(EDITED_BROTLI_SHARE).unwrap().share,
         with_game_version(&expected, "0.5.5")
     );
-    let code = encode(&source).unwrap();
+    let code = encode_v2(&source).unwrap();
     let wire = decode_base64(code.split_once('.').unwrap().1, MAX_PAYLOAD).unwrap();
     assert_eq!(frame::Frame::read(&wire).unwrap().version, EDITED_VERSION);
     let decoded = decode(&code).unwrap();
@@ -569,13 +573,13 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
     // A scheme without edits is still written the way clients before the edits read it.
     let bare = described(&plain(), "带修改");
     assert_eq!(
-        packed_body(&encode(&bare).unwrap()).unwrap().0,
+        packed_body(&encode_v2(&bare).unwrap()).unwrap().0,
         DESCRIBED_VERSION
     );
     let mut cleared = source;
     cleared.profile["overlays"] = json!([]);
     assert_eq!(
-        packed_body(&encode(&cleared).unwrap()).unwrap().0,
+        packed_body(&encode_v2(&cleared).unwrap()).unwrap().0,
         DESCRIBED_VERSION
     );
     // A switched-off scheme carries the switch even without edits, so it needs revision 3.
@@ -583,11 +587,11 @@ fn edits_travel_as_revision_3_and_schemes_without_them_stay_on_revision_2() {
     switched_off.profile["overlays"] = json!([]);
     switched_off.profile["editsEnabled"] = json!(false);
     assert_eq!(
-        packed_body(&encode(&switched_off).unwrap()).unwrap().0,
+        packed_body(&encode_v2(&switched_off).unwrap()).unwrap().0,
         EDITED_VERSION
     );
     assert_eq!(
-        decode(&encode(&switched_off).unwrap()).unwrap().share,
+        decode(&encode_v2(&switched_off).unwrap()).unwrap().share,
         with_game_version(&switched_off, "1.0.0")
     );
 }
@@ -640,7 +644,7 @@ fn extensible_format_vectors_keep_wire_and_decoded_shares() {
 #[test]
 fn extensible_codes_count_what_a_later_client_wrote_and_the_reader_left_out() {
     let source = with_server();
-    let expected = decode(&encode(&source).unwrap()).unwrap().share;
+    let expected = decode(&encode_v2(&source).unwrap()).unwrap().share;
     let body = (positional::EXTENSIBLE_CODEC.pack)(&source).unwrap();
     // A section after the lists: the mask names it and its bytes follow the lists.
     assert_eq!(body[0], 0x4d);
@@ -684,7 +688,7 @@ fn export_keeps_the_oldest_revision_until_a_field_needs_format_3() {
     share.profile["rules"] = json!([{"id":"r", "name":"R", "enabled":true, "hidden":false,
         "target":{"itemIds":[]}, "effects":{"laterField":true}}]);
     assert_eq!(
-        encode(&share).unwrap_err(),
+        encode_v2(&share).unwrap_err(),
         "当前分享码格式不支持方案字段「laterField」"
     );
 }
@@ -698,7 +702,7 @@ fn continue_field_uses_format_3_when_enabled_and_stays_format_2_when_absent_or_f
     }]);
     let (version, _) = pack_body(&with_continue).unwrap();
     assert_eq!(version, EXTENSIBLE_VERSION);
-    let code = encode(&with_continue).unwrap();
+    let code = encode_v2(&with_continue).unwrap();
     let decoded = decode(&code).unwrap();
     assert_eq!(decoded.ignored, 0);
     assert_eq!(decoded.share.profile["rules"][0]["continue"], json!(true));
@@ -710,7 +714,7 @@ fn continue_field_uses_format_3_when_enabled_and_stays_format_2_when_absent_or_f
     }]);
     let (version_false, _) = pack_body(&with_false).unwrap();
     assert_eq!(version_false, DESCRIBED_VERSION);
-    let decoded_false = decode(&encode(&with_false).unwrap()).unwrap();
+    let decoded_false = decode(&encode_v2(&with_false).unwrap()).unwrap();
     assert!(decoded_false.share.profile["rules"][0].get("continue").is_none());
 }
 

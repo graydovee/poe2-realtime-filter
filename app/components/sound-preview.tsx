@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Square, Volume2 } from "lucide-react";
 
+import { cn } from "../../lib/cn";
 import { readSound } from "../../lib/desktop";
 import type { BaseFilter, PresetSound } from "../../lib/types";
 import { useI18n } from "../hooks/use-i18n";
@@ -11,6 +12,9 @@ import { Tooltip } from "./ui/tooltip";
 
 /** 游戏内置音效的本地副本命名：public/sounds/alert-sound-1.mp3（也支持 ogg/wav）。 */
 const ALERT_EXTENSIONS = ["mp3", "ogg", "wav"];
+
+/** 全局单实例试听控制：开始新的试听前先停止正在播放的那一条，避免多行音效重叠。 */
+let activePreviewStop: (() => void) | null = null;
 
 async function hasBuiltinFile(id: number) {
   for (const extension of ALERT_EXTENSIONS) {
@@ -24,16 +28,20 @@ async function hasBuiltinFile(id: number) {
   return undefined;
 }
 
-/** 试听一条规则的音效；再次点击停止。 */
+/** 试听一条规则或自定义音效条目的音效；再次点击停止。 */
 export function SoundPreviewButton({
   sound,
   file,
   base,
+  muted,
+  iconOnly = false,
   className,
 }: {
   sound?: PresetSound;
   file?: File;
   base?: BaseFilter;
+  muted?: boolean;
+  iconOnly?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -61,7 +69,7 @@ export function SoundPreviewButton({
     };
   }, [sound]);
 
-  function stop() {
+  const stop = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -70,17 +78,20 @@ export function SoundPreviewButton({
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
     }
+    if (activePreviewStop === stop) activePreviewStop = null;
     setPlaying(false);
-  }
+  }, []);
 
-  useEffect(() => stop, []);
+  useEffect(() => stop, [stop]);
 
   async function play() {
-    if (!sound) return;
+    if (muted || !sound) return;
     if (playing) {
       stop();
       return;
     }
+    if (activePreviewStop && activePreviewStop !== stop) activePreviewStop();
+
     let source: string | undefined;
     if (sound.type === "builtin") source = builtinSource ?? undefined;
     else if (sound.type === "custom" && file) {
@@ -99,41 +110,63 @@ export function SoundPreviewButton({
     }
     if (!source) return;
     const audio = new Audio(source);
-    audio.volume = sound.type === "builtin" || sound.type === "baseline" ? Math.min(1, (sound.volume ?? 100) / 300) : 1;
-    audio.onended = () => setPlaying(false);
-    audio.onerror = () => setPlaying(false);
+    const rawVolume =
+      sound.type === "builtin" || sound.type === "baseline" || sound.type === "custom"
+        ? sound.volume ?? 300
+        : 300;
+    audio.volume = Math.max(0, Math.min(1, rawVolume / 300));
+    const finish = () => {
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = null;
+      }
+      audioRef.current = null;
+      if (activePreviewStop === stop) activePreviewStop = null;
+      setPlaying(false);
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
     audioRef.current = audio;
+    activePreviewStop = stop;
     setPlaying(true);
     try {
       await audio.play();
     } catch {
-      setPlaying(false);
+      finish();
     }
   }
 
-  const missingBuiltin = sound?.type === "builtin" && checked && !builtinSource;
-  const disabled = !sound || missingBuiltin;
-  const hint = !sound
-    ? t("editor.sound.inheritBase")
-    : sound.type === "builtin"
-      ? missingBuiltin
-        ? t("editor.sound.missingBuiltin", { id: sound.id })
-        : t("editor.sound.builtin", { id: sound.id })
-      : sound.fileName;
+  const missingBuiltin = !muted && sound?.type === "builtin" && checked && !builtinSource;
+  const missingCustom = !muted && sound?.type === "custom" && !file;
+  const disabled = Boolean(muted) || !sound || missingBuiltin || missingCustom;
+  const hint = muted
+    ? t("editor.unifiedSound.mutedTip")
+    : !sound
+      ? t("editor.sound.inheritBase")
+      : sound.type === "builtin"
+        ? missingBuiltin
+          ? t("editor.sound.missingBuiltin", { id: sound.id })
+          : t("editor.sound.builtin", { id: sound.id })
+        : missingCustom
+          ? t("editor.unifiedSound.missingFileTip", { file: sound.fileName })
+          : sound.fileName;
 
   return (
     <div className={className}>
       <Tooltip label={hint}>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void play()}
-          disabled={disabled || (sound?.type === "builtin" && !checked)}
-          aria-label={playing ? t("editor.sound.stopAria") : t("editor.sound.playAria")}
-        >
-          {playing ? <Square aria-hidden="true" className="size-3" /> : <Volume2 aria-hidden="true" />}
-          {playing ? t("editor.sound.stop") : t("editor.sound.play")}
-        </Button>
+        <span className="inline-flex">
+          <Button
+            variant="secondary"
+            size={iconOnly ? "icon-sm" : "sm"}
+            onClick={() => void play()}
+            disabled={disabled || (!muted && sound?.type === "builtin" && !checked)}
+            aria-label={playing ? t("editor.sound.stopAria") : t("editor.sound.playAria")}
+            className={cn(iconOnly && playing && "border-gold/50 bg-gold/10 text-gold-bright")}
+          >
+            {playing ? <Square aria-hidden="true" className="size-3" /> : <Volume2 aria-hidden="true" className={iconOnly ? "size-3.5" : undefined} />}
+            {!iconOnly && (playing ? t("editor.sound.stop") : t("editor.sound.play"))}
+          </Button>
+        </span>
       </Tooltip>
     </div>
   );

@@ -875,6 +875,14 @@ export const PROFILE_VALIDATION_ERRORS = {
     ),
   invalidSkippedItems: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
     pickLocale({ "zh-CN": "跳过物品无效", "zh-TW": "跳過物品無效", "en-US": "Invalid skipped items" }, locale),
+  invalidUnifiedSounds: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale({ "zh-CN": "无效的自定义音效设置", "zh-TW": "無效的自訂音效設定", "en-US": "Invalid custom sound settings" }, locale),
+  tooManyUnifiedSounds: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale({ "zh-CN": "自定义音效条目过多", "zh-TW": "自訂音效項目過多", "en-US": "Too many custom sound entries" }, locale),
+  invalidUnifiedSoundEntry: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale({ "zh-CN": "无效的自定义音效条目", "zh-TW": "無效的自訂音效項目", "en-US": "Invalid custom sound entry" }, locale),
+  invalidUnifiedSoundItems: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale({ "zh-CN": "自定义音效物品无效", "zh-TW": "自訂音效物品無效", "en-US": "Invalid custom sound items" }, locale),
   missingRulesList: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
     pickLocale({ "zh-CN": "方案缺少规则列表", "zh-TW": "方案缺少規則清單", "en-US": "Scheme is missing rules list" }, locale),
   invalidGameServer: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>

@@ -26,36 +26,37 @@ const EXCEPT: usize = 1;
 const RANGES: usize = 2;
 const SPARSE: usize = 3;
 
-pub(super) type Address = (usize, usize);
+pub(crate) type Address = (usize, usize);
 
 #[derive(Deserialize)]
-pub(super) struct Catalog {
-    pub(super) version: u32,
+pub(crate) struct Catalog {
+    pub(crate) version: u32,
     #[serde(rename = "gameVersion")]
-    pub(super) game_version: String,
-    groups: Vec<Group>,
-    current: HashMap<String, Address>,
-    tree: Node,
+    pub(crate) game_version: String,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) current: HashMap<String, Address>,
+    pub(crate) tree: Node,
 }
 
 #[derive(Deserialize)]
-struct Node {
-    group: Option<usize>,
-    children: Vec<Node>,
+pub(crate) struct Node {
+    pub(crate) group: Option<usize>,
+    pub(crate) children: Vec<Node>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Group {
-    id: usize,
-    slots: Vec<Option<String>>,
-    path: Option<Vec<usize>>,
-    active_slots: Vec<usize>,
+pub(crate) struct Group {
+    pub(crate) id: usize,
+    pub(crate) slots: Vec<Option<String>>,
+    pub(crate) path: Option<Vec<usize>>,
+    pub(crate) active_slots: Vec<usize>,
 }
 
 impl Catalog {
     /// Addresses are only stable within one item catalog. A code from an older catalog cannot be
     /// restored, and a newer one is unknown here.
+    #[cfg(test)]
     pub(super) fn check_version(&self, written: Option<u32>) -> Result<()> {
         // Codes written before the field existed all used the first catalog.
         let written = written.unwrap_or(1);
@@ -76,14 +77,14 @@ impl Catalog {
         .into())
     }
 
-    pub(super) fn address(&self, id: &str) -> Result<Address> {
+    pub(crate) fn address(&self, id: &str) -> Result<Address> {
         self.current
             .get(id)
             .copied()
             .ok_or_else(|| format!("当前物品目录没有「{id}」的分享地址"))
     }
 
-    fn group(&self, id: usize) -> Result<&Group> {
+    pub(crate) fn group(&self, id: usize) -> Result<&Group> {
         self.groups
             .get(id)
             .filter(|group| group.id == id)
@@ -99,7 +100,7 @@ impl Catalog {
 }
 
 impl Group {
-    fn id_at(&self, slot: usize) -> Result<&str> {
+    pub(crate) fn id_at(&self, slot: usize) -> Result<&str> {
         self.slots
             .get(slot)
             .ok_or_else(|| self.unknown(slot))?
@@ -112,7 +113,7 @@ impl Group {
             })
     }
 
-    fn check_upper(&self, upper: usize) -> Result<()> {
+    pub(crate) fn check_upper(&self, upper: usize) -> Result<()> {
         if upper > self.slots.len() {
             return Err(self.unknown(upper - 1));
         }
@@ -128,14 +129,15 @@ static CATALOGS: LazyLock<Result<Vec<Catalog>>> = LazyLock::new(|| {
     engine::call("shareCatalogs", ()).map_err(|error| format!("无法读取分享码的物品目录：{error}"))
 });
 
-pub(super) fn catalog() -> Result<&'static Catalog> {
+#[cfg(any(test, feature = "test-helpers"))]
+pub(crate) fn catalog() -> Result<&'static Catalog> {
     let list = CATALOGS.as_ref().map_err(Clone::clone)?;
     list.iter()
         .max_by_key(|c| c.version)
         .ok_or_else(|| "分享码的物品目录为空".into())
 }
 
-pub(super) fn catalog_by_version(written: Option<u32>) -> Result<&'static Catalog> {
+pub(crate) fn catalog_by_version(written: Option<u32>) -> Result<&'static Catalog> {
     let target = written.unwrap_or(1);
     let list = CATALOGS.as_ref().map_err(Clone::clone)?;
     if let Some(found) = list.iter().find(|c| c.version == target) {
@@ -150,9 +152,10 @@ pub(super) fn catalog_by_version(written: Option<u32>) -> Result<&'static Catalo
     .into())
 }
 
-pub(super) fn catalog_for_share(share: &Share) -> Result<&'static Catalog> {
-    let game_version_field = share.profile.get("gameVersion").and_then(|v| v.as_str());
-    let league = share.profile.get("league").and_then(|v| v.as_str());
+pub(crate) fn catalog_for_context(
+    game_version_field: Option<&str>,
+    league: Option<&str>,
+) -> Result<&'static Catalog> {
     let game_version: String = engine::call(
         "resolveGameVersion",
         json!({ "gameVersion": game_version_field, "league": league }),
@@ -162,6 +165,12 @@ pub(super) fn catalog_for_share(share: &Share) -> Result<&'static Catalog> {
     list.iter()
         .find(|c| c.game_version == game_version)
         .ok_or_else(|| format!("缺少 {game_version} 版本的分享码物品目录"))
+}
+
+pub(crate) fn catalog_for_share(share: &Share) -> Result<&'static Catalog> {
+    let game_version_field = share.profile.get("gameVersion").and_then(|v| v.as_str());
+    let league = share.profile.get("league").and_then(|v| v.as_str());
+    catalog_for_context(game_version_field, league)
 }
 
 pub(super) fn write_list(

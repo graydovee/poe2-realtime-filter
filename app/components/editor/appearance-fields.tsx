@@ -305,7 +305,8 @@ export function SoundField({
                 if (option) onReuse(option);
               } else if (next.startsWith("builtin:")) {
                 const id = Number(next.slice(8));
-                onChange(value?.type === "builtin" && value.id === id ? value : { type: "builtin", id, volume: 300 });
+                const keptVolume = value && "volume" in value && typeof value.volume === "number" ? value.volume : 300;
+                onChange(value?.type === "builtin" && value.id === id ? value : { type: "builtin", id, volume: keptVolume });
               }
             }}
             options={[

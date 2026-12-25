@@ -2,7 +2,7 @@ import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/cor
 import type { AiConfigPatch, AiConfigView, AiModelOption, AiSession, AiSessionSummary, AiUiContext } from "./ai";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { SavedConditions, SavedConditionsInput } from "./saved-conditions";
-import type { BaseFilter, FilterProfile, GameServer } from "./types";
+import type { BaseFilter, FilterProfile, FilterRule, GameServer, PresetSound, UnifiedSoundSettings } from "./types";
 
 export type LocalScheme = {
   id: string;
@@ -19,6 +19,52 @@ export type LocalScheme = {
   } | null;
   status: string;
   statusKind?: "ok" | "error" | "stale";
+  /** 方案音效库中已保存的全部自定义音频文件名（含尚未分配给规则的音效库文件）。 */
+  soundNames?: string[];
+};
+
+export type RuleCodeInspectItem = {
+  rule: FilterRule;
+  matchedSoundInStore?: { fileName: string; sha256: string } | null;
+  missingSound?: {
+    fileName: string;
+    fallback: { type: "builtin"; id: number; volume: number; positional?: boolean };
+  } | null;
+};
+
+export type RuleCodeInspection = {
+  catalogVersion: number;
+  ignored: number;
+  items: RuleCodeInspectItem[];
+};
+
+export type BaseSoundInspection = {
+  files: Array<{ fileName: string; size: number; originalPath: string }>;
+  totalBytes: number;
+  currencyMappings: Array<{ itemIds: string[]; fileName: string; volume?: number }>;
+};
+
+export type ExportSoundPackInput = {
+  schemeId?: string | null;
+  schemeName: string;
+  title?: string | null;
+  base?: BaseFilter | null;
+  league?: string | null;
+  includeSchemeSounds: boolean;
+  includeBaseSounds: boolean;
+  includeBaseMappings: boolean;
+  unifiedSounds?: UnifiedSoundSettings | null;
+  draftSounds?: Record<string, string>;
+  schemeSoundNames?: string[];
+};
+
+export type PickedSoundPack = {
+  fileName: string;
+  title?: string | null;
+  source?: { schemeName?: string | null; baseFilterName?: string | null } | null;
+  files: Array<{ fileName: string; sha256: string; size: number; origin: "custom" | "base" }>;
+  totalBytes: number;
+  entries: Array<{ enabled: boolean; itemIds: string[]; muted?: boolean; sound?: PresetSound }>;
 };
 
 export type Settings = { intervalMinutes: number; paused: boolean; locale?: UiLocale };
@@ -97,13 +143,47 @@ export async function fileToBase64(file: File): Promise<string> {
   });
 }
 
-export async function readSound(name: string, id?: string, base?: BaseFilter): Promise<File> {
-  const encoded = await invoke<string>("local_sound", { id: id ?? null, name, base: base ?? null });
+export function base64ToSoundFile(encoded: string, name: string): File {
   const bytes = Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
   const ext = name.split(".").at(-1)?.toLowerCase();
   const type = ext === "mp3" ? "audio/mpeg" : ext === "wav" ? "audio/wav" : "audio/ogg";
   return new File([bytes], name, { type });
 }
+
+export async function readSound(name: string, id?: string, base?: BaseFilter): Promise<File> {
+  const encoded = await local<string>("local_sound", { id: id ?? null, name, base: base ?? null });
+  return base64ToSoundFile(encoded, name);
+}
+
+/** 读取暂存在数据目录 sounds/<sha256> 里的音频文件，供导入音效包或匹配本机已有音效后写入编辑器内存。 */
+export async function readStagedSound(sha256: string, name: string): Promise<File> {
+  const encoded = await local<string>("read_staged_sound", { sha256 });
+  return base64ToSoundFile(encoded, name);
+}
+
+/** 将一条或多条自定义规则编码为纯 Base62 规则码（POE2R1...）。 */
+export const encodeRuleCode = (rules: FilterRule[], league?: string, schemeId?: string | null) =>
+  local<string>("rule_code_encode", { rules, league: league ?? null, schemeId: schemeId ?? null });
+
+/** 解析并校验粘贴文本中的规则码，返回规范化后的规则预览与音效匹配状态。 */
+export const inspectRuleCode = (code: string, league?: string, schemeId?: string | null, knownSounds?: string[]) =>
+  local<RuleCodeInspection>("rule_code_inspect", {
+    code,
+    league: league ?? null,
+    schemeId: schemeId ?? null,
+    knownSounds: knownSounds ?? [],
+  });
+
+/** 检测当前基础过滤器引用的本地音频文件及可提取的通货音效映射。 */
+export const inspectBaseSounds = (base: BaseFilter, league?: string) =>
+  local<BaseSoundInspection>("inspect_base_sounds", { base, league: league ?? null });
+
+/** 导出独立音效包（.zip）。用户取消保存框时返回 false。 */
+export const exportSoundPack = (input: ExportSoundPackInput) =>
+  local<boolean>("export_sound_pack", { input });
+
+/** 选择并校验音效包（.zip），将包内音频暂存到本机音效目录并返回导入计划。 */
+export const pickSoundPack = () => local<PickedSoundPack | null>("pick_sound_pack");
 
 /** 集市的赛季表，按集市的顺序：当前赛季、上一个赛季、永久服，硬核跟在各自后面。 */
 export const tradeLeagues = (server: GameServer) => local<string[]>("trade_leagues", { server });

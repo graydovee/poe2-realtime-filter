@@ -259,7 +259,8 @@ fn share_encode_decode_and_patch_round_trip() {
         code_path.to_str().unwrap(),
     ]);
     let code = encoded["code"].as_str().unwrap();
-    assert!(code.starts_with("POE2F2."));
+    assert!(code.starts_with("POE2F3"));
+    assert!(code.bytes().all(|b| b.is_ascii_alphanumeric()));
 
     let decoded = run_ok(&[
         "share",
@@ -267,7 +268,7 @@ fn share_encode_decode_and_patch_round_trip() {
         &format!("@{}", code_path.display()),
         "--assign-ids",
     ]);
-    assert_eq!(decoded["format"], json!("POE2F2"));
+    assert_eq!(decoded["format"], json!("POE2F3"));
     assert_eq!(decoded["name"], json!("RoundTrip"));
     assert_eq!(decoded["ruleCount"], json!(4));
 
@@ -284,16 +285,16 @@ fn share_encode_decode_and_patch_round_trip() {
     ]);
     assert_eq!(patched["name"], json!("RoundTripPatched"));
     assert_eq!(patched["share"]["profile"]["strictness"], json!(4));
-    assert!(patched["code"].as_str().unwrap().starts_with("POE2F2."));
+    assert!(patched["code"].as_str().unwrap().starts_with("POE2F3"));
 
-    // Decode a legacy POE2F1 share code and re-encode it via patch as POE2F2.
+    // Decode a legacy POE2F1 share code and re-encode it via patch as POE2F3.
     let v1_code = "POE2F1.eyJuYW1lIjoi5omT5a6dIiwicHJvZmlsZSI6eyJzY2hlbWFWZXJzaW9uIjoyLCJsZWFndWUiOiJTdGFuZGFyZCIsInJ1bGVzIjpbXSwic2tpcHBlZEl0ZW1JZHMiOlsiYWxiaW5vLXJob2EtZmVhdGhlciJdfX0";
     let decoded_v1 = run_ok(&["share", "decode", v1_code, "--assign-ids"]);
     assert_eq!(decoded_v1["format"], json!("POE2F1"));
     let upgraded = run_ok(&["share", "patch", v1_code, "--strictness", "2"]);
     assert_eq!(upgraded["sourceFormat"], json!("POE2F1"));
-    assert_eq!(upgraded["format"], json!("POE2F2"));
-    assert!(upgraded["code"].as_str().unwrap().starts_with("POE2F2."));
+    assert_eq!(upgraded["format"], json!("POE2F3"));
+    assert!(upgraded["code"].as_str().unwrap().starts_with("POE2F3"));
 }
 
 #[test]
@@ -505,4 +506,162 @@ fn catalog_market_regex_trade_and_skills() {
     // Usage error returns exit code 2.
     let err = run_err(&["catalog", "search", "--locale", "invalid"], 2);
     assert_eq!(err["code"], json!("usage"));
+}
+
+#[test]
+fn rule_code_unified_sounds_and_sound_pack_round_trip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let profile_path = tmp.path().join("profile.json");
+    let recv_profile_path = tmp.path().join("recv.json");
+    let base_path = tmp.path().join("SoundsBase.filter");
+    let custom_sound_path = tmp.path().join("divine_chime.mp3");
+    let base_sound_path = tmp.path().join("exalt_base.mp3");
+    let pack_path = tmp.path().join("sounds.zip");
+    let extract_dir = tmp.path().join("pack_extracted");
+    let apply_sounds_dir = tmp.path().join("applied_sounds");
+    let out_filter_path = tmp.path().join("out.filter");
+
+    fs::write(&custom_sound_path, b"custom divine chime").unwrap();
+    fs::write(&base_sound_path, b"base exalt sound").unwrap();
+    fs::write(
+        &base_path,
+        "Show\n\tClass == \"Stackable Currency\"\n\tBaseType == \"Divine Orb\" \"Exalted Orb\"\n\tSetFontSize 42\n\tCustomAlertSound \"exalt_base.mp3\" 210\n",
+    )
+    .unwrap();
+
+    run_ok(&[
+        "scheme",
+        "new",
+        "--server",
+        "international",
+        "--league",
+        "Standard",
+        "--no-default-rules",
+        "--out",
+        profile_path.to_str().unwrap(),
+    ]);
+    run_ok(&[
+        "scheme",
+        "new",
+        "--server",
+        "international",
+        "--league",
+        "Standard",
+        "--no-default-rules",
+        "--out",
+        recv_profile_path.to_str().unwrap(),
+    ]);
+
+    // 1. POE2R1 rule encode & decode
+    let rule_json = json!({
+        "name": "高亮神圣石",
+        "enabled": true,
+        "hidden": false,
+        "target": { "itemEnabled": true, "itemIds": ["divine-orb"], "priceEnabled": false },
+        "effects": { "beam": "Red", "sound": { "type": "builtin", "id": 6, "volume": 300 } }
+    })
+    .to_string();
+    let encoded_rule = run_ok(&["rule", "encode", &rule_json, "--league", "Standard"]);
+    let rcode = encoded_rule["code"].as_str().unwrap();
+    assert!(rcode.starts_with("POE2R1"));
+    assert!(rcode.bytes().all(|b| b.is_ascii_alphanumeric()));
+
+    let decoded_rule = run_ok(&["rule", "decode", rcode, "--league", "Standard"]);
+    assert_eq!(decoded_rule["ruleCount"], json!(1));
+    assert_eq!(decoded_rule["items"][0]["rule"]["name"], json!("高亮神圣石"));
+
+    run_ok(&[
+        "rule",
+        "import",
+        profile_path.to_str().unwrap(),
+        "--code",
+        rcode,
+        "--out",
+        profile_path.to_str().unwrap(),
+    ]);
+
+    // 2. Unified sounds (`scheme sound set/list`) + preview conflict resolution
+    let us_entry = json!({
+        "itemIds": ["divine-orb"],
+        "sound": { "type": "custom", "fileName": "divine_chime.mp3", "volume": 250 }
+    })
+    .to_string();
+    let set_res = run_ok(&[
+        "scheme",
+        "sound",
+        "set",
+        profile_path.to_str().unwrap(),
+        "--entry",
+        &us_entry,
+        "--out",
+        profile_path.to_str().unwrap(),
+    ]);
+    assert_eq!(set_res["unifiedSoundCount"], json!(1));
+    let listed_us = run_ok(&["scheme", "sound", "list", profile_path.to_str().unwrap()]);
+    assert_eq!(listed_us["count"], json!(1));
+
+    run_ok(&[
+        "scheme",
+        "preview",
+        profile_path.to_str().unwrap(),
+        "--base",
+        base_path.to_str().unwrap(),
+        "--out",
+        out_filter_path.to_str().unwrap(),
+    ]);
+    let generated_filter = fs::read_to_string(&out_filter_path).unwrap();
+    assert!(generated_filter.contains("Show # poe2-filter unified-sound"));
+    assert!(generated_filter.contains("CustomAlertSound \"divine_chime.mp3\" 250"));
+    assert!(generated_filter.contains("\tContinue"));
+
+    // 3. Sound pack (`sound-pack pack/inspect/extract/apply`)
+    let packed = run_ok(&[
+        "sound-pack",
+        "pack",
+        "--scheme",
+        profile_path.to_str().unwrap(),
+        "--sound",
+        custom_sound_path.to_str().unwrap(),
+        "--base",
+        base_path.to_str().unwrap(),
+        "--include-base-mappings",
+        "--title",
+        "CurrencyChimes",
+        "--out",
+        pack_path.to_str().unwrap(),
+    ]);
+    assert_eq!(packed["fileCount"], json!(2));
+    assert_eq!(packed["entryCount"], json!(2));
+
+    let inspected = run_ok(&["sound-pack", "inspect", pack_path.to_str().unwrap()]);
+    assert_eq!(inspected["verified"], json!(true));
+    assert_eq!(inspected["title"], json!("CurrencyChimes"));
+
+    let extracted = run_ok(&[
+        "sound-pack",
+        "extract",
+        pack_path.to_str().unwrap(),
+        "--out-dir",
+        extract_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(extracted["fileCount"], json!(2));
+    assert!(extract_dir.join("sound-pack.json").is_file());
+    assert!(extract_dir.join("sounds/divine_chime.mp3").is_file());
+    assert!(extract_dir.join("sounds/exalt_base.mp3").is_file());
+
+    let applied = run_ok(&[
+        "sound-pack",
+        "apply",
+        pack_path.to_str().unwrap(),
+        "--scheme",
+        recv_profile_path.to_str().unwrap(),
+        "--mode",
+        "merge",
+        "--sounds-out-dir",
+        apply_sounds_dir.to_str().unwrap(),
+        "--out",
+        recv_profile_path.to_str().unwrap(),
+    ]);
+    assert_eq!(applied["unifiedSoundCount"], json!(2));
+    assert!(apply_sounds_dir.join("divine_chime.mp3").is_file());
 }

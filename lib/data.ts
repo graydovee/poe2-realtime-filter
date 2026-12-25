@@ -7,7 +7,7 @@ import drop100 from "../data/versions/1.0.0/item-drop-metadata.json";
 import categories100 from "../data/versions/1.0.0/item-categories.json";
 import renames100 from "../data/versions/1.0.0/item-renames.json";
 import rulesData from "../data/default-rules.json";
-import { CLASS_ITEMS_BY_VERSION, deriveCatalogView, projectShareCatalog, type CategoryTreeData, type ClassMatch, type DropMetadata } from "./catalog-view";
+import { CLASS_ITEMS_BY_VERSION, ITEM_CLASS_NAMES_BY_VERSION, deriveCatalogView, projectShareCatalog, type CategoryTreeData, type ClassMatch, type DropMetadata } from "./catalog-view";
 import { STRICTNESS_LABELS_BY_LOCALE, pickLocale } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { ItemRenamesFile } from "./item-renames";
@@ -99,6 +99,7 @@ export type CatalogBundle = {
   neversinkReferenceVersion: string;
   renamedItemClasses: Record<string, string>;
   renamedBaseTypes: Record<string, string>;
+  itemClassNames: Readonly<Record<number, string>>;
   equipmentClasses: ReadonlySet<number>;
   itemCatalog: ItemDefinition[];
   filterItems: ItemDefinition[];
@@ -147,6 +148,7 @@ function buildBundle(version: GameVersion): CatalogBundle {
     neversinkReferenceVersion: meta.neversinkReferenceVersion,
     renamedItemClasses: meta.renamedItemClasses,
     renamedBaseTypes: view.renamedBaseTypes,
+    itemClassNames: ITEM_CLASS_NAMES_BY_VERSION[version],
     equipmentClasses: new Set<number>(categories.itemClasses.equipment),
     itemCatalog: view.itemCatalog,
     filterItems: view.filterItems,

@@ -139,7 +139,8 @@
     "manualShareTitle": "Copy Share Code Manually",
     "manualShareDesc": "Clipboard access failed. Copy the share code below manually.",
     "toastShareCopied": "Share code copied",
-    "toastShareCopyFailed": "Copy failed. Please select all and copy manually."
+    "toastShareCopyFailed": "Copy failed. Please select all and copy manually.",
+    "errIsRuleCode": "This is a rule code (POE2R1). Open a scheme and import it via \"Bulk Actions → Import Rule Code\"."
   },
   "package": {
     "exportTitle": "Export Scheme Package",

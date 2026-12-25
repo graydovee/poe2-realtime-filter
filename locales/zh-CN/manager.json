@@ -139,7 +139,8 @@
     "manualShareTitle": "手动复制分享码",
     "manualShareDesc": "无法访问剪贴板。请复制下面的分享码发给对方。",
     "toastShareCopied": "分享码已复制",
-    "toastShareCopyFailed": "复制失败，请在文本框里全选后手动复制"
+    "toastShareCopyFailed": "复制失败，请在文本框里全选后手动复制",
+    "errIsRuleCode": "检测到这是单条或多条规则的规则码（POE2R1）。请打开目标方案，在规则面板的「批量操作 → 导入规则码」中导入。"
   },
   "package": {
     "exportTitle": "导出方案包",

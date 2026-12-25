@@ -272,6 +272,14 @@ impl Store {
                     .or_insert_with(|| self.root.join("sounds").join(&hash));
                 entry_sounds.insert(name, hash);
             }
+            for (name, hash) in &scheme.sounds {
+                if !entry_sounds.contains_key(name) && self.audio(Some(scheme), name).is_ok() {
+                    sounds
+                        .entry(hash.clone())
+                        .or_insert_with(|| self.root.join("sounds").join(hash));
+                    entry_sounds.insert(name.clone(), hash.clone());
+                }
+            }
             planned.push(PackageScheme {
                 id: scheme.id.clone(),
                 name: scheme.name.clone(),
@@ -1062,9 +1070,14 @@ impl Store {
             self.bind_hint(library, &mut profile);
         }
         let sounds = package.sounds(index)?;
+        let retained: Vec<String> = sounds.keys().cloned().collect();
         let mut updated = Store::get(library, &id)?.clone();
         updated.profile = profile;
-        self.store_sound_bytes(&mut updated, sounds)?;
+        self.store_sound_bytes_with_retained(
+            &mut updated,
+            sounds,
+            if retained.is_empty() { None } else { Some(&retained) },
+        )?;
         self.check_unique(library, updated.server(), &name, Some(&id))?;
         // A changed name moves the installed filter too. It is the only step that may write early.
         self.set_info(library, &id, &name, &description)?;

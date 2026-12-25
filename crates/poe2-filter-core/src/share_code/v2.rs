@@ -1,7 +1,7 @@
 //! POE2F2 container and body-version registry.
 
 mod frame;
-mod positional;
+pub(crate) mod positional;
 #[cfg(test)]
 mod tests;
 

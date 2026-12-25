@@ -19,7 +19,7 @@ pub struct ShareArgs {
 
 #[derive(Subcommand)]
 pub enum ShareCommand {
-    /// 将方案或分享对象 JSON 编码为 POE2F2 分享码
+    /// 将方案或分享对象 JSON 编码为 POE2F3 分享码
     Encode {
         /// 方案 JSON 或 {name,description,profile} JSON 文件路径（可用 - 从标准输入读取）
         input: String,
@@ -33,11 +33,11 @@ pub enum ShareCommand {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// 解码 POE2F1 或 POE2F2 分享码
+    /// 解码 POE2F1、POE2F2 或 POE2F3 分享码
     Decode {
         /// 分享码字符串、@file 或 -
         code: String,
-        /// 为规则和基础规则修改生成 8 位 base62 ID
+        /// 为规则、基础规则修改和统一音效条目生成 8 位 Base62 ID
         #[arg(long)]
         assign_ids: bool,
         /// 可选的线上赛季列表，用于计算 needsLeagueChoice
@@ -47,7 +47,7 @@ pub enum ShareCommand {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// 解码分享码、应用改动、校验并重新编码为 POE2F2
+    /// 解码分享码、应用改动、校验并重新编码为 POE2F3
     Patch {
         /// 分享码字符串、@file 或 -
         code: String,
@@ -108,7 +108,7 @@ pub fn run(args: ShareArgs, pretty: bool) -> CliResult<Value> {
             let share = build_share(raw, name, description)?;
             let code = share_code::encode(&share).map_err(CliError::validation)?;
             let mut body = json!({
-                "format": "POE2F2",
+                "format": "POE2F3",
                 "name": share.name,
                 "length": code.len(),
                 "code": code,
@@ -243,7 +243,7 @@ pub fn run(args: ShareArgs, pretty: bool) -> CliResult<Value> {
 
             let mut body = json!({
                 "sourceFormat": source_format,
-                "format": "POE2F2",
+                "format": "POE2F3",
                 "name": share.name,
                 "ruleCount": share.profile["rules"].as_array().map_or(0, Vec::len),
                 "overlayCount": share.profile["overlays"].as_array().map_or(0, Vec::len),
@@ -302,12 +302,7 @@ fn build_share(
 }
 
 fn detect_format(code: &str) -> &'static str {
-    code.split_once('.')
-        .map_or("unknown", |(prefix, _)| match prefix {
-            "POE2F1" => "POE2F1",
-            "POE2F2" => "POE2F2",
-            _ => "unknown",
-        })
+    share_code::detect_format(code).unwrap_or("unknown")
 }
 
 fn compute_needs_league_choice(profile: &Value, live_leagues: &[String]) -> CliResult<bool> {

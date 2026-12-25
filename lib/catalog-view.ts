@@ -67,6 +67,28 @@ export const CLASS_ITEMS_BY_VERSION: Record<GameVersion, Record<string, number[]
   },
 };
 
+/** 客户端 BaseItemTypes 的 ItemClass 编号 → 游戏过滤器 Class 名称（按游戏大版本独立维护）。 */
+export const ITEM_CLASS_NAMES_BY_VERSION: Record<GameVersion, Readonly<Record<number, string>>> = {
+  "0.5.5": {
+    0: "Life Flasks", 1: "Mana Flasks", 4: "Amulets", 5: "Rings", 8: "Wands", 12: "One Hand Maces", 13: "Bows",
+    14: "Staves", 17: "Two Hand Maces", 18: "Skill Gems", 19: "Support Gems", 20: "Quivers", 21: "Belts", 22: "Gloves",
+    23: "Boots", 24: "Body Armours", 25: "Helmets", 26: "Shields", 30: "Stackable Currency", 31: "Quest Items", 32: "Sceptres", 33: "Charms",
+    35: "Waystones", 38: "Map Fragments", 39: "Map Fragments", 42: "Jewels", 47: "Inscribed Ultimatum", 58: "Quarterstaves", 74: "Expedition Logbook", 75: "Expedition Logbook",
+    76: "Incubators", 78: "Skill Gems", 79: "Spears", 80: "Crossbows", 81: "Foci", 86: "Relics", 88: "Map Fragments", 90: "Vault Keys",
+    91: "Trial Coins", 94: "Bucklers", 106: "Augment", 107: "Tablet", 108: "Omen", 109: "Pinnacle Keys", 110: "Talismans",
+    111: "Skill Gems", 112: "Support Gems", 113: "Spirit Gems", 116: "Wombgifts", 117: "Pinnacle Keys",
+  },
+  "1.0.0": {
+    0: "Life Flasks", 1: "Mana Flasks", 4: "Amulets", 5: "Rings", 7: "Daggers", 8: "Wands", 9: "One Hand Swords", 12: "One Hand Maces", 13: "Bows",
+    14: "Staves", 15: "Two Hand Swords", 17: "Two Hand Maces", 18: "Skill Gems", 19: "Support Gems", 20: "Quivers", 21: "Belts", 22: "Gloves",
+    23: "Boots", 24: "Body Armours", 25: "Helmets", 26: "Tower Shields", 30: "Stackable Currency", 31: "Quest Items", 32: "Sceptres", 33: "Charms",
+    35: "Waystones", 38: "Map Fragments", 39: "Map Fragments", 42: "Jewels", 47: "Inscribed Ultimatum", 58: "Quarterstaves", 74: "Expedition Logbook", 75: "Expedition Logbook",
+    76: "Incubators", 78: "Skill Gems", 79: "Spears", 80: "Crossbows", 81: "Foci", 86: "Relics", 88: "Map Fragments", 90: "Vault Keys",
+    91: "Trial Coins", 94: "Bucklers", 98: "Traps", 106: "Augment", 107: "Tablet", 108: "Omen", 109: "Pinnacle Keys", 110: "Talismans",
+    111: "Skill Gems", 112: "Support Gems", 113: "Spirit Gems", 116: "Targes", 117: "Crest Shields", 118: "Wombgifts", 119: "Pinnacle Keys", 122: "Coin",
+  },
+};
+
 // 选择器、过滤器生成、分享码和目录更新使用同一套派生逻辑。此模块会在 QuickJS 里执行，只用 ES2021 的库函数。
 export function deriveCatalogView(
   items: ItemDefinition[],

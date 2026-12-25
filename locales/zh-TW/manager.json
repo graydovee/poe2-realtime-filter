@@ -139,7 +139,8 @@
     "manualShareTitle": "手動複製分享碼",
     "manualShareDesc": "無法存取剪貼簿。請複製下方的分享碼傳給對方。",
     "toastShareCopied": "分享碼已複製",
-    "toastShareCopyFailed": "複製失敗，請在文字框中全選後手動複製"
+    "toastShareCopyFailed": "複製失敗，請在文字框中全選後手動複製",
+    "errIsRuleCode": "偵測到這是單條或多條規則的規則碼（POE2R1）。請開啟目標方案，在規則面板的「批次操作 → 匯入規則碼」中匯入。"
   },
   "package": {
     "exportTitle": "匯出方案包",

@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
-import { Check, ChevronDown, PackageSearch, Trash2 } from "lucide-react";
+import { Check, ChevronDown, PackageSearch, Share2, Trash2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
 import { itemLabel } from "../../../lib/catalog";
@@ -159,6 +159,7 @@ export function RuleEditor({
 }) {
   const { t } = useI18n();
   const openPicker = useAppStore((state) => state.openPicker);
+  const copySingleRuleCode = useAppStore((state) => state.copySingleRuleCode);
   const conditionId = useId();
 
   const hasItems = rule.target.itemIds.length > 0;
@@ -200,6 +201,13 @@ export function RuleEditor({
           className="h-8 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 font-semibold hover:border-line-strong focus:border-gold focus:bg-surface"
         />
         <Switch checked={rule.enabled} onCheckedChange={(enabled) => onChange({ enabled })} label={t("editor.rule.enabled")} />
+        <IconButton
+          label={t("editor.ruleCode.copySingleAria", { name: rule.name || t("editor.ruleList.namePlaceholder") })}
+          size="icon-sm"
+          onClick={() => void copySingleRuleCode(rule.id)}
+        >
+          <Share2 aria-hidden="true" className="size-3.5" />
+        </IconButton>
         <IconButton label={t("editor.rule.deleteRule", { name: rule.name })} variant="danger" size="icon-sm" onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-3.5" />
         </IconButton>

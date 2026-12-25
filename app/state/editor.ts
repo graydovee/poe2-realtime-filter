@@ -3,21 +3,90 @@ import { toast } from "sonner";
 
 import type { BaseInspection } from "../../lib/baseline-effects";
 import { blockKey, type BaseRules } from "../../lib/base-overlays";
-import { explain, fileToBase64, local, readSound, type LocalScheme, type SavedScheme } from "../../lib/desktop";
+import {
+  encodeRuleCode,
+  explain,
+  fileToBase64,
+  inspectBaseSounds,
+  local,
+  pickSoundPack,
+  readSound,
+  readStagedSound,
+  type BaseSoundInspection,
+  type LocalScheme,
+  type PickedSoundPack,
+  type RuleCodeInspectItem,
+  type SavedScheme,
+} from "../../lib/desktop";
 import { DEFAULT_PROFILE, createDefaultProfile } from "../../lib/default-profile";
-import { FALLBACK_SNAPSHOT, legacyEffectItemId } from "../../lib/data";
+import { FALLBACK_SNAPSHOT, getCatalog, legacyEffectItemId, profileGameVersion } from "../../lib/data";
 import { normalizeProfile } from "../../lib/profile";
 import { copiedRuleName, copyRuleModule, pasteRuleModule, type ModuleCopy } from "../../lib/rule-clipboard";
 import { newRuleId } from "../../lib/rule-id";
-import { customSoundFileName, customSoundOptions } from "../../lib/sound-library";
-import type { BaseFilter, BaseOverlay, FilterProfile, FilterRule, GameServer, LeagueCatalog, MarketSnapshot, PresetSound, RuleEffects } from "../../lib/types";
+import {
+  customSoundFileName,
+  customSoundOptions,
+  isLibrarySoundKey,
+  librarySoundKey,
+  librarySoundName,
+  resolveCustomSoundFile,
+} from "../../lib/sound-library";
+import type {
+  BaseFilter,
+  BaseOverlay,
+  FilterProfile,
+  FilterRule,
+  GameServer,
+  LeagueCatalog,
+  MarketSnapshot,
+  PresetSound,
+  RuleEffects,
+  UnifiedSoundEntry,
+  UnifiedSoundSettings,
+} from "../../lib/types";
 import { counters } from "./counters";
 import { i18n } from "../i18n";
 import type { AppState } from "./store";
-import type { BaseSelection, EditorDialog, Generated, ItemPickerToggle, PickerTarget } from "./types";
+import type {
+  BaseSelection,
+  EditorDialog,
+  Generated,
+  ItemPickerToggle,
+  PickerTarget,
+  RuleImportMissingSoundMode,
+  RuleImportPosition,
+  SoundPackConflictMode,
+  SoundPackImportMode,
+  SoundPackMergeMode,
+} from "./types";
+
+/** 常用通货一键预设：按价值与掉落频率排序，默认绑定清晰易辨的游戏内置音效。 */
+export const POPULAR_CURRENCY_PRESETS: Array<{ itemId: string; builtinId: number; volume: number }> = [
+  { itemId: "mirror-of-kalandra", builtinId: 6, volume: 300 },
+  { itemId: "hinekora-s-lock", builtinId: 6, volume: 300 },
+  { itemId: "divine-orb", builtinId: 6, volume: 300 },
+  { itemId: "fracturing-orb", builtinId: 1, volume: 300 },
+  { itemId: "perfect-jeweller-s-orb", builtinId: 1, volume: 300 },
+  { itemId: "orb-of-annulment", builtinId: 1, volume: 280 },
+  { itemId: "orb-of-chance", builtinId: 2, volume: 260 },
+  { itemId: "chaos-orb", builtinId: 2, volume: 260 },
+  { itemId: "exalted-orb", builtinId: 3, volume: 240 },
+  { itemId: "vaal-orb", builtinId: 4, volume: 220 },
+  { itemId: "orb-of-alchemy", builtinId: 4, volume: 220 },
+  { itemId: "gemcutter-s-prism", builtinId: 5, volume: 220 },
+];
+
+let baseSoundsRequest = 0;
 
 type RemovedRule = { rule: FilterRule; index: number; sound?: File };
 type RemovedOverlay = { overlay: BaseOverlay; index: number; sound?: File };
+type RemovedUnifiedEntry = { entry: UnifiedSoundEntry; index: number; sound?: File };
+type ClearedUnifiedEntries = { entries: UnifiedSoundEntry[]; sounds: Record<string, File> };
+type SoundPackSnapshot = {
+  unifiedSounds?: UnifiedSoundSettings;
+  customSounds: Record<string, File>;
+  schemeSoundNames: string[];
+};
 /** 还原基础规则时去掉的修改，连同它们的自定义音效，供「撤销」恢复。 */
 type RestoredOverlays = { overlays: BaseOverlay[]; sounds: Record<string, File> };
 type RuleAppearance = { itemId: string } | { effects: RuleEffects; presetId?: string; file?: File };
@@ -34,8 +103,12 @@ export type RuleClipboardModule = "item" | "price" | "drop" | "effects";
 /** 改一条基础规则时能改的部分。 */
 export type OverlayPatch = Partial<Pick<BaseOverlay, "hidden" | "conditionLines" | "effects">>;
 
-/** 方案里的规则和修改共用一个 ID 空间。 */
-const takenIds = (profile: FilterProfile) => [...profile.rules.map((rule) => rule.id), ...profile.overlays.map((overlay) => overlay.id)];
+/** 方案里的规则、修改和自定义音效条目共用一个 ID 空间。 */
+const takenIds = (profile: FilterProfile) => [
+  ...profile.rules.map((rule) => rule.id),
+  ...profile.overlays.map((overlay) => overlay.id),
+  ...(profile.unifiedSounds?.entries.map((entry) => entry.id) ?? []),
+];
 /** 特效里写了东西；空对象不算。 */
 const hasEffects = (effects: RuleEffects) => effects.beam !== undefined || effects.icon !== undefined || effects.sound !== undefined
   || Object.keys(effects.font ?? {}).length > 0;
@@ -117,6 +190,25 @@ export type EditorState = {
   lastRemovedOverlay: RemovedOverlay | null;
   /** 最近一次还原基础规则时去掉的修改，供「撤销」恢复。 */
   lastRestoredBaseRules: RestoredOverlays | null;
+  /** 自定义音效折叠面板展开态。 */
+  soundModuleOpen: boolean;
+  /** 打开草稿时方案音效库已保存的自定义音效文件名列表。 */
+  schemeSoundNames: string[];
+  /** 当前基础过滤器的外部音频文件与通货音效检测结果。 */
+  baseSoundInspection: BaseSoundInspection | undefined;
+  baseSoundLoading: boolean;
+  /** 规则码导出 / 导入与手动复制对话框状态。 */
+  ruleCodeExportOpen: boolean;
+  ruleCodeImportOpen: boolean;
+  manualRuleCode: string;
+  /** 音效包导出 / 导入对话框状态。 */
+  soundPackExportOpen: boolean;
+  soundPackImport: PickedSoundPack | null;
+  /** 规则码导入、自定义音效删除与音效包导入的撤销快照。 */
+  lastImportedRuleIds: string[] | null;
+  lastRemovedUnifiedEntry: RemovedUnifiedEntry | null;
+  lastClearedUnifiedEntries: ClearedUnifiedEntries | null;
+  lastBeforeSoundPack: SoundPackSnapshot | null;
 };
 
 export type EditorActions = {
@@ -180,6 +272,37 @@ export type EditorActions = {
   openPicker: (target: PickerTarget) => void;
   closePicker: () => void;
   setPresetGalleryOpen: (open: boolean) => void;
+  setSoundModuleOpen: (open: boolean) => void;
+  loadBaseSoundInspection: () => Promise<void>;
+  setUnifiedSoundsEnabled: (enabled: boolean) => void;
+  addPopularUnifiedSounds: () => number;
+  addUnifiedSoundItems: (itemIds: string[], grouped: boolean) => number;
+  setUnifiedSoundEntryItems: (id: string, itemIds: string[]) => void;
+  updateUnifiedSoundEntry: (id: string, patch: Partial<UnifiedSoundEntry>) => void;
+  setUnifiedEntryCustomFile: (id: string, file: File | undefined) => void;
+  pickUnifiedEntryExistingSound: (id: string, option: { fileName: string; file: File }) => void;
+  removeUnifiedSoundEntry: (id: string) => void;
+  undoRemoveUnifiedSoundEntry: () => void;
+  clearUnifiedSoundEntries: () => number;
+  undoClearUnifiedSoundEntries: () => void;
+  copySingleRuleCode: (ruleId: string) => Promise<void>;
+  setManualRuleCode: (code: string) => void;
+  setRuleCodeExportOpen: (open: boolean) => void;
+  setRuleCodeImportOpen: (open: boolean) => void;
+  importParsedRules: (
+    items: RuleCodeInspectItem[],
+    options: { missingMode: RuleImportMissingSoundMode; position: RuleImportPosition },
+  ) => Promise<number>;
+  undoImportRules: () => void;
+  setSoundPackExportOpen: (open: boolean) => void;
+  openSoundPackImport: () => Promise<void>;
+  closeSoundPackImport: () => void;
+  applySoundPackImport: (options: {
+    mode: SoundPackImportMode;
+    mergeMode: SoundPackMergeMode;
+    conflictMode: SoundPackConflictMode;
+  }) => Promise<{ audioCount: number; mappingCount: number }>;
+  undoSoundPackImport: () => void;
 };
 
 export type EditorSlice = EditorState & EditorActions;
@@ -221,6 +344,19 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   ruleClipboard: {},
   lastRemovedOverlay: null,
   lastRestoredBaseRules: null,
+  soundModuleOpen: false,
+  schemeSoundNames: [],
+  baseSoundInspection: undefined,
+  baseSoundLoading: false,
+  ruleCodeExportOpen: false,
+  ruleCodeImportOpen: false,
+  manualRuleCode: "",
+  soundPackExportOpen: false,
+  soundPackImport: null,
+  lastImportedRuleIds: null,
+  lastRemovedUnifiedEntry: null,
+  lastClearedUnifiedEntries: null,
+  lastBeforeSoundPack: null,
 
   selectLeague: (league) => {
     counters.request += 1;
@@ -430,16 +566,31 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     const state = get();
     const overlay = state.profile.overlays.find((entry) => entry.id === id);
     if (!file || !overlay || state.profile.editsEnabled === false) return;
-    const existing = customSoundOptions(state.profile.rules, state.customSounds, state.profile.overlays.filter((entry) => entry.id !== id));
+    const existing = customSoundOptions(
+      state.profile.rules,
+      state.customSounds,
+      state.profile.overlays.filter((entry) => entry.id !== id),
+      state.profile.unifiedSounds?.entries,
+    );
     const fileName = customSoundFileName(file, existing);
-    const picked = existing.find((option) => option.fileName === fileName)?.file ?? file;
+    const rawPicked = existing.find((option) => option.fileName === fileName)?.file ?? file;
+    const picked = rawPicked.name === fileName ? rawPicked : new File([rawPicked], fileName, { type: rawPicked.type });
+    const prevVolume = overlay.effects.sound?.type === "custom" ? overlay.effects.sound.volume : undefined;
     set({
       dirty: true,
-      customSounds: { ...state.customSounds, [id]: picked },
+      customSounds: { ...state.customSounds, [id]: picked, [librarySoundKey(fileName)]: picked },
       profile: {
         ...state.profile,
         overlays: state.profile.overlays.map((entry) =>
-          entry.id === id ? { ...entry, effects: { ...entry.effects, sound: { type: "custom", fileName } } } : entry),
+          entry.id === id
+            ? {
+                ...entry,
+                effects: {
+                  ...entry.effects,
+                  sound: { type: "custom", fileName, ...(prevVolume !== undefined ? { volume: prevVolume } : {}) },
+                },
+              }
+            : entry),
       },
     });
   },
@@ -448,7 +599,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   pickOverlaySound: (id, option) =>
     set((state) => ({
       dirty: true,
-      customSounds: { ...state.customSounds, [id]: option.file },
+      customSounds: { ...state.customSounds, [id]: option.file, [librarySoundKey(option.fileName)]: option.file },
       profile: {
         ...state.profile,
         overlays: state.profile.overlays.map((entry) =>
@@ -559,8 +710,12 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       const itemId = "itemId" in appearance ? appearance.itemId : undefined;
       if (itemId && itemId === rule.baselineEffectItemId) return state;
       const customSounds = { ...state.customSounds };
-      if (fixed?.file && fixed.effects.sound?.type === "custom") customSounds[id] = fixed.file;
-      else delete customSounds[id];
+      if (fixed?.file && fixed.effects.sound?.type === "custom") {
+        customSounds[id] = fixed.file;
+        customSounds[librarySoundKey(fixed.effects.sound.fileName)] = fixed.file;
+      } else {
+        delete customSounds[id];
+      }
       const rules = [...state.profile.rules];
       rules[index] = {
         ...rule,
@@ -578,14 +733,16 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     const rule = state.profile.rules.find((entry) => entry.id === id);
     if (!file || !rule || ruleEffectsPending(rule, state)) return;
     const effects = shownRuleEffects(rule, state.baseInspection);
-    // 和方案里别的规则、修改已经在用的音效同名时：内容相同就共用那一份，内容不同就另起一个名字，两边的音效互不覆盖。
+    // 和方案里别的规则、修改或音效库已经在用的音效同名时：内容相同就共用那一份，内容不同就另起一个名字，两边的音效互不覆盖。
     const existing = customSoundOptions(
       state.profile.rules.filter((entry) => entry.id !== id),
       state.customSounds,
       state.profile.overlays,
+      state.profile.unifiedSounds?.entries,
     );
     const fileName = customSoundFileName(file, existing);
-    const picked = existing.find((option) => option.fileName === fileName)?.file ?? file;
+    const rawPicked = existing.find((option) => option.fileName === fileName)?.file ?? file;
+    const picked = rawPicked.name === fileName ? rawPicked : new File([rawPicked], fileName, { type: rawPicked.type });
     state.setRuleAppearance(id, { effects: { ...effects, sound: { type: "custom", fileName } }, file: picked });
   },
 
@@ -637,7 +794,10 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       return {
         ruleClipboard: {
           ...state.ruleClipboard,
-          rule: { rule: structuredClone(rule), file: rule.effects.sound?.type === "custom" ? state.customSounds[id] : undefined },
+          rule: {
+            rule: structuredClone(rule),
+            file: resolveCustomSoundFile(state.customSounds, id, rule.effects.sound),
+          },
         },
       };
     }),
@@ -663,12 +823,15 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   setBaseFilter: (base) => {
     counters.baseFilterChanged = true;
     counters.inspection += 1;
+    baseSoundsRequest += 1;
     set((state) => ({
       dirty: true,
       baseInspection: undefined,
       baseStylesError: "",
       baseRules: undefined,
       baseRulesError: "",
+      baseSoundInspection: undefined,
+      baseSoundLoading: false,
       baseRevision: state.baseRevision + 1,
       activeBase: null,
       profile: { ...state.profile, baseFilter: base, baseFilterHint: undefined },
@@ -730,36 +893,54 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
     const missing = new Set<string>();
     if (scheme && draft) {
       const reads = new Map<string, Promise<File>>();
-      const read = async (id: string, sound: PresetSound | undefined) => {
-        if (sound?.type !== "custom") return;
-        let file = reads.get(sound.fileName);
-        if (!file) {
-          file = readSound(sound.fileName, scheme.id);
-          reads.set(sound.fileName, file);
+      const getFile = (fileName: string) => {
+        let task = reads.get(fileName);
+        if (!task) {
+          task = readSound(fileName, scheme.id);
+          reads.set(fileName, task);
         }
+        return task;
+      };
+      const readReferenced = async (id: string, sound: PresetSound | undefined) => {
+        if (sound?.type !== "custom") return;
         try {
-          soundFiles[id] = await file;
+          const file = await getFile(sound.fileName);
+          soundFiles[id] = file;
+          soundFiles[librarySoundKey(sound.fileName)] = file;
         } catch {
           missing.add(sound.fileName);
         }
       };
+      const readLibraryOnly = async (fileName: string) => {
+        try {
+          soundFiles[librarySoundKey(fileName)] = await getFile(fileName);
+        } catch {
+          // 未分配给任何规则的音效库文件缺失时不阻断方案打开。
+        }
+      };
       await Promise.all([
-        ...draft.rules.map((rule) => read(rule.id, rule.baselineEffectItemId ? undefined : rule.effects.sound)),
-        ...draft.overlays.map((overlay) => read(overlay.id, overlay.effects.sound)),
+        ...draft.rules.map((rule) => readReferenced(rule.id, rule.baselineEffectItemId ? undefined : rule.effects.sound)),
+        ...draft.overlays.map((overlay) => readReferenced(overlay.id, overlay.effects.sound)),
+        ...(draft.unifiedSounds?.entries ?? []).map((entry) => readReferenced(entry.id, entry.muted ? undefined : entry.sound)),
+        ...(scheme.soundNames ?? []).map((fileName) => readLibraryOnly(fileName)),
       ]);
     }
     counters.request += 1;
     counters.inspection += 1;
+    baseSoundsRequest += 1;
     counters.baseFilterChanged = false;
     const catalog = await local<LeagueCatalog>("local_catalog", { server: target }).catch(() => null);
     const league = catalog?.defaultLeague ?? (target === "international" ? DEFAULT_PROFILE.league : "");
     set({
       baseInspection: undefined,
       baseStylesError: "",
+      baseSoundInspection: undefined,
+      baseSoundLoading: false,
       schemeId: scheme?.id ?? null,
       schemeName: scheme?.name ?? "",
       schemeDescription: scheme?.description ?? "",
       schemeStatus: hasSyncFailure(scheme) ? scheme?.status ?? "" : "",
+      schemeSoundNames: scheme?.soundNames ? [...scheme.soundNames] : [],
       leagueCatalog: catalog,
       leagueCatalogServer: catalog ? target : null,
       profile: draft
@@ -771,9 +952,19 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       lastRemoved: null,
       lastRemovedOverlay: null,
       lastRestoredBaseRules: null,
+      lastImportedRuleIds: null,
+      lastRemovedUnifiedEntry: null,
+      lastClearedUnifiedEntries: null,
+      lastBeforeSoundPack: null,
       baseRules: undefined,
       baseRulesError: "",
       baseFilterOpen: false,
+      soundModuleOpen: false,
+      ruleCodeExportOpen: false,
+      ruleCodeImportOpen: false,
+      manualRuleCode: "",
+      soundPackExportOpen: false,
+      soundPackImport: null,
       generated: null,
       previewOpen: false,
       previewBusy: false,
@@ -792,24 +983,42 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   },
 
   saveScheme: async (name, description) => {
-    const { profile, customSounds, schemeId } = get();
+    const { profile, customSounds, schemeId, schemeSoundNames } = get();
     set({ schemeBusy: true, saveError: "" });
     let saved: SavedScheme;
     try {
       const uploads: Record<string, string> = {};
+      const retainSet = new Set<string>(schemeSoundNames);
       let bytes = 0;
+      const addUpload = async (fileName: string, file: File | undefined) => {
+        retainSet.add(fileName);
+        if (!file || Object.prototype.hasOwnProperty.call(uploads, fileName)) return;
+        bytes += file.size;
+        if (bytes > 32 * 1024 * 1024) throw new Error(i18n.t("editor.state.soundTooBig"));
+        uploads[fileName] = await fileToBase64(file);
+      };
       for (const { id, sound } of [
         ...profile.rules.filter((rule) => !rule.baselineEffectItemId).map((rule) => ({ id: rule.id, sound: rule.effects.sound })),
         ...profile.overlays.map((overlay) => ({ id: overlay.id, sound: overlay.effects.sound })),
+        ...(profile.unifiedSounds?.entries ?? []).filter((entry) => !entry.muted).map((entry) => ({ id: entry.id, sound: entry.sound })),
       ]) {
-        const file = customSounds[id];
-        if (sound?.type !== "custom" || !file || Object.prototype.hasOwnProperty.call(uploads, sound.fileName)) continue;
-        bytes += file.size;
-        if (bytes > 32 * 1024 * 1024) throw new Error(i18n.t("editor.state.soundTooBig"));
-        uploads[sound.fileName] = await fileToBase64(file);
+        if (sound?.type !== "custom") continue;
+        await addUpload(sound.fileName, resolveCustomSoundFile(customSounds, id, sound));
+      }
+      for (const [key, file] of Object.entries(customSounds)) {
+        if (!isLibrarySoundKey(key) || !file) continue;
+        await addUpload(librarySoundName(key), file);
       }
       saved = await local<SavedScheme>("scheme_save", {
-        edit: { id: schemeId, name, description, profile, sounds: uploads, baseFilterChanged: counters.baseFilterChanged },
+        edit: {
+          id: schemeId,
+          name,
+          description,
+          profile,
+          sounds: uploads,
+          retainSounds: [...retainSet],
+          baseFilterChanged: counters.baseFilterChanged,
+        },
       });
     } catch (cause) {
       throw explain(cause);
@@ -896,6 +1105,7 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
 
   leaveEditor: () => {
     counters.request += 1;
+    baseSoundsRequest += 1;
     set({
       previewOpen: false,
       previewBusy: false,
@@ -907,6 +1117,11 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
       editorDialog: null,
       picker: null,
       presetGalleryOpen: false,
+      ruleCodeExportOpen: false,
+      ruleCodeImportOpen: false,
+      manualRuleCode: "",
+      soundPackExportOpen: false,
+      soundPackImport: null,
       view: "manager",
     });
   },
@@ -916,4 +1131,604 @@ export const createEditorSlice: StateCreator<AppState, [], [], EditorSlice> = (s
   openPicker: (target) => set({ picker: target }),
   closePicker: () => set({ picker: null }),
   setPresetGalleryOpen: (presetGalleryOpen) => set({ presetGalleryOpen }),
+
+  setSoundModuleOpen: (soundModuleOpen) => set({ soundModuleOpen }),
+
+  loadBaseSoundInspection: async () => {
+    const { profile } = get();
+    const base = profile.baseFilter;
+    const request = ++baseSoundsRequest;
+    if (!base) {
+      set({ baseSoundInspection: undefined, baseSoundLoading: false });
+      return;
+    }
+    set({ baseSoundLoading: true });
+    try {
+      const inspection = await inspectBaseSounds(base, profile.league || undefined);
+      if (request === baseSoundsRequest) set({ baseSoundInspection: inspection, baseSoundLoading: false });
+    } catch {
+      if (request === baseSoundsRequest) set({ baseSoundInspection: { files: [], totalBytes: 0, currencyMappings: [] }, baseSoundLoading: false });
+    }
+  },
+
+  setUnifiedSoundsEnabled: (enabled) =>
+    set((state) => ({
+      dirty: true,
+      profile: {
+        ...state.profile,
+        unifiedSounds: {
+          enabled,
+          entries: state.profile.unifiedSounds?.entries ?? [],
+        },
+      },
+    })),
+
+  addPopularUnifiedSounds: () => {
+    const state = get();
+    const catalog = getCatalog(profileGameVersion(state.profile));
+    const current = state.profile.unifiedSounds?.entries ?? [];
+    const assigned = new Set(current.flatMap((entry) => entry.itemIds));
+    const reserved = new Set([
+      ...takenIds(state.profile),
+      ...(state.lastRemoved ? [state.lastRemoved.rule.id] : []),
+      ...(state.lastRemovedUnifiedEntry ? [state.lastRemovedUnifiedEntry.entry.id] : []),
+    ]);
+    const added: UnifiedSoundEntry[] = [];
+    for (const preset of POPULAR_CURRENCY_PRESETS) {
+      if (!catalog.filterItemsById.has(preset.itemId) || assigned.has(preset.itemId)) continue;
+      const id = newRuleId([...reserved]);
+      reserved.add(id);
+      assigned.add(preset.itemId);
+      added.push({
+        id,
+        enabled: true,
+        itemIds: [preset.itemId],
+        sound: { type: "builtin", id: preset.builtinId, volume: preset.volume },
+      });
+    }
+    if (!added.length) return 0;
+    set({
+      dirty: true,
+      soundModuleOpen: true,
+      profile: {
+        ...state.profile,
+        unifiedSounds: {
+          enabled: true,
+          entries: [...current, ...added],
+        },
+      },
+    });
+    return added.length;
+  },
+
+  addUnifiedSoundItems: (itemIds, grouped) => {
+    const state = get();
+    const catalog = getCatalog(profileGameVersion(state.profile));
+    const validIds = [...new Set(itemIds)].filter((id) => catalog.filterItemsById.has(id));
+    if (!validIds.length) return 0;
+    const current = state.profile.unifiedSounds?.entries ?? [];
+    const assigned = new Set(current.flatMap((entry) => entry.itemIds));
+    const freshIds = validIds.filter((id) => !assigned.has(id));
+    if (!freshIds.length) return 0;
+    const reserved = new Set([
+      ...takenIds(state.profile),
+      ...(state.lastRemoved ? [state.lastRemoved.rule.id] : []),
+      ...(state.lastRemovedUnifiedEntry ? [state.lastRemovedUnifiedEntry.entry.id] : []),
+    ]);
+    const presetByItem = new Map(POPULAR_CURRENCY_PRESETS.map((preset) => [preset.itemId, preset]));
+    const added: UnifiedSoundEntry[] = [];
+    if (grouped && freshIds.length > 1) {
+      const id = newRuleId([...reserved]);
+      reserved.add(id);
+      const preset = presetByItem.get(freshIds[0]);
+      added.push({
+        id,
+        enabled: true,
+        itemIds: freshIds,
+        sound: { type: "builtin", id: preset?.builtinId ?? 1, volume: preset?.volume ?? 300 },
+      });
+    } else {
+      for (const itemId of freshIds) {
+        const id = newRuleId([...reserved]);
+        reserved.add(id);
+        const preset = presetByItem.get(itemId);
+        added.push({
+          id,
+          enabled: true,
+          itemIds: [itemId],
+          sound: { type: "builtin", id: preset?.builtinId ?? 1, volume: preset?.volume ?? 300 },
+        });
+      }
+    }
+    set({
+      dirty: true,
+      soundModuleOpen: true,
+      profile: {
+        ...state.profile,
+        unifiedSounds: {
+          enabled: state.profile.unifiedSounds ? state.profile.unifiedSounds.enabled || current.length === 0 : true,
+          entries: [...current, ...added],
+        },
+      },
+    });
+    return added.length;
+  },
+
+  setUnifiedSoundEntryItems: (id, itemIds) =>
+    set((state) => {
+      const catalog = getCatalog(profileGameVersion(state.profile));
+      const nextIds = [...new Set(itemIds)].filter((itemId) => catalog.filterItemsById.has(itemId));
+      if (!nextIds.length || !state.profile.unifiedSounds) return state;
+      const nextSet = new Set(nextIds);
+      const entries = state.profile.unifiedSounds.entries.flatMap((entry) => {
+        if (entry.id === id) return [{ ...entry, itemIds: nextIds }];
+        const remaining = entry.itemIds.filter((itemId) => !nextSet.has(itemId));
+        return remaining.length ? [{ ...entry, itemIds: remaining }] : [];
+      });
+      return {
+        dirty: true,
+        profile: {
+          ...state.profile,
+          unifiedSounds: { ...state.profile.unifiedSounds, entries },
+        },
+      };
+    }),
+
+  updateUnifiedSoundEntry: (id, patch) =>
+    set((state) => {
+      if (!state.profile.unifiedSounds) return state;
+      const customSounds = { ...state.customSounds };
+      const entries = state.profile.unifiedSounds.entries.map((entry) => {
+        if (entry.id !== id) return entry;
+        const next: UnifiedSoundEntry = { ...entry, ...patch };
+        if (next.muted) {
+          delete next.sound;
+          delete customSounds[id];
+        } else {
+          delete next.muted;
+          if (!next.sound) next.sound = { type: "builtin", id: 1, volume: 300 };
+          if (next.sound.type !== "custom") delete customSounds[id];
+          else if (!customSounds[id] && customSounds[librarySoundKey(next.sound.fileName)]) {
+            customSounds[id] = customSounds[librarySoundKey(next.sound.fileName)];
+          }
+        }
+        return next;
+      });
+      return {
+        dirty: true,
+        customSounds,
+        profile: {
+          ...state.profile,
+          unifiedSounds: { ...state.profile.unifiedSounds, entries },
+        },
+      };
+    }),
+
+  setUnifiedEntryCustomFile: (id, file) => {
+    const state = get();
+    const entry = state.profile.unifiedSounds?.entries.find((item) => item.id === id);
+    if (!file || !entry || !state.profile.unifiedSounds) return;
+    const existing = customSoundOptions(
+      state.profile.rules,
+      state.customSounds,
+      state.profile.overlays,
+      state.profile.unifiedSounds.entries.filter((item) => item.id !== id),
+    );
+    const fileName = customSoundFileName(file, existing);
+    const rawPicked = existing.find((option) => option.fileName === fileName)?.file ?? file;
+    const picked = rawPicked.name === fileName ? rawPicked : new File([rawPicked], fileName, { type: rawPicked.type });
+    const prevVolume =
+      entry.sound && (entry.sound.type === "custom" || entry.sound.type === "builtin" || entry.sound.type === "baseline")
+        ? entry.sound.volume
+        : undefined;
+    set({
+      dirty: true,
+      customSounds: { ...state.customSounds, [id]: picked, [librarySoundKey(fileName)]: picked },
+      profile: {
+        ...state.profile,
+        unifiedSounds: {
+          ...state.profile.unifiedSounds,
+          entries: state.profile.unifiedSounds.entries.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  muted: undefined,
+                  sound: {
+                    type: "custom",
+                    fileName,
+                    ...(prevVolume !== undefined && prevVolume !== 300 ? { volume: prevVolume } : {}),
+                  },
+                }
+              : item),
+        },
+      },
+    });
+  },
+
+  pickUnifiedEntryExistingSound: (id, option) =>
+    set((state) => {
+      if (!state.profile.unifiedSounds) return state;
+      const entry = state.profile.unifiedSounds.entries.find((item) => item.id === id);
+      if (!entry) return state;
+      const prevVolume =
+        entry.sound && (entry.sound.type === "custom" || entry.sound.type === "builtin" || entry.sound.type === "baseline")
+          ? entry.sound.volume
+          : undefined;
+      return {
+        dirty: true,
+        customSounds: { ...state.customSounds, [id]: option.file, [librarySoundKey(option.fileName)]: option.file },
+        profile: {
+          ...state.profile,
+          unifiedSounds: {
+            ...state.profile.unifiedSounds,
+            entries: state.profile.unifiedSounds.entries.map((item) =>
+              item.id === id
+                ? {
+                    ...item,
+                    muted: undefined,
+                    sound: {
+                      type: "custom",
+                      fileName: option.fileName,
+                      ...(prevVolume !== undefined && prevVolume !== 300 ? { volume: prevVolume } : {}),
+                    },
+                  }
+                : item),
+          },
+        },
+      };
+    }),
+
+  removeUnifiedSoundEntry: (id) =>
+    set((state) => {
+      const entries = state.profile.unifiedSounds?.entries ?? [];
+      const index = entries.findIndex((entry) => entry.id === id);
+      if (index < 0 || !state.profile.unifiedSounds) return state;
+      const customSounds = { ...state.customSounds };
+      const sound = customSounds[id];
+      delete customSounds[id];
+      const nextEntries = entries.filter((entry) => entry.id !== id);
+      return {
+        dirty: true,
+        customSounds,
+        lastRemovedUnifiedEntry: { entry: entries[index], index, sound },
+        profile: {
+          ...state.profile,
+          unifiedSounds: { ...state.profile.unifiedSounds, entries: nextEntries },
+        },
+      };
+    }),
+
+  undoRemoveUnifiedSoundEntry: () =>
+    set((state) => {
+      const removed = state.lastRemovedUnifiedEntry;
+      if (!removed) return state;
+      const entries = [...(state.profile.unifiedSounds?.entries ?? [])];
+      entries.splice(Math.min(removed.index, entries.length), 0, removed.entry);
+      return {
+        dirty: true,
+        customSounds: removed.sound ? { ...state.customSounds, [removed.entry.id]: removed.sound } : state.customSounds,
+        lastRemovedUnifiedEntry: null,
+        profile: {
+          ...state.profile,
+          unifiedSounds: {
+            enabled: state.profile.unifiedSounds?.enabled ?? true,
+            entries,
+          },
+        },
+      };
+    }),
+
+  clearUnifiedSoundEntries: () => {
+    const state = get();
+    const entries = state.profile.unifiedSounds?.entries ?? [];
+    if (!entries.length || !state.profile.unifiedSounds) return 0;
+    const customSounds = { ...state.customSounds };
+    const sounds: Record<string, File> = {};
+    for (const entry of entries) {
+      if (customSounds[entry.id]) sounds[entry.id] = customSounds[entry.id];
+      delete customSounds[entry.id];
+    }
+    set({
+      dirty: true,
+      customSounds,
+      lastClearedUnifiedEntries: { entries, sounds },
+      lastRemovedUnifiedEntry: null,
+      profile: {
+        ...state.profile,
+        unifiedSounds: { ...state.profile.unifiedSounds, entries: [] },
+      },
+    });
+    return entries.length;
+  },
+
+  undoClearUnifiedSoundEntries: () =>
+    set((state) => {
+      const cleared = state.lastClearedUnifiedEntries;
+      if (!cleared) return state;
+      const current = state.profile.unifiedSounds?.entries ?? [];
+      const currentItems = new Set(current.flatMap((entry) => entry.itemIds));
+      const restored = cleared.entries
+        .map((entry) => ({ ...entry, itemIds: entry.itemIds.filter((id) => !currentItems.has(id)) }))
+        .filter((entry) => entry.itemIds.length > 0);
+      const customSounds = { ...state.customSounds };
+      for (const entry of restored) {
+        if (cleared.sounds[entry.id]) customSounds[entry.id] = cleared.sounds[entry.id];
+      }
+      return {
+        dirty: true,
+        customSounds,
+        lastClearedUnifiedEntries: null,
+        profile: {
+          ...state.profile,
+          unifiedSounds: {
+            enabled: state.profile.unifiedSounds?.enabled ?? true,
+            entries: [...current, ...restored],
+          },
+        },
+      };
+    }),
+
+  copySingleRuleCode: async (ruleId) => {
+    const state = get();
+    const rule = state.profile.rules.find((entry) => entry.id === ruleId);
+    if (!rule) return;
+    try {
+      const code = await encodeRuleCode([rule], state.profile.league || undefined, state.schemeId);
+      const hasCustom = !rule.baselineEffectItemId && rule.effects.sound?.type === "custom";
+      try {
+        await navigator.clipboard.writeText(code);
+        toast.success(
+          i18n.t(hasCustom ? "editor.ruleCode.copiedSingleCustom" : "editor.ruleCode.copiedSingle", {
+            name: rule.name || i18n.t("editor.ruleList.namePlaceholder"),
+          }),
+        );
+      } catch {
+        set({ manualRuleCode: code });
+      }
+    } catch (cause) {
+      toast.error(explain(cause));
+    }
+  },
+
+  setManualRuleCode: (manualRuleCode) => set({ manualRuleCode }),
+  setRuleCodeExportOpen: (ruleCodeExportOpen) => set({ ruleCodeExportOpen }),
+  setRuleCodeImportOpen: (ruleCodeImportOpen) => set({ ruleCodeImportOpen }),
+
+  importParsedRules: async (items, options) => {
+    if (!items.length) return 0;
+    const state = get();
+    const customSounds = { ...state.customSounds };
+    const stagedCache = new Map<string, File>();
+    const reserved = new Set([
+      ...takenIds(state.profile),
+      ...(state.lastRemoved ? [state.lastRemoved.rule.id] : []),
+    ]);
+    const existingNames = state.profile.rules.map((rule) => rule.name);
+    const imported: FilterRule[] = [];
+
+    for (const item of items) {
+      const id = newRuleId([...reserved]);
+      reserved.add(id);
+      const name = copiedRuleName(item.rule.name, existingNames, state.uiLocale);
+      existingNames.push(name);
+      const nextRule: FilterRule = { ...structuredClone(item.rule), id, name };
+
+      if (item.matchedSoundInStore) {
+        const { fileName, sha256 } = item.matchedSoundInStore;
+        let file: File | undefined = customSounds[librarySoundKey(fileName)] ?? stagedCache.get(sha256);
+        if (!file) {
+          try {
+            file = await readStagedSound(sha256, fileName);
+            stagedCache.set(sha256, file);
+          } catch {
+            file = undefined;
+          }
+        }
+        if (file) {
+          customSounds[id] = file;
+          customSounds[librarySoundKey(fileName)] = file;
+        }
+      } else if (!nextRule.baselineEffectItemId && nextRule.effects.sound?.type === "custom") {
+        const fileName = nextRule.effects.sound.fileName;
+        const localFile = customSounds[librarySoundKey(fileName)];
+        if (localFile) {
+          customSounds[id] = localFile;
+        } else if (item.missingSound && options.missingMode === "fallback") {
+          nextRule.effects = { ...nextRule.effects, sound: { ...item.missingSound.fallback } };
+        }
+      }
+      imported.push(nextRule);
+    }
+
+    const rules = [...state.profile.rules];
+    const current =
+      options.position === "afterCurrent" && !state.activeBase
+        ? rules.find((rule) => rule.id === state.activeRuleId) ?? rules[0]
+        : undefined;
+    const insertAt = current ? rules.indexOf(current) + 1 : rules.length;
+    rules.splice(insertAt, 0, ...imported);
+
+    set({
+      dirty: true,
+      customSounds,
+      activeRuleId: imported[0]?.id ?? state.activeRuleId,
+      activeBase: null,
+      ruleCodeImportOpen: false,
+      lastImportedRuleIds: imported.map((rule) => rule.id),
+      profile: { ...state.profile, rules },
+    });
+    return imported.length;
+  },
+
+  undoImportRules: () =>
+    set((state) => {
+      const ids = state.lastImportedRuleIds;
+      if (!ids?.length) return state;
+      const idSet = new Set(ids);
+      const customSounds = { ...state.customSounds };
+      for (const id of ids) delete customSounds[id];
+      const rules = state.profile.rules.filter((rule) => !idSet.has(rule.id));
+      return {
+        dirty: true,
+        customSounds,
+        activeRuleId: state.activeRuleId && idSet.has(state.activeRuleId) ? rules[0]?.id : state.activeRuleId,
+        lastImportedRuleIds: null,
+        profile: { ...state.profile, rules },
+      };
+    }),
+
+  setSoundPackExportOpen: (soundPackExportOpen) => set({ soundPackExportOpen }),
+
+  openSoundPackImport: async () => {
+    try {
+      const picked = await pickSoundPack();
+      if (picked) set({ soundPackImport: picked });
+    } catch (cause) {
+      toast.error(explain(cause));
+    }
+  },
+
+  closeSoundPackImport: () => set({ soundPackImport: null }),
+
+  applySoundPackImport: async ({ mode, mergeMode, conflictMode }) => {
+    const state = get();
+    const picked = state.soundPackImport;
+    if (!picked) return { audioCount: 0, mappingCount: 0 };
+
+    const snapshot: SoundPackSnapshot = {
+      unifiedSounds: state.profile.unifiedSounds ? structuredClone(state.profile.unifiedSounds) : undefined,
+      customSounds: { ...state.customSounds },
+      schemeSoundNames: [...state.schemeSoundNames],
+    };
+
+    const customSounds = { ...state.customSounds };
+    const schemeSoundSet = new Set<string>(state.schemeSoundNames);
+    const fileNameMap = new Map<string, string>();
+
+    for (const packFile of picked.files) {
+      const rawFile = await readStagedSound(packFile.sha256, packFile.fileName);
+      const currentOptions = customSoundOptions(
+        state.profile.rules,
+        customSounds,
+        state.profile.overlays,
+        state.profile.unifiedSounds?.entries,
+      );
+      const clash = currentOptions.find((option) => option.fileName === packFile.fileName);
+      let resolvedName = packFile.fileName;
+      if (clash && clash.file.size !== rawFile.size && conflictMode === "rename") {
+        resolvedName = customSoundFileName(rawFile, currentOptions);
+      }
+      const finalFile = rawFile.name === resolvedName ? rawFile : new File([rawFile], resolvedName, { type: rawFile.type });
+      fileNameMap.set(packFile.fileName, resolvedName);
+      customSounds[librarySoundKey(resolvedName)] = finalFile;
+      schemeSoundSet.add(resolvedName);
+
+      if (clash && conflictMode === "overwrite" && resolvedName === packFile.fileName) {
+        for (const rule of state.profile.rules) {
+          if (!rule.baselineEffectItemId && rule.effects.sound?.type === "custom" && rule.effects.sound.fileName === resolvedName) {
+            customSounds[rule.id] = finalFile;
+          }
+        }
+        for (const overlay of state.profile.overlays) {
+          if (overlay.effects.sound?.type === "custom" && overlay.effects.sound.fileName === resolvedName) {
+            customSounds[overlay.id] = finalFile;
+          }
+        }
+        for (const entry of state.profile.unifiedSounds?.entries ?? []) {
+          if (!entry.muted && entry.sound?.type === "custom" && entry.sound.fileName === resolvedName) {
+            customSounds[entry.id] = finalFile;
+          }
+        }
+      }
+    }
+
+    if (mode === "audioOnly" || picked.entries.length === 0) {
+      set({
+        dirty: true,
+        customSounds,
+        schemeSoundNames: [...schemeSoundSet],
+        soundPackImport: null,
+        lastBeforeSoundPack: snapshot,
+      });
+      return { audioCount: picked.files.length, mappingCount: 0 };
+    }
+
+    const catalog = getCatalog(profileGameVersion(state.profile));
+    const reserved = new Set([
+      ...takenIds(state.profile),
+      ...(state.lastRemoved ? [state.lastRemoved.rule.id] : []),
+    ]);
+    const importedEntries: UnifiedSoundEntry[] = [];
+    for (const rawEntry of picked.entries) {
+      const validIds = [...new Set(rawEntry.itemIds)].filter((id) => catalog.filterItemsById.has(id));
+      if (!validIds.length) continue;
+      const id = newRuleId([...reserved]);
+      reserved.add(id);
+      let sound = rawEntry.muted ? undefined : rawEntry.sound ? structuredClone(rawEntry.sound) : { type: "builtin" as const, id: 1, volume: 300 };
+      if (sound?.type === "custom") {
+        const mappedName = fileNameMap.get(sound.fileName) ?? sound.fileName;
+        sound = { ...sound, fileName: mappedName };
+        const libFile = customSounds[librarySoundKey(mappedName)];
+        if (libFile) customSounds[id] = libFile;
+      }
+      importedEntries.push({
+        id,
+        enabled: rawEntry.enabled !== false,
+        itemIds: validIds,
+        ...(rawEntry.muted ? { muted: true } : { sound }),
+      });
+    }
+
+    const existingEntries = state.profile.unifiedSounds?.entries ?? [];
+    let finalEntries: UnifiedSoundEntry[];
+    if (mergeMode === "replace") {
+      for (const oldEntry of existingEntries) delete customSounds[oldEntry.id];
+      finalEntries = importedEntries;
+    } else {
+      const importedItemSet = new Set(importedEntries.flatMap((entry) => entry.itemIds));
+      const keptExisting: UnifiedSoundEntry[] = [];
+      for (const oldEntry of existingEntries) {
+        const remaining = oldEntry.itemIds.filter((id) => !importedItemSet.has(id));
+        if (remaining.length > 0) {
+          keptExisting.push(remaining.length === oldEntry.itemIds.length ? oldEntry : { ...oldEntry, itemIds: remaining });
+        } else {
+          delete customSounds[oldEntry.id];
+        }
+      }
+      finalEntries = [...keptExisting, ...importedEntries];
+    }
+
+    set({
+      dirty: true,
+      customSounds,
+      schemeSoundNames: [...schemeSoundSet],
+      soundModuleOpen: true,
+      soundPackImport: null,
+      lastBeforeSoundPack: snapshot,
+      profile: {
+        ...state.profile,
+        unifiedSounds: {
+          enabled: true,
+          entries: finalEntries,
+        },
+      },
+    });
+    return { audioCount: picked.files.length, mappingCount: importedEntries.length };
+  },
+
+  undoSoundPackImport: () =>
+    set((state) => {
+      const prev = state.lastBeforeSoundPack;
+      if (!prev) return state;
+      return {
+        dirty: true,
+        customSounds: prev.customSounds,
+        schemeSoundNames: prev.schemeSoundNames,
+        lastBeforeSoundPack: null,
+        profile: {
+          ...state.profile,
+          unifiedSounds: prev.unifiedSounds,
+        },
+      };
+    }),
 });
