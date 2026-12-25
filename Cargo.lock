@@ -2756,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-filter-core"
-version = "0.7.6"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "brotli",
@@ -2777,7 +2777,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-realtime-filter"
-version = "0.7.6"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "brotli",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "poe2rf"
-version = "0.7.6"
+version = "0.8.0"
 dependencies = [
  "clap",
  "poe2-filter-core",

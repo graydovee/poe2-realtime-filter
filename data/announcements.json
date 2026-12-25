@@ -1,6 +1,125 @@
 {
   "announcements": [
     {
+      "id": "release-0.8.0",
+      "enabled": true,
+      "category": "version",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
+      "version": "0.8.0",
+      "publishedAt": "2026-12-26",
+      "title": {
+        "zh-CN": "客户端 v0.8.0 更新：三语国际化、自定义音效与音效包、规则码及架构性能重构",
+        "zh-TW": "用戶端 v0.8.0 更新：三語國際化、自訂音效與音效包、規則碼及架構效能重構",
+        "en-US": "Client v0.8.0: Trilingual UI, Custom Sounds & Sound Packs, Rule Codes & Core Performance Overhaul"
+      },
+      "summary": {
+        "zh-CN": "新增简体中文、繁体中文与英文三语界面切换；推出单条规则分享码（POE2R1）、更紧凑的 Base62 方案分享码（POE2F3）、方案级自定义音效与独立音效包；规则支持整选分类并按最小代价自动优化增选与排除，同步 PoE2 1.0.1 新增物品；新增多平台命令行工具 poe2rf，并完成核心架构统一与保存链路性能优化。",
+        "zh-TW": "新增簡體中文、繁體中文與英文三語介面切換；推出單條規則分享碼（POE2R1）、更精簡的 Base62 方案分享碼（POE2F3）、方案級自訂音效與獨立音效包；規則支援整選分類並按最小代價自動最佳化增選與排除，同步 PoE2 1.0.1 新增物品；新增多平台命令列工具 poe2rf，並完成核心架構統一與儲存鏈路效能最佳化。",
+        "en-US": "Added Simplified Chinese, Traditional Chinese, and English UI localization; introduced single-rule codes (POE2R1), shorter Base62 scheme share codes (POE2F3), scheme-level Custom Sounds, and standalone Sound Packs; upgraded rule item targets with whole-category selection and automatic minimum-cost add/exclude optimization alongside PoE2 1.0.1 catalog items; launched the cross-platform poe2rf CLI and unified the core architecture for sub-100 ms saves."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh-CN": "新功能",
+            "zh-TW": "新功能",
+            "en-US": "New Features"
+          },
+          "items": [
+            {
+              "label": {
+                "zh-CN": "简体中文 / 繁体中文 / 英文三语国际化",
+                "zh-TW": "簡體中文 / 繁體中文 / 英文三語國際化",
+                "en-US": "Simplified Chinese, Traditional Chinese & English Localization"
+              },
+              "text": {
+                "zh-CN": "支持在设置中自由切换简体中文、繁体中文与英文，界面文案、物品名称与地图碑牌工具均完整本地化，且界面显示语言与国际服 / 腾讯服数据来源完全解耦。",
+                "zh-TW": "支援在設定中自由切換簡體中文、繁體中文與英文，介面文案、物品名稱與地圖碑牌工具均完整本地化，且介面顯示語言與國際服 / 騰訊服資料來源完全解耦。",
+                "en-US": "Switch freely between Simplified Chinese, Traditional Chinese, and English in Settings. UI copy, item names, and the Waystone & Tablet tool are fully localized, decoupled from your International / Tencent server selection."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "自定义音效与独立音效包（ZIP）",
+                "zh-TW": "自訂音效與獨立音效包（ZIP）",
+                "en-US": "Custom Sounds & Standalone Sound Packs (ZIP)"
+              },
+              "text": {
+                "zh-CN": "编辑器新增方案级「自定义音效」模块，标题栏常驻总开关（收起状态也可快速切换），支持为指定通货与物品设置内置音效、基础过滤器音效、自定义音频或静音，启用时优先覆盖自定义规则与基础过滤器原有音效；支持一键从基础过滤器导入通货音效，以及导出/导入独立音效包（ZIP）跨方案复用音频。",
+                "zh-TW": "編輯器新增方案級「自訂音效」模組，標題列常駐總開關（收合狀態也能快速切換），支援為指定通貨與物品設定內建音效、基礎過濾器音效、自訂音訊或靜音，啟用時優先覆蓋自訂規則與基礎過濾器原有音效；支援一鍵從基礎過濾器匯入通貨音效，以及匯出/匯入獨立音效包（ZIP）跨方案複用音訊。",
+                "en-US": "Added a scheme-level Custom Sounds module with a header toggle accessible even while collapsed. Assign built-in, base-filter, custom audio, or mute overrides per item that take priority over custom rules and base filters, extract currency sounds from the base filter in one click, and export/import standalone ZIP Sound Packs across schemes."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "单条规则码（POE2R1）与 Base62 方案分享码（POE2F3）",
+                "zh-TW": "單條規則碼（POE2R1）與 Base62 方案分享碼（POE2F3）",
+                "en-US": "Single-Rule Codes (POE2R1) & Base62 Share Codes (POE2F3)"
+              },
+              "text": {
+                "zh-CN": "在规则编辑器中可直接导出单条规则的纯净短码（POE2R1）并导入到其他方案；方案分享码升级为更短的 Base62 编码（POE2F3），完整保留整选分类、排除项与自定义音效配置，并继续兼容旧版分享码导入。",
+                "zh-TW": "在規則編輯器中可直接匯出單條規則的純淨短碼（POE2R1）並匯入到其他方案；方案分享碼升級為更短的 Base62 編碼（POE2F3），完整保留整選分類、排除項與自訂音效設定，並繼續相容舊版分享碼匯入。",
+                "en-US": "Export any single rule as a compact POE2R1 code and import it directly into other schemes. Scheme share codes now use shorter Base62 encoding (POE2F3) preserving whole-category selections, exclusions, and Custom Sounds while remaining backward-compatible with earlier share codes."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "整选分类与 PoE2 1.0.1 目录同步",
+                "zh-TW": "整選分類與 PoE2 1.0.1 目錄同步",
+                "en-US": "Whole-Category Targets & PoE2 1.0.1 Item Catalog Sync"
+              },
+              "text": {
+                "zh-CN": "规则物品条件支持显式记录整选分类与排除项，自动按分类树最小代价在「散选物品」与「整选分类 · 排除项」之间选择最优表示，后续版本在同分类新增物品时自动纳入；物品目录同步 PoE2 1.0.1 新增的精华、雕像与项链基底。",
+                "zh-TW": "規則物品條件支援顯式記錄整選分類與排除項，自動按分類樹最小代價在「散選物品」與「整選分類 · 排除項」之間選擇最優表示，後續版本在同分類新增物品時自動納入；物品目錄同步 PoE2 1.0.1 新增的精華、雕像與項鍊基底。",
+                "en-US": "Rule item targets now store whole categories and exclusions explicitly, automatically picking the minimum-cost representation across the category tree so newly added patch items are included automatically. Synced PoE2 1.0.1 essences, idols, and amulet bases into the catalog."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "独立无界面命令行工具 poe2rf",
+                "zh-TW": "獨立無介面命令列工具 poe2rf",
+                "en-US": "Standalone Headless CLI (poe2rf)"
+              },
+              "text": {
+                "zh-CN": "随版本同步发布跨平台命令行工具 poe2rf（Windows / macOS / Linux），支持以命令与脚本管理方案、规则、基础规则修改、自定义音效、音效包、分享码/规则码、行情查询以及洗图正则与集市链接。",
+                "zh-TW": "隨版本同步發布跨平台命令列工具 poe2rf（Windows / macOS / Linux），支援以命令與指令碼管理方案、規則、基礎規則修改、自訂音效、音效包、分享碼/規則碼、行情查詢以及洗圖正則與市集連結。",
+                "en-US": "Released the cross-platform headless CLI poe2rf (Windows / macOS / Linux) for managing schemes, rules, base-rule edits, Custom Sounds, Sound Packs, share/rule codes, market quotes, stash regexes, and trade links."
+              }
+            }
+          ]
+        },
+        {
+          "title": {
+            "zh-CN": "性能优化",
+            "zh-TW": "效能最佳化",
+            "en-US": "Performance Improvements"
+          },
+          "items": [
+            {
+              "label": {
+                "zh-CN": "统一核心架构与保存耗时大幅下降",
+                "zh-TW": "統一核心架構與儲存耗時大幅下降",
+                "en-US": "Unified Core Architecture & Sub-100 ms Scheme Saves"
+              },
+              "text": {
+                "zh-CN": "桌面端、CLI 与内置 AI 助手统一由共享核心驱动，实现引擎常驻后台预热、单次生成完成高价值隐藏确认与落盘、基础过滤器与样式解析缓存化、自定义音频按需加载与增量复用，前端首屏体积缩减过半，已安装方案保存耗时由约 1 秒降至 100 毫秒以内。",
+                "zh-TW": "桌面端、CLI 與內建 AI 助手統一由共用核心驅動，實現引擎常駐背景預熱、單次生成完成高價值隱藏確認與寫入、基礎過濾器與樣式解析快取化、自訂音訊按需載入與增量複用，前端首屏體積縮減過半，已安裝方案儲存耗時由約 1 秒降至 100 毫秒以內。",
+                "en-US": "Desktop UI, CLI, and built-in AI tools now share a unified core with persistent prewarmed engine execution, single-pass save confirmation and filter generation, cached base-filter parsing and styles, and lazy content-addressed audio handling—halving frontend bundle size and cutting installed scheme saves from ~1 s to under 100 ms."
+              }
+            }
+          ]
+        }
+      ],
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
+    },
+    {
       "id": "release-0.7.6",
       "enabled": true,
       "category": "version",
