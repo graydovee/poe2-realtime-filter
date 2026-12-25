@@ -6,7 +6,9 @@ import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import { mapIconShapes } from "./effect-labels";
 import { normalizeProfile } from "./profile";
-import type { BaseOverlay, BuiltinSound, FilterProfile, FilterRule, PricePoint, RuleEffects } from "./types";
+import type { BaseOverlay, BuiltinSound, FilterProfile, FilterRule, PresetSound, PricePoint, RuleEffects, UnifiedSoundSettings } from "./types";
+
+export const MAX_UNIFIED_SOUNDS = 200;
 
 const safeName=(value:string)=>value.replace(/[^a-zA-Z0-9._-]/g,'_');
 const beamPattern=/^(Red|Orange|Yellow|Green|Blue|Cyan|Purple|Pink|White|Brown|Grey)( Temp)?$/;
@@ -47,6 +49,24 @@ function validateRule(rule:FilterRule,ids:Set<string>,catalog:CatalogBundle,l:Ui
  validateEffects(rule.effects??{},false,l);
 }
 
+function validateSound(sound:PresetSound|undefined,l:UiLocale){
+ if(!sound)return;
+ if(sound.type==='baseline'){
+  const name=sound.fileName;
+  if(typeof name!=='string'||name.length>1024||name.split(';').some(file=>!/^.+\.(mp3|wav|ogg)$/i.test(file)||file.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:"<>|?*\x00-\x1f]/.test(part))))throw new Error(E.invalidBaselineSoundPath(l));
+  if(sound.fallback!==undefined&&(!sound.optional||!sound.fallback||!validBuiltinSound(sound.fallback)))throw new Error(E.invalidFallbackSound(l));
+  if(sound.optional!==undefined&&typeof sound.optional!=='boolean'||sound.volume!==undefined&&!number(sound.volume,0,300))throw new Error(E.invalidSound(l));
+ }else if(sound.type==='builtin'){
+  if(!validBuiltinSound(sound))throw new Error(E.invalidSound(l));
+ }else if(sound.type==='custom'){
+  if(typeof sound.fileName!=='string'||safeName(sound.fileName)!==sound.fileName||!/^.+\.(mp3|wav|ogg)$/i.test(sound.fileName)||(sound.volume!==undefined&&!number(sound.volume,0,300)))throw new Error(E.invalidSound(l));
+ }else if(sound.type==='neversink'){
+  if(typeof sound.fileName!=='string'||safeName(sound.fileName)!==sound.fileName||!/^.+\.(mp3|wav|ogg)$/i.test(sound.fileName)||(sound as {volume?:unknown}).volume!==undefined)throw new Error(E.invalidSound(l));
+ }else{
+  throw new Error(E.invalidSound(l));
+ }
+}
+
 /** 特效和音效的取值范围。修改可以把光柱设成 `None`，把基础规则原本的光柱去掉。 */
 function validateEffects(effects:RuleEffects|undefined,allowNoBeam:boolean,l:UiLocale){
  if(!effects)return;
@@ -57,13 +77,26 @@ function validateEffects(effects:RuleEffects|undefined,allowNoBeam:boolean,l:UiL
   if(font.fontSize!==undefined&&(!Number.isInteger(font.fontSize)||!number(font.fontSize,1,45)))throw new Error(E.fontSizeRange(l));
   for(const color of [font.textColor,font.borderColor,font.backgroundColor])if(color!==undefined&&(!colorPattern.test(color)||color.split(' ').some(n=>+n>255)))throw new Error(E.invalidColor(l));
  }
- const sound=effects.sound;
- if(sound?.type==='baseline'){
-  const name=sound.fileName;
-  if(typeof name!=='string'||name.length>1024||name.split(';').some(file=>!/^.+\.(mp3|wav|ogg)$/i.test(file)||file.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:"<>|?*\x00-\x1f]/.test(part))))throw new Error(E.invalidBaselineSoundPath(l));
-  if(sound.fallback!==undefined&&(!sound.optional||!sound.fallback||!validBuiltinSound(sound.fallback)))throw new Error(E.invalidFallbackSound(l));
-  if(sound.optional!==undefined&&typeof sound.optional!=='boolean'||sound.volume!==undefined&&!number(sound.volume,0,300))throw new Error(E.invalidSound(l));
- }else if(sound&&(sound.type==='builtin'?!validBuiltinSound(sound):!['custom','neversink'].includes(sound.type)||typeof sound.fileName!=='string'||safeName(sound.fileName)!==sound.fileName||!/^.+\.(mp3|wav|ogg)$/i.test(sound.fileName)))throw new Error(E.invalidSound(l));
+ validateSound(effects.sound,l);
+}
+
+function validateUnifiedSounds(unified:UnifiedSoundSettings|undefined,ids:Set<string>,catalog:CatalogBundle,l:UiLocale){
+ if(unified===undefined)return;
+ if(!unified||typeof unified!=='object'||Array.isArray(unified)||typeof unified.enabled!=='boolean'||!Array.isArray(unified.entries))throw new Error(E.invalidUnifiedSounds(l));
+ if(unified.entries.length>MAX_UNIFIED_SOUNDS)throw new Error(E.tooManyUnifiedSounds(l));
+ for(const entry of unified.entries){
+  if(!entry||typeof entry!=='object'||Array.isArray(entry)||typeof entry.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(entry.id)||ids.has(entry.id)||typeof entry.enabled!=='boolean')throw new Error(E.invalidUnifiedSoundEntry(l));
+  ids.add(entry.id);
+  const itemIds=entry.itemIds;
+  if(!Array.isArray(itemIds)||itemIds.length>2000||itemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error(E.invalidUnifiedSoundItems(l));
+  if(entry.muted!==undefined&&typeof entry.muted!=='boolean')throw new Error(E.invalidUnifiedSoundEntry(l));
+  if(entry.muted===true){
+   if(entry.sound!==undefined)throw new Error(E.invalidUnifiedSoundEntry(l));
+  }else{
+   if(!entry.sound||typeof entry.sound!=='object')throw new Error(E.invalidUnifiedSoundEntry(l));
+   validateSound(entry.sound,l);
+  }
+ }
 }
 
 /** 一处对基础规则的修改。`ids` 和规则共用；`keys` 保证同一条基础规则只有一处修改。 */
@@ -112,6 +145,7 @@ export function validateProfile(input:unknown,l:UiLocale=DEFAULT_UI_LOCALE):Filt
  if(typeof p.editsEnabled!=='boolean')throw new Error(E.invalidEditsEnabled(l));
  const keys=new Set<string>();
  for(const overlay of p.overlays)validateOverlay(overlay,ids,keys,l);
+ validateUnifiedSounds(p.unifiedSounds,ids,catalog,l);
  if(!Array.isArray(p.skippedItemIds)||p.skippedItemIds.length>5000||p.skippedItemIds.some(id=>typeof id!=='string'||!catalog.filterItemsById.has(id)))throw new Error(E.invalidSkippedItems(l));
  return JSON.parse(JSON.stringify(p));
 }

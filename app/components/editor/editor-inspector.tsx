@@ -2,6 +2,7 @@
 
 import { scrollToModule } from "../../hooks/navigation";
 import { blockKey } from "../../../lib/base-overlays";
+import { resolveCustomSoundFile } from "../../../lib/sound-library";
 import { useI18n } from "../../hooks/use-i18n";
 import { useActiveEntry } from "../../state/active-entry";
 import { effectiveRule, useBaseEdits } from "../../state/base-edits";
@@ -11,6 +12,7 @@ import { SoundPreviewButton } from "../sound-preview";
 import { EmptyState } from "../ui/empty-state";
 import { Separator } from "../ui/separator";
 import { effectSourceLabel, EffectSummary, LootScene } from "./appearance-preview";
+import { scrollToSoundsModule } from "./sound-module";
 
 type SummaryRow = { label: string; value: string; warning?: boolean; jump: () => void };
 
@@ -19,13 +21,25 @@ function Summary() {
   const { t } = useI18n();
   const profile = useAppStore((state) => state.profile);
   const baseRules = useAppStore((state) => state.baseRules);
+  const customSounds = useAppStore((state) => state.customSounds);
   const setBaseFilterOpen = useAppStore((state) => state.setBaseFilterOpen);
+  const setSoundModuleOpen = useAppStore((state) => state.setSoundModuleOpen);
   const rules = profile.rules ?? [];
   const edits = profile.overlays ?? [];
+  const unified = profile.unifiedSounds;
+  const unifiedEntries = unified?.entries ?? [];
+  const activeUnified = unifiedEntries.filter((entry) => entry.enabled);
+  const missingUnified = activeUnified.filter(
+    (entry) => !entry.muted && entry.sound?.type === "custom" && !resolveCustomSoundFile(customSounds, entry.id, entry.sound),
+  ).length;
   const invalidEdits = (baseRules ? Object.values(baseRules.overlays) : []).filter((status) => status.state === "invalid").length;
   const jumpToBase = () => {
     setBaseFilterOpen(true);
     scrollToModule("base");
+  };
+  const jumpToSounds = () => {
+    setSoundModuleOpen(true);
+    scrollToSoundsModule();
   };
   const rows: SummaryRow[] = [
     {
@@ -39,6 +53,19 @@ function Summary() {
       value: profile.baseFilter?.name ?? (profile.baseFilterHint ? t("editor.inspector.pending") : t("editor.inspector.customOnly")),
       warning: Boolean(profile.baseFilterHint) && !profile.baseFilter,
       jump: jumpToBase,
+    },
+    {
+      label: t("editor.inspector.unifiedSounds"),
+      value:
+        unifiedEntries.length === 0
+          ? t("editor.inspector.unifiedSoundsNone")
+          : !unified?.enabled
+            ? t("editor.inspector.unifiedSoundsOff", { count: unifiedEntries.length })
+            : missingUnified > 0
+              ? t("editor.inspector.unifiedSoundsMissing", { count: activeUnified.length, missing: missingUnified })
+              : t("editor.inspector.unifiedSoundsActive", { count: activeUnified.length }),
+      warning: Boolean(unified?.enabled) && missingUnified > 0,
+      jump: jumpToSounds,
     },
     {
       label: t("editor.inspector.customRules"),
@@ -112,8 +139,8 @@ export function EditorInspector() {
   const shownEffects = active ? shownRuleEffects(active, baseInspection) : {};
   const sound = baseSelected ? baseView?.effects.sound : shownEffects.sound;
   const customFile = baseSelected
-    ? edit && baseView?.effects.sound?.type === "custom" ? customSounds[edit.id] : undefined
-    : active && shownEffects.sound?.type === "custom" ? customSounds[active.id] : undefined;
+    ? edit ? resolveCustomSoundFile(customSounds, edit.id, baseView?.effects.sound) : undefined
+    : active ? resolveCustomSoundFile(customSounds, active.id, shownEffects.sound) : undefined;
 
   return (
     <div className="flex h-full flex-col">

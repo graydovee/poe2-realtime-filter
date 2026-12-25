@@ -6,7 +6,9 @@ mod base_filter;
 mod store;
 mod updater;
 
-pub use poe2_filter_core::{engine, i18n, market, saved_conditions, scheme_package, share_code};
+pub use poe2_filter_core::{
+    engine, i18n, market, rule_code, saved_conditions, scheme_package, share_code, sound_pack,
+};
 
 use ai::{AiManager, UiContext};
 use base64::Engine as _;
@@ -375,10 +377,22 @@ fn library(state: State<'_, Desktop>) -> Result<Value> {
         .filter_directory
         .as_deref()
         .unwrap_or(&state.store.default_game);
+    let schemes: Vec<Value> = library
+        .schemes
+        .iter()
+        .filter(|scheme| scheme.server() == library.server)
+        .map(|scheme| {
+            let mut value = serde_json::to_value(scheme).map_err(|e| e.to_string())?;
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("soundNames".into(), json!(scheme.sound_names()));
+            }
+            Ok(value)
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(json!({
         "server": library.server,
         "settings": library.refresh(library.server),
-        "schemes": library.schemes.iter().filter(|scheme| scheme.server() == library.server).collect::<Vec<_>>(),
+        "schemes": schemes,
         "filterDirectory": display_directory(effective),
         "customDirectory": library.settings.filter_directory.is_some(),
         // Null when the startup entry cannot be read; the switch then stays unavailable.
@@ -980,6 +994,183 @@ fn local_sound(
         state.store.audio(scheme, &name)?
     };
     Ok(base64::engine::general_purpose::STANDARD.encode(data))
+}
+
+#[tauri::command]
+async fn inspect_base_sounds(
+    app: tauri::AppHandle,
+    base: BaseFilter,
+    league: Option<String>,
+) -> Result<Value> {
+    on_worker(move || {
+        app.state::<Desktop>()
+            .store
+            .inspect_base_sounds(&base, league.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn export_sound_pack(
+    app: tauri::AppHandle,
+    input: store::ExportSoundPackInput,
+) -> Result<bool> {
+    on_worker(move || {
+        let state = app.state::<Desktop>();
+        let (pack_input, suggested_name) = state.store.plan_sound_pack(input)?;
+        let locale = i18n::current_locale();
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_file_name(suggested_name)
+            .add_filter(i18n::dialog_sound_pack_ext(locale), &["zip"])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        let (path, replace) = match path.extension() {
+            Some(extension) if extension.eq_ignore_ascii_case("zip") => (path, true),
+            None => (path.with_extension("zip"), false),
+            _ => return Err(i18n::err_pick_zip_filename(locale).into()),
+        };
+        sound_pack::pack_sound_pack_file(&pack_input, &path, replace)?;
+        Ok(true)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_sound_pack(app: tauri::AppHandle) -> Result<Option<Value>> {
+    on_worker(move || {
+        let state = app.state::<Desktop>();
+        let locale = i18n::current_locale();
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title(i18n::dialog_pick_sound_pack(locale))
+            .add_filter(i18n::dialog_sound_pack_ext(locale), &["zip"])
+            .add_filter(i18n::dialog_all_files(locale), &["*"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|error| error.to_string())?;
+        let _guard = state.changes.lock().map_err(|error| error.to_string())?;
+        let staged = state.store.stage_sound_pack(&path)?;
+        Ok(Some(staged))
+    })
+    .await
+}
+
+#[tauri::command]
+fn read_staged_sound(state: State<'_, Desktop>, sha256: String) -> Result<String> {
+    state.store.read_staged_sound(&sha256)
+}
+
+#[tauri::command]
+async fn rule_code_encode(
+    app: tauri::AppHandle,
+    rules: Vec<Value>,
+    league: Option<String>,
+    scheme_id: Option<String>,
+) -> Result<String> {
+    on_worker(move || {
+        let state = app.state::<Desktop>();
+        let mut sound_hashes = BTreeMap::new();
+        let mut game_version: Option<String> = None;
+        if let Ok(library) = state.store.load() {
+            if let Some(id) = scheme_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Ok(scheme) = Store::get(&library, id) {
+                    sound_hashes.extend(scheme.sound_hashes().clone());
+                    game_version = scheme.profile["gameVersion"].as_str().map(str::to_owned);
+                }
+            }
+        }
+        rule_code::encode(
+            &rules,
+            league.as_deref(),
+            game_version.as_deref(),
+            &sound_hashes,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn rule_code_inspect(
+    app: tauri::AppHandle,
+    code: String,
+    league: Option<String>,
+    scheme_id: Option<String>,
+    known_sounds: Option<Vec<String>>,
+) -> Result<Value> {
+    on_worker(move || {
+        let state = app.state::<Desktop>();
+        let mut store_blob_hashes = BTreeSet::<String>::new();
+        if let Ok(entries) = fs::read_dir(state.store.root.join("sounds")) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if sound_pack::valid_sha256(name) && entry.path().is_file() {
+                        store_blob_hashes.insert(name.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+
+        let library = state.store.load().ok();
+        let active_scheme = scheme_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|id| library.as_ref().and_then(|lib| Store::get(lib, id).ok()));
+        let game_version = active_scheme
+            .and_then(|s| s.profile["gameVersion"].as_str())
+            .map(str::to_owned);
+
+        let known: std::collections::HashSet<String> = match known_sounds {
+            Some(list) => list
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect(),
+            None => active_scheme
+                .map(|s| s.sound_names().into_iter().collect())
+                .unwrap_or_default(),
+        };
+
+        let mut store_named_sounds = BTreeMap::<String, String>::new();
+        if let Some(lib) = &library {
+            for scheme in &lib.schemes {
+                for (name, hash) in scheme.sound_hashes() {
+                    let lower_hash = hash.to_ascii_lowercase();
+                    if store_blob_hashes.contains(&lower_hash) {
+                        store_named_sounds
+                            .entry(name.clone())
+                            .or_insert(lower_hash);
+                    }
+                }
+            }
+        }
+        if let Some(scheme) = active_scheme {
+            for (name, hash) in scheme.sound_hashes() {
+                let lower_hash = hash.to_ascii_lowercase();
+                if store_blob_hashes.contains(&lower_hash) {
+                    store_named_sounds.insert(name.clone(), lower_hash);
+                }
+            }
+        }
+
+        let inspection = rule_code::inspect(
+            &code,
+            league.as_deref(),
+            game_version.as_deref(),
+            &known,
+            &store_named_sounds,
+            &store_blob_hashes,
+        )?;
+        serde_json::to_value(inspection).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1684,6 +1875,12 @@ fn main() {
             scheme_auto,
             scheme_install,
             local_sound,
+            inspect_base_sounds,
+            export_sound_pack,
+            pick_sound_pack,
+            read_staged_sound,
+            rule_code_encode,
+            rule_code_inspect,
             scheme_download,
             scheme_export_package,
             pick_scheme_package,

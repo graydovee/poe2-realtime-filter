@@ -11,6 +11,12 @@ export type PickerTarget = "rule" | "skipped" | { kind: "effect-source"; ruleId:
 
 export type EditorDialog = "saveName" | "nameDescription" | "discard" | "confirmHighValueHide";
 
+export type SoundPackImportMode = "audioAndMappings" | "audioOnly";
+export type SoundPackMergeMode = "merge" | "replace";
+export type SoundPackConflictMode = "rename" | "overwrite";
+export type RuleImportMissingSoundMode = "fallback" | "keep";
+export type RuleImportPosition = "afterCurrent" | "append";
+
 export type ManagerDialogKind = "nameDescription" | "remove" | "uninstall";
 export type ManagerDialog = { kind: ManagerDialogKind; scheme: LocalScheme };
 

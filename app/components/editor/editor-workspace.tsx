@@ -17,8 +17,11 @@ import { ConfirmDialog, Dialog, DialogContent, DialogFooter, DialogHeader } from
 import { Tooltip } from "../ui/tooltip";
 import { SchemeInfoDialog } from "../manager/scheme-info-dialog";
 import { BaseFilterModule } from "./base-filter-module";
+import { RuleCodeDialogs } from "./rule-code-dialogs";
 import { RulesModule } from "./rules-module";
 import { SeasonModule } from "./season-module";
+import { SoundModule } from "./sound-module";
+import { SoundPackDialogs } from "./sound-pack-dialogs";
 
 const HIGH_VALUE_PREVIEW_LIMIT = 12;
 
@@ -254,9 +257,12 @@ export function EditorWorkspace() {
         )}
         <SeasonModule />
         <BaseFilterModule />
+        <SoundModule />
         <RulesModule />
       </fieldset>
       <EditorDialogs />
+      <SoundPackDialogs />
+      <RuleCodeDialogs />
       <ItemPickerDialog />
     </>
   );

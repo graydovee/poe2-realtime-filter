@@ -79,6 +79,7 @@ pub fn run(args: PackageArgs) -> CliResult<Value> {
                         "gameVersion": s.profile["gameVersion"],
                         "ruleCount": s.profile["rules"].as_array().map_or(0, Vec::len),
                         "overlayCount": s.profile["overlays"].as_array().map_or(0, Vec::len),
+                        "unifiedSoundCount": s.profile["unifiedSounds"]["entries"].as_array().map_or(0, Vec::len),
                         "soundCount": s.sounds.len(),
                     })
                 })
@@ -437,6 +438,27 @@ fn collect_referenced_sounds(profile: &Value) -> BTreeSet<String> {
                     {
                         names.insert(file.to_owned());
                     }
+                }
+            }
+        }
+    }
+    if let Some(entries) = profile
+        .get("unifiedSounds")
+        .and_then(|u| u.get("entries"))
+        .and_then(Value::as_array)
+    {
+        for entry in entries {
+            if entry.get("muted").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            let sound = entry.get("sound");
+            if sound.and_then(|s| s.get("type")).and_then(Value::as_str) == Some("custom") {
+                if let Some(file) = sound
+                    .and_then(|s| s.get("fileName"))
+                    .and_then(Value::as_str)
+                    .filter(|f| !f.is_empty())
+                {
+                    names.insert(file.to_owned());
                 }
             }
         }

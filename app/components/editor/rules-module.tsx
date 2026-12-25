@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { ChevronDown, ClipboardPaste, Copy, Plus, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ChevronDown, ClipboardPaste, Copy, FileInput, Plus, Share2, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 
 import { cn } from "../../../lib/cn";
 import { useI18n } from "../../hooks/use-i18n";
@@ -54,6 +54,8 @@ export function RulesModule() {
   const setEditsEnabled = useAppStore((state) => state.setEditsEnabled);
   const restoreBaseRules = useAppStore((state) => state.restoreBaseRules);
   const undoRestoreBaseRules = useAppStore((state) => state.undoRestoreBaseRules);
+  const setRuleCodeExportOpen = useAppStore((state) => state.setRuleCodeExportOpen);
+  const setRuleCodeImportOpen = useAppStore((state) => state.setRuleCodeImportOpen);
   const { selected: market } = useEditorMarket();
 
   const { rule: active, baseSelected } = useActiveEntry();
@@ -135,8 +137,8 @@ export function RulesModule() {
     </>
   );
 
-  // 菜单里是规则和基础规则修改两组复制、粘贴；条件和特效在各张卡片的标题栏里复制、粘贴。
-  const batch = (active || base || overlays.length > 0 || Boolean(ruleClipboard.rule)) && (
+  // 菜单里包含内置粘贴板（复制/粘贴规则）、跨玩家分享的规则码（导出/导入规则码）与基础规则修改操作。
+  const batch = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="ghost" className="text-ink-muted">
@@ -166,6 +168,15 @@ export function RulesModule() {
         >
           <ClipboardPaste aria-hidden="true" />
           {t("editor.rules.pasteRule")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!rules.length} onSelect={() => setRuleCodeExportOpen(true)}>
+          <Share2 aria-hidden="true" />
+          {t("editor.ruleCode.exportMenu")}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setRuleCodeImportOpen(true)}>
+          <FileInput aria-hidden="true" />
+          {t("editor.ruleCode.importMenu")}
         </DropdownMenuItem>
         {editItems}
       </DropdownMenuContent>

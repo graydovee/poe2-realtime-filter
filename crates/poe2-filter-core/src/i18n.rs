@@ -125,6 +125,21 @@ pub fn dialog_pick_scheme_package(locale: UiLocale) -> &'static str {
     }
 }
 
+pub fn dialog_sound_pack_ext(locale: UiLocale) -> &'static str {
+    match locale {
+        UiLocale::ZhCn | UiLocale::ZhTw => "音效包",
+        UiLocale::EnUs => "Sound Pack",
+    }
+}
+
+pub fn dialog_pick_sound_pack(locale: UiLocale) -> &'static str {
+    match locale {
+        UiLocale::ZhCn => "选择音效包",
+        UiLocale::ZhTw => "選擇音效包",
+        UiLocale::EnUs => "Select Sound Pack",
+    }
+}
+
 pub fn dialog_all_files(locale: UiLocale) -> &'static str {
     match locale {
         UiLocale::ZhCn => "所有文件",
@@ -176,6 +191,41 @@ pub fn package_zip_name(
             (None, Some(only)) => format!("{only} Package.zip"),
             (None, None) => "Scheme Package.zip".into(),
         },
+    }
+}
+
+pub fn sound_pack_zip_name(
+    locale: UiLocale,
+    title: Option<&str>,
+    scheme_name: Option<&str>,
+) -> String {
+    match locale {
+        UiLocale::ZhCn | UiLocale::ZhTw => match (title, scheme_name) {
+            (Some(title), _) => format!("{title}.zip"),
+            (None, Some(scheme)) if !scheme.trim().is_empty() => format!("{scheme} 音效包.zip"),
+            _ => "音效包.zip".into(),
+        },
+        UiLocale::EnUs => match (title, scheme_name) {
+            (Some(title), _) => format!("{title}.zip"),
+            (None, Some(scheme)) if !scheme.trim().is_empty() => format!("{scheme} Sound Pack.zip"),
+            _ => "Sound Pack.zip".into(),
+        },
+    }
+}
+
+pub fn err_zip_is_sound_pack(locale: UiLocale) -> &'static str {
+    match locale {
+        UiLocale::ZhCn => "这个压缩包是音效包，请在编辑器的「自定义音效 → 导入音效包」中导入",
+        UiLocale::ZhTw => "這個壓縮包是音效包，請在編輯器的「自訂音效 → 匯入音效包」中匯入",
+        UiLocale::EnUs => "This archive is a Sound Pack; import it from \"Custom Sounds → Import Sound Pack\" in the Editor",
+    }
+}
+
+pub fn err_zip_is_scheme_package(locale: UiLocale) -> &'static str {
+    match locale {
+        UiLocale::ZhCn => "这个压缩包是方案包，请在「过滤器方案 → 导入方案包」中导入",
+        UiLocale::ZhTw => "這個壓縮包是方案包，請在「過濾器方案 → 匯入方案包」中匯入",
+        UiLocale::EnUs => "This archive is a Scheme Package; import it from \"Filter Schemes → Import Package\"",
     }
 }
 
@@ -854,6 +904,8 @@ pub fn ai_tool_title(locale: UiLocale, name: &str, fallback: &str) -> String {
             "overlay_list" => "檢視基礎規則修改",
             "overlay_upsert" => "新增或更新基礎規則修改",
             "overlay_remove" => "移除基礎規則修改",
+            "unified_sound_set" => "設定自訂音效",
+            "unified_sound_remove" => "移除自訂音效",
             "editor_draft_get" => "讀取編輯器草稿",
             "editor_draft_patch" => "修改編輯器草稿",
             "regex_list_mods" => "列出詞綴清單",
@@ -890,6 +942,8 @@ pub fn ai_tool_title(locale: UiLocale, name: &str, fallback: &str) -> String {
             "overlay_list" => "List Base Rule Overrides",
             "overlay_upsert" => "Upsert Base Rule Override",
             "overlay_remove" => "Remove Base Rule Override",
+            "unified_sound_set" => "Configure Custom Sounds",
+            "unified_sound_remove" => "Remove Custom Sounds",
             "editor_draft_get" => "Read Editor Draft",
             "editor_draft_patch" => "Patch Editor Draft",
             "regex_list_mods" => "List Stash Regex Mods",

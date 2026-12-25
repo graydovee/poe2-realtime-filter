@@ -321,6 +321,9 @@ impl Package {
         let file = File::open(path).map_err(|_| "无法打开方案包文件")?;
         let mut files = Archive::open(file)?;
         if !files.entries.contains_key(MANIFEST) {
+            if files.entries.contains_key(crate::sound_pack::MANIFEST) {
+                return Err(crate::i18n::err_zip_is_sound_pack(crate::i18n::current_locale()).into());
+            }
             return Err("这个压缩包不是方案包".into());
         }
         let mut bytes = Vec::new();

@@ -6,7 +6,10 @@ use crate::io::{
 use clap::{Args, Subcommand};
 use poe2_filter_core::{base_filter_types, engine};
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
+use std::{
+    collections::{BTreeSet, HashSet},
+    path::PathBuf,
+};
 
 #[derive(Args)]
 pub struct SchemeArgs {
@@ -81,6 +84,8 @@ pub enum SchemeCommand {
     },
     /// 管理方案内的基础规则修改（Overlay）
     Overlay(OverlayArgs),
+    /// 管理方案内的自定义音效（覆盖全部自定义规则与基础过滤器音效）
+    Sound(SoundArgs),
     /// 生成过滤器文本并返回安全检查报告与规则应用摘要
     Preview {
         /// 方案 JSON 文件路径（可用 - 从标准输入读取）
@@ -226,6 +231,57 @@ pub enum OverlayCommand {
     },
 }
 
+#[derive(Args)]
+pub struct SoundArgs {
+    #[command(subcommand)]
+    pub command: SoundCommand,
+}
+
+#[derive(Subcommand)]
+pub enum SoundCommand {
+    /// 列出方案中的自定义音效开关与条目
+    List {
+        /// 方案 JSON 文件路径（可用 - 从标准输入读取）
+        profile: String,
+    },
+    /// 新增或更新自定义音效条目（或切换自定义音效总开关）
+    Set {
+        /// 方案 JSON 文件路径（可用 - 从标准输入读取）
+        profile: String,
+        /// 自定义音效条目 JSON（{ id?, enabled?, itemIds?, categoryPaths?, excludeCategoryPaths?, muted?, sound? }；内联、@file 或 -）
+        #[arg(long)]
+        entry: Option<String>,
+        /// 自定义音效总开关（true 或 false）
+        #[arg(long)]
+        enabled: Option<bool>,
+        /// 将更新后的方案 JSON 写入文件
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// 按条目 ID 或物品 ID 移除自定义音效配置
+    Remove {
+        /// 方案 JSON 文件路径（可用 - 从标准输入读取）
+        profile: String,
+        /// 目标自定义音效条目 ID
+        #[arg(long)]
+        id: Option<String>,
+        /// 要移除自定义音效的物品 ID 列表（逗号分隔、JSON 数组、@file 或 -）
+        #[arg(long)]
+        items: Option<String>,
+        /// 将更新后的方案 JSON 写入文件
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// 清空方案中的全部自定义音效条目
+    Clear {
+        /// 方案 JSON 文件路径（可用 - 从标准输入读取）
+        profile: String,
+        /// 将更新后的方案 JSON 写入文件
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+}
+
 pub fn run(args: SchemeArgs, pretty: bool) -> CliResult<Value> {
     match args.command {
         SchemeCommand::New {
@@ -278,6 +334,7 @@ pub fn run(args: SchemeArgs, pretty: bool) -> CliResult<Value> {
                 "valid": true,
                 "ruleCount": validated["rules"].as_array().map_or(0, Vec::len),
                 "overlayCount": validated["overlays"].as_array().map_or(0, Vec::len),
+                "unifiedSoundCount": validated["unifiedSounds"]["entries"].as_array().map_or(0, Vec::len),
                 "skippedCount": validated["skippedItemIds"].as_array().map_or(0, Vec::len),
                 "profile": validated,
             }))
@@ -406,6 +463,7 @@ pub fn run(args: SchemeArgs, pretty: bool) -> CliResult<Value> {
             }))
         }
         SchemeCommand::Overlay(overlay_args) => run_overlay(overlay_args, pretty),
+        SchemeCommand::Sound(sound_args) => run_sound(sound_args, pretty),
         SchemeCommand::Preview {
             profile,
             base,
@@ -428,6 +486,7 @@ pub fn run(args: SchemeArgs, pretty: bool) -> CliResult<Value> {
                 "profile": loaded,
                 "baseline": baseline,
                 "baselineName": baseline_name,
+                "distinguishCustom": false,
             });
             if let Some(m) = market {
                 payload["market"] = m;
@@ -648,7 +707,7 @@ pub fn add_rule(
     )
     .map_err(CliError::validation)?;
     let mut rule = expanded["rule"].clone();
-    let used = collect_taken_ids(profile);
+    let used = collect_scheme_ids(profile);
     let rule_obj = rule
         .as_object_mut()
         .ok_or_else(|| CliError::validation("rule 必须是 JSON 对象"))?;
@@ -747,7 +806,7 @@ pub fn set_skipped(profile: &mut Value, ids: Vec<String>) -> CliResult<()> {
 }
 
 pub fn upsert_overlay(profile: &mut Value, mut overlay_input: Value) -> CliResult<String> {
-    let used = collect_taken_ids(profile);
+    let used = collect_scheme_ids(profile);
     let fallback_base_name = profile["baseFilter"]["name"]
         .as_str()
         .or_else(|| profile["baseFilterHint"].as_str())
@@ -879,6 +938,332 @@ fn merge_json(target: &mut Map<String, Value>, patch: &Map<String, Value>) {
         }
         target.insert(key.clone(), value.clone());
     }
+}
+
+pub fn collect_scheme_ids(profile: &Value) -> HashSet<String> {
+    let mut ids = collect_taken_ids(profile);
+    if let Some(entries) = profile
+        .get("unifiedSounds")
+        .and_then(|u| u.get("entries"))
+        .and_then(Value::as_array)
+    {
+        for entry in entries {
+            if let Some(id) = entry.get("id").and_then(Value::as_str) {
+                if !id.is_empty() {
+                    ids.insert(id.to_owned());
+                }
+            }
+        }
+    }
+    ids
+}
+
+fn run_sound(args: SoundArgs, pretty: bool) -> CliResult<Value> {
+    match args.command {
+        SoundCommand::List { profile } => {
+            let loaded = read_profile_arg(&profile)?;
+            let enabled = loaded
+                .get("unifiedSounds")
+                .and_then(|u| u.get("enabled"))
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let entries = loaded
+                .get("unifiedSounds")
+                .and_then(|u| u.get("entries"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            Ok(json!({
+                "enabled": enabled,
+                "count": entries.len(),
+                "entries": entries,
+            }))
+        }
+        SoundCommand::Set {
+            profile,
+            entry,
+            enabled,
+            out,
+        } => {
+            if entry.is_none() && enabled.is_none() {
+                return Err(CliError::usage("请提供 --entry 或 --enabled 至少一项"));
+            }
+            let mut loaded = read_profile_arg(&profile)?;
+            let mut entry_id = None;
+            let mut expanded_count = 0usize;
+            if let Some(raw_spec) = entry {
+                let entry_input = read_json_input(&raw_spec)?;
+                let (assigned, exp) = upsert_unified_sound(&mut loaded, entry_input)?;
+                entry_id = Some(assigned);
+                expanded_count = exp;
+            }
+            if let Some(flag) = enabled {
+                set_unified_sounds_enabled(&mut loaded, flag)?;
+            }
+            let validated = validate_profile(&loaded)?;
+            let mut body = json!({
+                "entryId": entry_id,
+                "expandedCount": expanded_count,
+                "enabled": validated["unifiedSounds"]["enabled"].as_bool().unwrap_or(true),
+                "unifiedSoundCount": validated["unifiedSounds"]["entries"].as_array().map_or(0, Vec::len),
+                "profile": validated,
+            });
+            write_profile_out(out, &validated, pretty, &mut body)?;
+            Ok(body)
+        }
+        SoundCommand::Remove {
+            profile,
+            id,
+            items,
+            out,
+        } => {
+            if id.is_none() && items.is_none() {
+                return Err(CliError::usage("请提供 --id 或 --items 至少一项"));
+            }
+            let mut loaded = read_profile_arg(&profile)?;
+            let item_list = match items {
+                Some(spec) => parse_string_list(&spec)?,
+                None => Vec::new(),
+            };
+            remove_unified_sound(&mut loaded, id.as_deref(), &item_list)?;
+            let validated = validate_profile(&loaded)?;
+            let mut body = json!({
+                "unifiedSoundCount": validated["unifiedSounds"]["entries"].as_array().map_or(0, Vec::len),
+                "profile": validated,
+            });
+            write_profile_out(out, &validated, pretty, &mut body)?;
+            Ok(body)
+        }
+        SoundCommand::Clear { profile, out } => {
+            let mut loaded = read_profile_arg(&profile)?;
+            if let Some(u) = loaded
+                .as_object_mut()
+                .and_then(|o| o.get_mut("unifiedSounds"))
+                .and_then(Value::as_object_mut)
+            {
+                u.insert("entries".into(), json!([]));
+            }
+            let validated = validate_profile(&loaded)?;
+            let mut body = json!({
+                "unifiedSoundCount": 0,
+                "profile": validated,
+            });
+            write_profile_out(out, &validated, pretty, &mut body)?;
+            Ok(body)
+        }
+    }
+}
+
+fn ensure_unified_sounds_mut(profile: &mut Value) -> CliResult<&mut Map<String, Value>> {
+    let root = profile
+        .as_object_mut()
+        .ok_or_else(|| CliError::validation("方案必须是 JSON 对象"))?;
+    let val = root
+        .entry("unifiedSounds")
+        .or_insert_with(|| json!({ "enabled": true, "entries": [] }));
+    if !val.is_object() {
+        *val = json!({ "enabled": true, "entries": [] });
+    }
+    let obj = val.as_object_mut().expect("object");
+    obj.entry("enabled").or_insert(Value::Bool(true));
+    if !obj.get("entries").is_some_and(Value::is_array) {
+        obj.insert("entries".into(), json!([]));
+    }
+    Ok(obj)
+}
+
+pub fn set_unified_sounds_enabled(profile: &mut Value, enabled: bool) -> CliResult<()> {
+    let unified = ensure_unified_sounds_mut(profile)?;
+    unified.insert("enabled".into(), Value::Bool(enabled));
+    Ok(())
+}
+
+pub fn upsert_unified_sound(profile: &mut Value, entry_input: Value) -> CliResult<(String, usize)> {
+    let obj = entry_input
+        .as_object()
+        .ok_or_else(|| CliError::validation("自定义音效条目必须是 JSON 对象"))?;
+    let league = profile["league"].as_str().map(str::to_owned);
+    let mut item_ids = Vec::<String>::new();
+    let mut seen = BTreeSet::<String>::new();
+    if let Some(arr) = obj.get("itemIds").and_then(Value::as_array) {
+        for v in arr {
+            let s = v
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| CliError::validation("itemIds 元素必须是非空字符串"))?;
+            if seen.insert(s.to_owned()) {
+                item_ids.push(s.to_owned());
+            }
+        }
+    }
+    let mut expanded_count = 0usize;
+    if let Some(cats) = obj.get("categoryPaths").and_then(Value::as_array) {
+        if !cats.is_empty() {
+            let exclude = obj
+                .get("excludeCategoryPaths")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let expanded: Value = engine::call(
+                "expandCategoryPaths",
+                json!({
+                    "categoryPaths": cats,
+                    "excludeCategoryPaths": exclude,
+                    "league": league,
+                }),
+            )
+            .map_err(CliError::validation)?;
+            expanded_count = expanded["expandedCount"].as_u64().unwrap_or(0) as usize;
+            if let Some(arr) = expanded["itemIds"].as_array() {
+                for v in arr.iter().filter_map(Value::as_str) {
+                    if seen.insert(v.to_owned()) {
+                        item_ids.push(v.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    if item_ids.is_empty() {
+        return Err(CliError::validation(
+            "自定义音效条目需要提供至少一个物品 ID（itemIds）或分类路径（categoryPaths）",
+        ));
+    }
+
+    let used = collect_scheme_ids(profile);
+    let explicit_id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let muted = obj.get("muted").and_then(Value::as_bool).unwrap_or(false);
+    let sound = obj.get("sound").cloned();
+    if !muted && sound.as_ref().is_none_or(Value::is_null) {
+        return Err(CliError::validation(
+            "自定义音效条目未静音时必须提供 sound 对象",
+        ));
+    }
+
+    let unified = ensure_unified_sounds_mut(profile)?;
+    let entries = unified
+        .get_mut("entries")
+        .and_then(Value::as_array_mut)
+        .expect("entries array");
+
+    let target_id = if let Some(ref eid) = explicit_id {
+        if entries.iter().any(|e| e["id"].as_str() == Some(eid.as_str())) {
+            eid.clone()
+        } else if used.contains(eid) {
+            return Err(CliError::validation(format!("ID「{eid}」已被其他规则占用")));
+        } else {
+            eid.clone()
+        }
+    } else {
+        new_rule_id(&used)?
+    };
+
+    // Deduplicate target itemIds out of all other entries so each item maps to a single unified sound.
+    let mut updated_in_place = false;
+    let mut next_entries = Vec::with_capacity(entries.len() + 1);
+    for existing in entries.drain(..) {
+        if existing["id"].as_str() == Some(target_id.as_str()) {
+            let mut built = Map::new();
+            built.insert("id".into(), Value::String(target_id.clone()));
+            built.insert("enabled".into(), Value::Bool(enabled));
+            built.insert("itemIds".into(), json!(item_ids));
+            if muted {
+                built.insert("muted".into(), Value::Bool(true));
+            } else if let Some(ref snd) = sound {
+                built.insert("sound".into(), snd.clone());
+            }
+            next_entries.push(Value::Object(built));
+            updated_in_place = true;
+            continue;
+        }
+        let kept: Vec<Value> = existing["itemIds"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter(|v| v.as_str().is_some_and(|s| !seen.contains(s)))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        if kept.is_empty() {
+            continue;
+        }
+        let mut cloned = existing;
+        if let Some(m) = cloned.as_object_mut() {
+            m.insert("itemIds".into(), Value::Array(kept));
+        }
+        next_entries.push(cloned);
+    }
+
+    if !updated_in_place {
+        let mut built = Map::new();
+        built.insert("id".into(), Value::String(target_id.clone()));
+        built.insert("enabled".into(), Value::Bool(enabled));
+        built.insert("itemIds".into(), json!(item_ids));
+        if muted {
+            built.insert("muted".into(), Value::Bool(true));
+        } else if let Some(snd) = sound {
+            built.insert("sound".into(), snd);
+        }
+        next_entries.push(Value::Object(built));
+    }
+
+    *entries = next_entries;
+    Ok((target_id, expanded_count))
+}
+
+pub fn remove_unified_sound(
+    profile: &mut Value,
+    entry_id: Option<&str>,
+    remove_items: &[String],
+) -> CliResult<()> {
+    let Some(entries) = profile
+        .get_mut("unifiedSounds")
+        .and_then(|u| u.get_mut("entries"))
+        .and_then(Value::as_array_mut)
+    else {
+        if let Some(id) = entry_id {
+            return Err(CliError::not_found(format!("未找到自定义音效条目 ID：{id}")));
+        }
+        return Ok(());
+    };
+    if let Some(id) = entry_id {
+        let before = entries.len();
+        entries.retain(|e| e["id"].as_str() != Some(id));
+        if entries.len() == before {
+            return Err(CliError::not_found(format!("未找到自定义音效条目 ID：{id}")));
+        }
+    }
+    if !remove_items.is_empty() {
+        let remove_set: BTreeSet<&str> = remove_items.iter().map(String::as_str).collect();
+        let mut next = Vec::with_capacity(entries.len());
+        for mut entry in entries.drain(..) {
+            let kept: Vec<Value> = entry["itemIds"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|v| v.as_str().is_some_and(|s| !remove_set.contains(s)))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if kept.is_empty() {
+                continue;
+            }
+            if let Some(obj) = entry.as_object_mut() {
+                obj.insert("itemIds".into(), Value::Array(kept));
+            }
+            next.push(entry);
+        }
+        *entries = next;
+    }
+    Ok(())
 }
 
 fn write_profile_out(

@@ -42,7 +42,7 @@ const versions = require(path.join(output, "lib/versions.js"));
 export const engine = { ...core, generateFilter: (profile, snapshot, options) =>
   core.generateFilter(profile, readFileSync(path.join("vendor/neversink", versions.resolveGameVersion(profile.league), core.baselineFileFor(profile)), "utf8"), snapshot, options)
 };
-export const { inspectBaseStyles: baseStyles, inspectBaseFilter, hiddenByOverlays } = require(path.join(output, "lib/baseline-effects.js"));
+export const { inspectBaseStyles: baseStyles, inspectBaseFilter, hiddenByOverlays, extractBaseCurrencyMappings } = require(path.join(output, "lib/baseline-effects.js"));
 export const blocks = require(path.join(output, "lib/filter-blocks.js"));
 export const overlays = require(path.join(output, "lib/base-overlays.js"));
 export const { normalizeProfile } = require(path.join(output, "lib/profile.js"));

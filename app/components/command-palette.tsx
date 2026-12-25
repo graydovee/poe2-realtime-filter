@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Eye,
   FileArchive,
+  FileInput,
   FilePen,
   Globe,
   Layers,
@@ -26,7 +27,9 @@ import {
   Save,
   Search,
   Settings2,
+  Share2,
   Sparkles,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,6 +38,7 @@ import { useI18n } from "../hooks/use-i18n";
 import { scrollToModule } from "../hooks/navigation";
 import { requestLeaveEditor } from "../hooks/use-shortcuts";
 import { aiShownForViewport, inspectorShownForViewport, toggleAiForViewport, toggleInspectorForViewport, useAppStore } from "../state/store";
+import { scrollToSoundsModule } from "./editor/sound-module";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Kbd } from "./ui/kbd";
 
@@ -217,6 +221,34 @@ export function CommandPalette() {
         },
         { id: "skipped", label: t("common.palette.cmd.editSkipped"), group: gEdit, icon: ListX, run: () => state.openPicker("skipped") },
         {
+          id: "unified-sounds",
+          label: state.soundModuleOpen ? t("common.palette.cmd.collapseUnifiedSounds") : t("common.palette.cmd.expandUnifiedSounds"),
+          group: gEdit,
+          keywords: t("common.palette.keywords.unifiedSounds"),
+          icon: Volume2,
+          run: () => {
+            const next = !state.soundModuleOpen;
+            state.setSoundModuleOpen(next);
+            if (next) scrollToSoundsModule();
+          },
+        },
+        {
+          id: "import-sound-pack",
+          label: t("common.palette.cmd.importSoundPack"),
+          group: gEdit,
+          keywords: t("common.palette.keywords.unifiedSounds"),
+          icon: PackagePlus,
+          run: () => void state.openSoundPackImport(),
+        },
+        {
+          id: "export-sound-pack",
+          label: t("common.palette.cmd.exportSoundPack"),
+          group: gEdit,
+          keywords: t("common.palette.keywords.unifiedSounds"),
+          icon: FileArchive,
+          run: () => state.setSoundPackExportOpen(true),
+        },
+        {
           id: "add-rule",
           label: t("common.palette.cmd.addRule"),
           group: gRules,
@@ -226,8 +258,36 @@ export function CommandPalette() {
             scrollToModule("rules");
           },
         },
+        {
+          id: "import-rule-code",
+          label: t("common.palette.cmd.importRuleCode"),
+          group: gRules,
+          keywords: t("common.palette.keywords.ruleCode"),
+          icon: FileInput,
+          run: () => state.setRuleCodeImportOpen(true),
+        },
       );
+      if (state.profile.rules.length > 0) {
+        commands.push({
+          id: "export-rule-code",
+          label: t("common.palette.cmd.exportRuleCode"),
+          group: gRules,
+          keywords: t("common.palette.keywords.ruleCode"),
+          icon: Share2,
+          run: () => state.setRuleCodeExportOpen(true),
+        });
+      }
       if (state.activeRuleId) {
+        if (!state.activeBase) {
+          commands.push({
+            id: "copy-rule-code",
+            label: t("common.palette.cmd.copyRuleCode"),
+            group: gRules,
+            keywords: t("common.palette.keywords.ruleCode"),
+            icon: Share2,
+            run: () => state.activeRuleId && void state.copySingleRuleCode(state.activeRuleId),
+          });
+        }
         commands.push(
           { id: "pick-items", label: t("common.palette.cmd.pickItems"), group: gRules, icon: PackageSearch, run: () => state.openPicker("rule") },
           { id: "pick-preset", label: t("common.palette.cmd.pickPreset"), group: gRules, icon: Sparkles, run: () => state.setPresetGalleryOpen(true) },

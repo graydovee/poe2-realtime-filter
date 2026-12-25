@@ -1,6 +1,6 @@
 ---
 name: poe2-filter-scheme
-description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤器方案与自定义规则，并完成预览安全检查与安装。只要用户提到隐藏/高亮某类物品、按价格（如低于 10E、高于 1D）过滤、新增/修改/删除/排序规则、新建或调整过滤器方案、跳过某件物品、或检查过滤器安全性时，都应先读取本技能再执行工具。
+description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤器方案、自定义规则与自定义音效，并完成预览安全检查与安装。只要用户提到隐藏/高亮某类物品、按价格（如低于 10E、高于 1D）过滤、为通货或特定物品设置/静音自定义音效、新增/修改/删除/排序规则、新建或调整过滤器方案、跳过某件物品、或检查过滤器安全性时，都应先读取本技能再执行工具。
 ---
 
 # PoE2 过滤器方案与规则工作流
@@ -13,7 +13,7 @@ description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤
   - 使用 `editor_draft_get` 读取当前草稿里的 `profile`（包括已有的 4 条默认价格档规则、赛季、服务器和基础过滤器）。
   - 使用 `editor_draft_patch` 直接修改当前编辑器草稿；修改会立即反映到左侧编辑器，用户核对后自行预览和保存。
 - **操作已保存的方案（方案列表或已保存且无未保存修改的方案）**：
-  - 使用 `scheme_list` / `scheme_get` 读取，使用 `scheme_create` / `rule_add` / `rule_update` / `rule_remove` / `rule_reorder` / `skipped_items_set` 修改。
+  - 使用 `scheme_list` / `scheme_get` 读取，使用 `scheme_create` / `rule_add` / `rule_update` / `rule_remove` / `rule_reorder` / `unified_sound_set` / `unified_sound_remove` / `skipped_items_set` 修改。
   - 修改完成后调用 `scheme_preview` 检查安全报告。
 
 ## 二、核心机制（避免踩坑）
@@ -106,7 +106,13 @@ description: 在 PoE2 Realtime Filter 中创建、查看、修改、排序过滤
   - `beam`：`"Red"` / `"Yellow Temp"`（颜色：`Red|Orange|Yellow|Green|Blue|Cyan|Purple|Pink|White|Brown|Grey`）
   - `icon`：`"0 Red Star"`（尺寸 `0`大/`1`中/`2`小 + 颜色 + 形状 `Circle|Diamond|Hexagon|Square|Star|Triangle|Cross|Moon|Raindrop|Kite|Pentagon|UpsideDownHouse`）
   - `font`：`{ "fontSize": 45, "textColor": "255 0 0 255", "borderColor": "255 0 0 255", "backgroundColor": "255 255 255 255" }`
-  - `sound`：`{ "type": "builtin", "id": 6, "volume": 300 }`（`id` 1–16，`volume` 0–300）
+  - `sound`：`{ "type": "builtin", "id": 6, "volume": 300 }`（`id` 1–16，`volume` 0–300）或自定义音效 `{ "type": "custom", "fileName": "divine.mp3", "volume": 240 }`（`fileName` 必须存在于当前方案的 `soundNames` 音效库中）
+
+### 3. 自定义音效（`unifiedSounds`）
+- **生效规则**：自定义音效覆盖全部自定义规则与基础过滤器音效；未设置自定义音效的物品跟随原有规则。若某件物品最终命中隐藏规则（`Hide`），生成的过滤器会自动静音，不会空响。
+- **操作方式**：
+  - 当前编辑器草稿：用 `editor_draft_patch` 的 `upsertUnifiedSound`（支持 `itemIds`、`categoryPaths`、`muted: true` 或 `sound`）、`removeUnifiedSound`、`clearUnifiedSounds`、`unifiedSoundsEnabled`。
+  - 已保存方案：用 `unified_sound_set` 设置物品自定义音效或总开关，用 `unified_sound_remove` 按条目或物品移除。设置自定义音频文件前先核对 `scheme_get` 或 `editor_draft_get` 返回的 `soundNames`。
 
 ## 四、收尾检查
 

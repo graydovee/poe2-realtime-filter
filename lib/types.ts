@@ -104,7 +104,23 @@ export type PresetSound =
   | BuiltinSound
   | { type: "neversink"; fileName: string }
   | { type: "baseline"; fileName: string; volume?: number; optional?: boolean; fallback?: BuiltinSound }
-  | { type: "custom"; fileName: string };
+  | { type: "custom"; fileName: string; volume?: number };
+
+export type UnifiedSoundEntry = {
+  id: string;
+  enabled: boolean;
+  itemIds: string[];
+  /** 为 true 时静音该物品（输出 PlayAlertSound None、CustomAlertSound "None" 与 DisableDropSound True）；此时省略 sound。 */
+  muted?: boolean;
+  /** 掉落音效；muted 为 true 时省略。 */
+  sound?: PresetSound;
+};
+
+export type UnifiedSoundSettings = {
+  /** 统一音效总开关。关闭时保留条目但不参与生成。 */
+  enabled: boolean;
+  entries: UnifiedSoundEntry[];
+};
 
 export type ItemRarity = "Normal" | "Magic" | "Rare" | "Unique";
 export type DropOperator = ">=" | ">" | "=" | "<" | "<=";
@@ -198,6 +214,8 @@ export type FilterProfile = {
   overlays: BaseOverlay[];
   /** 基础规则修改的总开关。关闭时全部修改不生效，编辑器里基础规则只读。 */
   editsEnabled: boolean;
+  /** 统一音效配置。启用时覆盖对应显示物品的掉落音效，被隐藏物品保持静音。 */
+  unifiedSounds?: UnifiedSoundSettings;
 };
 
 /** 一套完整特效：光柱 + 地图图标 + 字体 + 音效。 */

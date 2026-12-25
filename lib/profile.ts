@@ -3,7 +3,7 @@ import { getCatalog, isSupportedGameVersion, legacyEffectItemId, profileGameVers
 import { DEFAULT_PROFILE } from "./default-profile";
 import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
-import type { BaseOverlay, FilterProfile, FilterRule, PriceCurrency, PricePoint, PriceRange } from "./types";
+import type { BaseOverlay, FilterProfile, FilterRule, PresetSound, PriceCurrency, PricePoint, PriceRange, UnifiedSoundEntry, UnifiedSoundSettings } from "./types";
 
 const legacyEffectSnapshots = new Map(rulesData.rules.map((rule) => [rule.id, rule]));
 
@@ -54,6 +54,16 @@ function normalizeRange(range: PriceRange): PriceRange {
   const min = normalizePoint(range.min);
   const max = normalizePoint(range.max);
   return { ...(min ? { min } : {}), ...(max ? { max } : {}) };
+}
+
+function normalizeCustomSound(sound?: PresetSound): PresetSound | undefined {
+  if (!sound || typeof sound !== "object") return sound;
+  if (sound.type === "custom" && sound.volume === 300) {
+    const copy = { ...sound };
+    delete copy.volume;
+    return copy;
+  }
+  return sound;
 }
 
 /** 检查本地方案的规则列表和格式版本，补齐默认字段，统一赛季名，去掉物品目录里已经没有的物品。 */
@@ -107,6 +117,8 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
     const baselineEffectItemId = typeof candidate.baselineEffectItemId === "string"
       ? catalog.legacyItemAliases.get(candidate.baselineEffectItemId) ?? candidate.baselineEffectItemId
       : candidate.baselineEffectItemId;
+    const rawEffects = candidate.effects ?? {};
+    const normalizedSound = normalizeCustomSound(rawEffects.sound);
     const rule = {
       ...candidate,
       ...(baselineEffectItemId !== undefined ? { baselineEffectItemId } : {}),
@@ -117,7 +129,7 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
         ...(candidate.target?.itemEnabled === false ? { itemEnabled: false } : {}),
         ...(candidate.target?.priceEnabled === false ? { priceEnabled: false } : {}),
       },
-      effects: candidate.effects ?? {},
+      effects: normalizedSound !== undefined ? { ...rawEffects, sound: normalizedSound } : rawEffects,
     } as FilterRule;
     // 读取时去掉 `autoRange`；`continue` 仅在为 true 时保留，false 按未开启省略。
     delete (rule as { autoRange?: boolean }).autoRange;
@@ -126,11 +138,50 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
     return rule;
   });
   const skippedItemIds = items(raw.skippedItemIds);
-  const overlays: BaseOverlay[] = Array.isArray(raw.overlays) ? raw.overlays : [];
+  const overlays: BaseOverlay[] = Array.isArray(raw.overlays)
+    ? raw.overlays.map((ov) => {
+        if (!ov || typeof ov !== "object" || !ov.effects || typeof ov.effects !== "object") return ov;
+        const normalizedSound = normalizeCustomSound(ov.effects.sound);
+        return normalizedSound !== ov.effects.sound ? { ...ov, effects: { ...ov.effects, sound: normalizedSound } } : ov;
+      })
+    : [];
+  let unifiedSounds: UnifiedSoundSettings | undefined;
+  if (raw.unifiedSounds !== undefined) {
+    if (!raw.unifiedSounds || typeof raw.unifiedSounds !== "object" || Array.isArray(raw.unifiedSounds) || !Array.isArray(raw.unifiedSounds.entries)) {
+      unifiedSounds = raw.unifiedSounds as UnifiedSoundSettings;
+    } else {
+      const entries = raw.unifiedSounds.entries.map((rawEntry) => {
+        if (!rawEntry || typeof rawEntry !== "object" || Array.isArray(rawEntry)) return rawEntry as UnifiedSoundEntry;
+        const entry = {
+          ...rawEntry,
+          itemIds: Array.isArray(rawEntry.itemIds) ? items(rawEntry.itemIds) : (rawEntry.itemIds as string[]),
+        } as UnifiedSoundEntry;
+        if (entry.muted === true) {
+          delete entry.sound;
+        } else {
+          if (entry.muted === false) delete entry.muted;
+          if (entry.sound !== undefined) entry.sound = normalizeCustomSound(entry.sound);
+        }
+        return entry;
+      });
+      unifiedSounds = {
+        ...raw.unifiedSounds,
+        entries,
+      };
+    }
+  }
+  const hasCustomVol = (sound?: PresetSound) => Boolean(sound && typeof sound === "object" && sound.type === "custom" && sound.volume !== undefined);
   const variantId = (id: unknown) => typeof id === "string" && /^(base|unique):/.test(id);
-  const version3 = raw.schemaVersion === 3 || overlays.length > 0 || skippedItemIds.some(variantId) || rules.some((rule) =>
-    rule.target.dropConditions !== undefined || rule.target.itemIds.some(variantId) || variantId(rule.baselineEffectItemId),
+  const hasUnifiedSounds = Boolean(
+    unifiedSounds && typeof unifiedSounds === "object" && !Array.isArray(unifiedSounds)
+    && (unifiedSounds.enabled === false || (Array.isArray(unifiedSounds.entries) && unifiedSounds.entries.length > 0)),
   );
+  const version3 = raw.schemaVersion === 3 || overlays.length > 0 || hasUnifiedSounds
+    || overlays.some((ov) => hasCustomVol(ov?.effects?.sound))
+    || skippedItemIds.some(variantId) || rules.some((rule) =>
+      rule.target.dropConditions !== undefined || rule.target.itemIds.some(variantId)
+      || variantId(rule.baselineEffectItemId) || hasCustomVol(rule.effects?.sound),
+    );
   return {
     ...DEFAULT_PROFILE,
     ...(server ? { server } : {}),
@@ -147,6 +198,7 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
     skippedItemIds,
     overlays,
     editsEnabled: raw.editsEnabled === undefined ? true : raw.editsEnabled,
+    ...(unifiedSounds !== undefined ? { unifiedSounds } : {}),
   };
 }
 

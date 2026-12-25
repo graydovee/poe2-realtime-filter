@@ -7,11 +7,12 @@ import type { EffectPreset, ItemDefinition, RuleEffects } from "./types";
 export { DEFAULT_EFFECT_ITEMS } from "./data";
 
 type Action = BlockAction;
-type Probe = { baseType: string; className?: string; gemLevel?: number; rarity?: number; nonUnique?: boolean; currency: boolean };
+type Probe = { baseType: string; className?: string; gemLevel?: number; rarity?: number; nonUnique?: boolean; currency: boolean; areaLevel?: number };
 type Condition = (item: Probe) => boolean | undefined;
 type Block = { index: number; show: boolean; continue: boolean; baseTypes?: Set<string>; conditions: Condition[]; actions: Action[] };
 type BlockIndex = { general: Block[]; exact: Map<string, Block[]> };
 export type InheritedStyle = { effects: RuleEffects; actions: string[]; warning?: string };
+export type BaseCurrencySoundMapping = { itemIds: string[]; fileName: string; volume?: number };
 
 /** 样式按参考物品的目录 ID 查找，和应用特效的规则 ID 无关。 */
 export type BaseInspection = { styles: Record<string, InheritedStyle>; presets: EffectPreset[] };
@@ -99,6 +100,11 @@ function compileCondition(field: string, args: string[]): Condition {
       return possible[0];
     };
   }
+  if (field === "AreaLevel") {
+    const target = Number(args[0]);
+    if (args.length !== 1 || !Number.isFinite(target)) return unknown;
+    return (item) => (item.areaLevel === undefined ? undefined : compare(operator, item.areaLevel, target));
+  }
   if (field === "GemLevel" || field === "StackSize" || field === "Quality") {
     const target = Number(args[0]);
     if (args.length !== 1 || !Number.isFinite(target)) return unknown;
@@ -120,15 +126,16 @@ export function canFollowBaselineItem(item: ItemDefinition | undefined): item is
   return Boolean(item?.known && !item.ambiguous && item.matcher.baseType);
 }
 
-function catalogProbe(item: ItemDefinition, catalog: CatalogBundle): Probe {
+function catalogProbe(item: ItemDefinition, catalog: CatalogBundle, areaLevel?: number): Probe {
   const { baseType, gemLevel, rarity, nonUnique } = item.matcher;
   const [group, leaf] = item.categoryPath;
-  // 通货用「Stackable Currency」加普通品质的探针：通货分类里可堆叠的物品，碎片里只取通货碎片，不取各种裂片。其他物品只用目录有把握的条件，不假定其掉落属性。
-  const currency = group === "currency" && item.stackable === true && (leaf !== "shards" || item.category === "currency");
-  const className = item.matcher.class ?? catalog.classOfItem.get(item.id)?.item.matcher.class ?? (currency ? "Stackable Currency" : undefined);
+  const mappedClass = item.itemClass !== undefined ? catalog.itemClassNames[item.itemClass] : undefined;
+  const currency = (group === "currency" && item.stackable === true && (leaf !== "shards" || item.category === "currency"))
+    || ((item.itemClass === 30 || item.itemClass === 106 || item.itemClass === 108) && !rarity && !nonUnique);
+  const className = item.matcher.class ?? catalog.classOfItem.get(item.id)?.item.matcher.class ?? mappedClass ?? (currency ? "Stackable Currency" : undefined);
   return {
     baseType: baseType!.toLowerCase(), className: className?.toLowerCase(), gemLevel,
-    rarity: rarity ? rarities.indexOf(rarity) : (currency ? 0 : undefined), nonUnique, currency,
+    rarity: rarity ? rarities.indexOf(rarity) : (currency ? 0 : undefined), nonUnique, currency, areaLevel,
   };
 }
 
@@ -262,4 +269,34 @@ export function inspectBaseFilter(baseline: string, audio: AudioReferences, vers
   for (const block of blocks) if (block.show) add(displayEffects(block.actions, audio));
   for (const [itemId, style] of Object.entries(styles)) if (!style.warning) add(style.effects, itemId);
   return { styles, presets: [...presets.values()] };
+}
+
+/** 提取基础过滤器中通货及可堆叠材料使用的外部音频映射，供音效包导出复用。 */
+export function extractBaseCurrencyMappings(
+  baseline: string,
+  audio: AudioReferences,
+  versionOrLeague?: string | null,
+): BaseCurrencySoundMapping[] {
+  const catalog = getCatalog(versionOrLeague);
+  const index = indexBlocks(readBlocks(baseline));
+  const groups = new Map<string, BaseCurrencySoundMapping>();
+  for (const item of catalog.pickerItems) {
+    if (item.id.startsWith("base:") || item.id.startsWith("unique:") || item.matcher.class) continue;
+    if (!item.stackable && !["currency", "essences", "runes"].includes(item.categoryPath[0])) continue;
+    if (!canFollowBaselineItem(item)) continue;
+    const style = styleFor(index, catalogProbe(item, catalog, 68), audio) ?? styleFor(index, catalogProbe(item, catalog), audio);
+    const sound = style?.effects.sound;
+    if (sound?.type !== "baseline") continue;
+    const fileName = sound.fileName.split(";")[0];
+    if (!fileName) continue;
+    const volume = sound.volume;
+    const key = `${fileName}\0${volume ?? ""}`;
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = { itemIds: [], fileName, ...(volume !== undefined ? { volume } : {}) };
+      groups.set(key, bucket);
+    }
+    bucket.itemIds.push(item.id);
+  }
+  return [...groups.values()];
 }
