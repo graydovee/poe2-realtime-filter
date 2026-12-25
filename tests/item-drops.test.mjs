@@ -186,8 +186,8 @@ test("通货、材料和钥匙各在自己的分类里", () => {
 });
 
 test("选择器里没有按名字片段匹配的词", () => {
-  // 物品列表的 1585 件物品里有 1584 件是逐件条目（远征日志是一件整类条目），加只给传奇挂基底的 5 件和 40 个整类条目。
-  assert.equal(catalog.items.length, 1791);
+  // 物品列表的 1590 件物品里有 1589 件是逐件条目（远征日志是一件整类条目），加只给传奇挂基底的 5 件和 40 个整类条目。
+  assert.equal(catalog.items.length, 1796);
   assert.equal(data.getCatalog("0.5.5").itemCatalog.length, 1629);
   for (const item of data.PICKER_ITEMS) assert.notEqual(item.categoryPath.join("/"), "other/other-items", item.id);
   for (const id of ["gargantuan", "grand", "ultimate", "liquid", "omen", "rune", "tower-shield"]) {

@@ -58,9 +58,11 @@ test("1.0.0 规则按客户端字段归类，含新武器、盾牌拆分与新�
     [{ name: "Hardwood Targe", itemClass: 116, tags: [], id: "Armours/Shields/FourShieldStrDex1" }, "equipment/off-hand/shields-str-dex"],
     [{ name: "Blazon Crest Shield", itemClass: 117, tags: [], id: "Armours/Shields/FourShieldStrInt1" }, "equipment/off-hand/shields-str-int"],
     [{ name: "Lavish Wombgift", itemClass: 118, tags: [], id: "Brequel/FruitCurrency" }, "gameplay/breach/legacies"],
-    [{ name: "Fist of Kalguur", itemClass: 19, tags: [1258], id: "Gem/SupportGemFistOfKalguur", dropLevel: 1 }, "gems/runic"],
+    [{ name: "Fist of Kalguur", itemClass: 19, tags: [1257], id: "Gem/SupportGemFistOfKalguur", dropLevel: 1 }, "gems/runic"],
     [{ name: "Sevira's Devotion", itemClass: 19, tags: [], id: "Gems/SupportGemSevirasDevotion", dropLevel: 65 }, "gems/lineage"],
-    [{ name: "Legacy of Winter's Bite", itemClass: 106, tags: [1169], id: "SoulCores/RuneOlrothsLegacyWintersBite" }, "runes/special"],
+    [{ name: "Legacy of Winter's Bite", itemClass: 106, tags: [1168], id: "SoulCores/RuneOlrothsLegacyWintersBite" }, "runes/special"],
+    [{ name: "Bloodbound Essence", itemClass: 30, tags: [302], id: "Currency/CurrencyConquerorsBloodboundEssence" }, "essences/normal"],
+    [{ name: "Bat Idol", itemClass: 106, tags: [304, 1146], id: "SoulCores/IdolBat" }, "runes/idols"],
   ];
   for (const [item, expected] of cases) assert.equal(categoryPathFor(record(item), item.name)?.join("/"), expected, item.name);
   assert.equal(categoryPathFor({ ItemClass: 6, Tags: [], Id: "Metadata/Items/Weapons/Claw1", Name: "Crude Claw" }), undefined);

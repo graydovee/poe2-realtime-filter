@@ -40719,7 +40719,7 @@
       "name": "Sanguar Resin",
       "localeNames": {
         "us": "Sanguar Resin",
-        "tw": "腥紅銅錠",
+        "tw": "腥紅樹脂",
         "cn": "血兽树脂"
       },
       "category": "base",
@@ -40742,7 +40742,7 @@
       "name": "Sanguar Thread",
       "localeNames": {
         "us": "Sanguar Thread",
-        "tw": "腥紅皮革",
+        "tw": "腥紅絲綢",
         "cn": "血兽丝线"
       },
       "category": "base",
@@ -40765,7 +40765,7 @@
       "name": "Sanguar Oil",
       "localeNames": {
         "us": "Sanguar Oil",
-        "tw": "腥紅銀錠",
+        "tw": "腥紅潤油",
         "cn": "血兽油脂"
       },
       "category": "base",
@@ -40781,6 +40781,118 @@
         "gameplay",
         "conquerors",
         "currency"
+      ]
+    },
+    {
+      "id": "enriched-bloodstone-amulet",
+      "name": "Enriched Bloodstone Amulet",
+      "localeNames": {
+        "us": "Enriched Bloodstone Amulet",
+        "tw": "濃郁血石護身符",
+        "cn": "凝血血岩项链"
+      },
+      "category": "base",
+      "baseType": "Enriched Bloodstone Amulet",
+      "marketKey": "Enriched Bloodstone Amulet",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Enriched Bloodstone Amulet"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "equipment",
+        "accessories",
+        "amulets"
+      ]
+    },
+    {
+      "id": "enriched-crimson-amulet",
+      "name": "Enriched Crimson Amulet",
+      "localeNames": {
+        "us": "Enriched Crimson Amulet",
+        "tw": "濃郁赤紅護身符",
+        "cn": "凝血赤红项链"
+      },
+      "category": "base",
+      "baseType": "Enriched Crimson Amulet",
+      "marketKey": "Enriched Crimson Amulet",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Enriched Crimson Amulet"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "equipment",
+        "accessories",
+        "amulets"
+      ]
+    },
+    {
+      "id": "bloodbound-essence",
+      "name": "Bloodbound Essence",
+      "localeNames": {
+        "us": "Bloodbound Essence",
+        "tw": "血縛精髓",
+        "cn": "血誓精华"
+      },
+      "category": "essence",
+      "baseType": "Bloodbound Essence",
+      "marketKey": "Bloodbound Essence",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Bloodbound Essence"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "essences",
+        "normal"
+      ]
+    },
+    {
+      "id": "essence-of-the-sanguar",
+      "name": "Essence of the Sanguar",
+      "localeNames": {
+        "us": "Essence of the Sanguar",
+        "tw": "桑古爾精髓",
+        "cn": "血兽精华"
+      },
+      "category": "essence",
+      "baseType": "Essence of the Sanguar",
+      "marketKey": "Essence of the Sanguar",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Essence of the Sanguar"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "essences",
+        "normal"
+      ]
+    },
+    {
+      "id": "bat-idol",
+      "name": "Bat Idol",
+      "localeNames": {
+        "us": "Bat Idol",
+        "tw": "蝙蝠魔偶",
+        "cn": "蝠影雕像"
+      },
+      "category": "rune",
+      "baseType": "Bat Idol",
+      "marketKey": "Bat Idol",
+      "known": true,
+      "priceable": true,
+      "matcher": {
+        "baseType": "Bat Idol"
+      },
+      "ambiguous": false,
+      "categoryPath": [
+        "runes",
+        "idols"
       ]
     }
   ],
@@ -44844,7 +44956,9 @@
         "vampiric-sword": 1167,
         "voltaic-trap": 1168,
         "warbow": 1169,
-        "winged-dagger": 1170
+        "winged-dagger": 1170,
+        "enriched-bloodstone-amulet": 1171,
+        "enriched-crimson-amulet": 1172
       }
     },
     "81": {
@@ -45074,7 +45188,9 @@
         "base:solar-amulet": 17,
         "base:stellar-amulet": 18,
         "base:tenebrous-amulet": 19,
-        "base:twisted-amulet": 20
+        "base:twisted-amulet": 20,
+        "base:enriched-bloodstone-amulet": 21,
+        "base:enriched-crimson-amulet": 22
       }
     },
     "92": {
@@ -46601,7 +46717,9 @@
         "lesser-essence-of-thawing": 34,
         "lesser-essence-of-the-body": 35,
         "lesser-essence-of-the-infinite": 36,
-        "lesser-essence-of-the-mind": 37
+        "lesser-essence-of-the-mind": 37,
+        "bloodbound-essence": 38,
+        "essence-of-the-sanguar": 39
       }
     },
     "147": {
@@ -47429,7 +47547,8 @@
         "snake-idol": 9,
         "stag-idol": 10,
         "stoat-idol": 11,
-        "wolf-idol": 12
+        "wolf-idol": 12,
+        "bat-idol": 13
       }
     },
     "179": {

@@ -61,11 +61,11 @@ const VERSION_SPECS = {
   },
   "1.0.0": {
     tags: {
-      rune: 1169, runicGem: 1258, idol: 305, soulCore: 1106,
-      greaterSoulCore1: 1109, greaterSoulCore2: 1110, templeCore: 1111,
-      normalRune1: 1155, normalRune2: 1156, normalRune3: 1157, perfectRune: 1158,
-      abyssRune: 1195, essence: 303, catalyst: 621, refinedCatalyst: 1250,
-      oil: 463, shard: 232, quality: 350, temple: 1330,
+      rune: 1168, runicGem: 1257, idol: 304, soulCore: 1105,
+      greaterSoulCore1: 1108, greaterSoulCore2: 1109, templeCore: 1110,
+      normalRune1: 1154, normalRune2: 1155, normalRune3: 1156, perfectRune: 1157,
+      abyssRune: 1194, essence: 302, catalyst: 620, refinedCatalyst: 1249,
+      oil: 462, shard: 231, quality: 349, temple: 1329,
     },
     oneHand: { 7: "daggers", 8: "wands", 9: "one-hand-swords", 12: "one-hand-maces", 32: "sceptres", 79: "spears", 98: "traps" },
     twoHand: { 13: "bows", 14: "staves", 15: "two-hand-swords", 17: "two-hand-maces", 58: "quarterstaves", 80: "crossbows", 110: "talismans" },
