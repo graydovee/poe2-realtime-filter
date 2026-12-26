@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($env:GITHUB_REF_NAME -notmatch '^v\d+\.\d+\.\d+$') { throw 'A stable vX.Y.Z tag is required' }
+          if ($env:GITHUB_REF_NAME -notmatch '^v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$') { throw 'A vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N tag is required' }
           $frontend = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $bundle = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $native = (Select-String '^version = "([^"]+)"' src-tauri/Cargo.toml)[0].Matches[0].Groups[1].Value
@@ -53,6 +53,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
+          $channel = 'stable'
+          $isPrerelease = $false
+          if ($tag -match '^v\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$') {
+            $channel = $Matches[1]
+            $isPrerelease = $true
+          }
           $installers = @(Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*-setup.exe')
           if ($installers.Count -ne 1) { throw 'Expected exactly one Windows installer' }
           $bytes = $installers[0].Length
@@ -73,7 +79,7 @@ jobs:
           $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
           git log --reverse --no-merges --format='- %s' $range --output=changes.txt
           $changes = @(Get-Content -Encoding utf8 changes.txt | Where-Object {
-            $_ -notmatch '^- 发布\s+v\d+\.\d+\.\d+\s*$' -and $_ -notmatch '^- (?:server|ci)(?:\([^)]*\))?:'
+            $_ -notmatch '^- 发布\s+v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?\s*$' -and $_ -notmatch '^- (?:server|ci)(?:\([^)]*\))?:'
           })
           $notes = $changes -join "`n"
           $manifest = [ordered]@{
@@ -89,18 +95,19 @@ jobs:
           $title = "PoE2 Realtime Filter $tag"
           Set-Content -Encoding utf8NoBOM -Path release-notes.md -Value $notes
           Get-Content -Encoding utf8 release-notes.md
+          $releaseFlags = if ($isPrerelease) { @('--prerelease') } else { @('--latest') }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $filename latest.json --clobber
             if ($LASTEXITCODE -ne 0) { throw 'GitHub release asset upload failed' }
-            gh release edit $tag --latest --title $title --notes-file release-notes.md
+            gh release edit $tag @releaseFlags --title $title --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
           } else {
-            gh release create $tag $filename latest.json --verify-tag --latest --title $title --notes-file release-notes.md
+            gh release create $tag $filename latest.json --verify-tag @releaseFlags --title $title --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) {
               gh release upload $tag $filename latest.json --clobber
               if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }
-              gh release edit $tag --latest --title $title --notes-file release-notes.md
+              gh release edit $tag @releaseFlags --title $title --notes-file release-notes.md
               if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
             }
           }
@@ -133,6 +140,11 @@ jobs:
           $endpoint = 'oss-cn-beijing.aliyuncs.com'
           & $ossutil cp $filename "oss://graydove/$prefix/$filename" --region cn-beijing --endpoint $endpoint -f
           if ($LASTEXITCODE -ne 0) { throw "Failed to upload $filename to Aliyun OSS" }
-          & $ossutil cp latest-oss.json "oss://graydove/$prefix/latest.json" --region cn-beijing --endpoint $endpoint -f
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to upload latest.json to Aliyun OSS' }
-          Write-Output "Uploaded $tag to $baseUrl/"
+          $manifestTarget = if ($tag -match '^v\d+\.\d+\.\d+-(alpha|beta|rc)\.\d+$') {
+            "channels/$($Matches[1]).json"
+          } else {
+            'latest.json'
+          }
+          & $ossutil cp latest-oss.json "oss://graydove/$prefix/$manifestTarget" --region cn-beijing --endpoint $endpoint -f
+          if ($LASTEXITCODE -ne 0) { throw "Failed to upload $manifestTarget to Aliyun OSS" }
+          Write-Output "Uploaded $tag to $baseUrl/ ($manifestTarget)"

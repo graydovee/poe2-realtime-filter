@@ -15,6 +15,7 @@ use std::{
 use tauri_plugin_updater::Update;
 
 const UPDATES_DIR: &str = "updates";
+const CLIENT_ID_FILE: &str = "client-id";
 const MANIFEST_FILE: &str = "pending.json";
 const EXE_FILE: &str = "pending-setup.exe";
 const ZIP_FILE: &str = "pending-update.zip";
@@ -354,6 +355,19 @@ pub fn updater_pubkey(config: &tauri::Config) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
+/// 读取或生成当前安装目录的持久化客户端 UUID（存放在 `data/client-id`）。
+pub fn load_or_create_client_id(root: &Path) -> Result<String> {
+    let path = root.join(CLIENT_ID_FILE);
+    if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(parsed) = uuid::Uuid::parse_str(raw.trim()) {
+            return Ok(parsed.hyphenated().to_string());
+        }
+    }
+    let generated = uuid::Uuid::new_v4().hyphenated().to_string();
+    write_atomic(&path, generated.as_bytes())?;
+    Ok(generated)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,5 +490,23 @@ y/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+b
         stage_payload(temp.path(), "0.7.3", &sig_b64, None, None, b"tampered").unwrap();
         assert!(load_valid_staged(temp.path(), "0.7.2", &pubkey_b64).is_none());
         assert!(!updates_dir(temp.path()).exists());
+    }
+
+    #[test]
+    fn client_id_is_persisted_and_recovers_from_invalid_content() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = load_or_create_client_id(temp.path()).unwrap();
+        assert!(uuid::Uuid::parse_str(&first).is_ok());
+
+        // 再次读取返回相同的持久化 UUID
+        let second = load_or_create_client_id(temp.path()).unwrap();
+        assert_eq!(first, second);
+
+        // 文件内容损坏时自动重新生成合法 UUID
+        fs::write(temp.path().join(CLIENT_ID_FILE), b"not-a-uuid").unwrap();
+        let recovered = load_or_create_client_id(temp.path()).unwrap();
+        assert!(uuid::Uuid::parse_str(&recovered).is_ok());
+        assert_ne!(first, recovered);
+        assert_eq!(recovered, load_or_create_client_id(temp.path()).unwrap());
     }
 }

@@ -33,6 +33,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 struct Desktop {
+    client_id: String,
     store: Store,
     saved_conditions: saved_conditions::File,
     ai: AiManager,
@@ -1536,7 +1537,12 @@ async fn check_update(app: tauri::AppHandle) -> Result<Value> {
         let _ = app.emit("app-update", update.view());
     }
 
-    let result = match app.updater() {
+    let result = match app
+        .updater_builder()
+        .header("X-Client-Id", &state.client_id)
+        .and_then(|builder| builder.header("X-App-Version", env!("CARGO_PKG_VERSION")))
+        .and_then(|builder| builder.build())
+    {
         Ok(updater) => updater.check().await,
         Err(error) => Err(error),
     };
@@ -1797,7 +1803,10 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
         schedule.insert(server, sender);
         signals.push((server, receiver));
     }
+    let client_id = updater::load_or_create_client_id(&root)
+        .map_err(std::io::Error::other)?;
     app.manage(Desktop {
+        client_id,
         store,
         saved_conditions: saved_conditions::File::new(root.join("saved-conditions.json")),
         ai: AiManager::new(root.clone()),
@@ -2235,6 +2244,68 @@ mod updater_tests {
                 "{:?}",
                 result.err()
             );
+        });
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn updater_check_sends_client_id_and_app_version_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let expected_id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let expected_id_server = expected_id.clone();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let headers: Vec<String> = BufReader::new(&stream)
+                .lines()
+                .map_while(|line| line.ok())
+                .take_while(|line| !line.is_empty())
+                .collect();
+            let lower: Vec<String> = headers.iter().map(|h| h.to_ascii_lowercase()).collect();
+            assert!(
+                lower.iter().any(|h| h == &format!("x-client-id: {expected_id_server}")),
+                "missing x-client-id header: {headers:?}"
+            );
+            assert!(
+                lower
+                    .iter()
+                    .any(|h| h == &format!("x-app-version: {}", env!("CARGO_PKG_VERSION").to_ascii_lowercase())),
+                "missing x-app-version header: {headers:?}"
+            );
+            let manifest = json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "platforms": {}
+            })
+            .to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                manifest.len(),
+                manifest
+            )
+            .unwrap();
+        });
+        let app = tauri::Builder::<tauri::Wry>::default()
+            .any_thread()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(tauri::generate_context!())
+            .unwrap();
+        tauri::async_runtime::block_on(async {
+            let offer = app
+                .updater_builder()
+                .endpoints(vec![format!("{address}/latest.json").parse().unwrap()])
+                .unwrap()
+                .header("X-Client-Id", &expected_id)
+                .unwrap()
+                .header("X-App-Version", env!("CARGO_PKG_VERSION"))
+                .unwrap()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+                .check()
+                .await
+                .unwrap();
+            assert!(offer.is_none());
         });
         server.join().unwrap();
     }

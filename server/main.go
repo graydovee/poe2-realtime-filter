@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,43 +24,69 @@ import (
 	"time"
 )
 
-var validInstallerName = regexp.MustCompile(`^poe2-realtime-filter-windows-x64-v(\d+\.\d+\.\d+)-setup\.exe$`)
+var validInstallerName = regexp.MustCompile(`^poe2-realtime-filter-windows-x64-v(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?)-setup\.exe$`)
 
 type Config struct {
-	Port             string
-	MetricsPort      string
-	MetricsMaxIPs    int
-	MetricsStateFile string
-	PublicBaseURL    string
-	OSSBucket        string
-	OSSEndpoint      string
-	OSSPrefix        string
-	AccessKeyID      string
-	AccessSecret     string
-	CacheTTL         time.Duration
-	PresignTTL       time.Duration
-	RateMax          int
-	RateWindow       time.Duration
-	RateBan          time.Duration
+	Port                string
+	MetricsPort         string
+	MetricsMaxIPs       int
+	MetricsStateFile    string
+	RolloutConfigFile   string
+	PublicBaseURL       string
+	OSSBucket           string
+	OSSEndpoint         string
+	OSSPrefix           string
+	AccessKeyID         string
+	AccessSecret        string
+	CacheTTL            time.Duration
+	PresignTTL          time.Duration
+	RateMax             int
+	RateWindow          time.Duration
+	RateBan             time.Duration
+	AdminBasicUser      string
+	AdminBasicPass      string
+	OIDCIssuer          string
+	OIDCClientID        string
+	OIDCClientSecret    string
+	OIDCRedirectURL     string
+	OIDCAllowedUsers    string
+	SessionSecret       string
+	GrafanaDashboardURL string
 }
 
 func loadConfig() (Config, error) {
+	metricsStateFile := strings.TrimSpace(os.Getenv("METRICS_STATE_FILE"))
+	rolloutConfigFile := strings.TrimSpace(os.Getenv("ROLLOUT_CONFIG_FILE"))
+	if rolloutConfigFile == "" && metricsStateFile != "" {
+		rolloutConfigFile = filepath.Join(filepath.Dir(metricsStateFile), "rollout-config.json")
+	}
+
 	cfg := Config{
-		Port:             envOr("PORT", "8080"),
-		MetricsPort:      envWithDefault("METRICS_PORT", "9090"),
-		MetricsMaxIPs:    intEnv("METRICS_MAX_IPS", defaultMetricsMaxIPs),
-		MetricsStateFile: strings.TrimSpace(os.Getenv("METRICS_STATE_FILE")),
-		PublicBaseURL:    strings.TrimRight(envOr("PUBLIC_BASE_URL", "https://poe2-filter.qaer.io"), "/"),
-		OSSBucket:        strings.TrimSpace(os.Getenv("OSS_BUCKET")),
-		OSSEndpoint:      strings.TrimSpace(envOr("OSS_ENDPOINT", "oss-cn-beijing.aliyuncs.com")),
-		OSSPrefix:        strings.Trim(envOr("OSS_PREFIX", "app/poe2-realtime-filter"), "/"),
-		AccessKeyID:      strings.TrimSpace(os.Getenv("OSS_ACCESS_KEY_ID")),
-		AccessSecret:     strings.TrimSpace(os.Getenv("OSS_ACCESS_KEY_SECRET")),
-		CacheTTL:         durationEnv("CACHE_TTL", 60*time.Second),
-		PresignTTL:       durationEnv("PRESIGN_TTL", 15*time.Minute),
-		RateMax:          intEnv("RATE_LIMIT_MAX", 5),
-		RateWindow:       durationEnv("RATE_LIMIT_WINDOW", 5*time.Minute),
-		RateBan:          durationEnv("RATE_LIMIT_BAN", 15*time.Minute),
+		Port:                envOr("PORT", "8080"),
+		MetricsPort:         envWithDefault("METRICS_PORT", "9090"),
+		MetricsMaxIPs:       intEnv("METRICS_MAX_IPS", defaultMetricsMaxIPs),
+		MetricsStateFile:    metricsStateFile,
+		RolloutConfigFile:   rolloutConfigFile,
+		PublicBaseURL:       strings.TrimRight(envOr("PUBLIC_BASE_URL", "https://poe2-filter.qaer.io"), "/"),
+		OSSBucket:           strings.TrimSpace(os.Getenv("OSS_BUCKET")),
+		OSSEndpoint:         strings.TrimSpace(envOr("OSS_ENDPOINT", "oss-cn-beijing.aliyuncs.com")),
+		OSSPrefix:           strings.Trim(envOr("OSS_PREFIX", "app/poe2-realtime-filter"), "/"),
+		AccessKeyID:         strings.TrimSpace(os.Getenv("OSS_ACCESS_KEY_ID")),
+		AccessSecret:        strings.TrimSpace(os.Getenv("OSS_ACCESS_KEY_SECRET")),
+		CacheTTL:            durationEnv("CACHE_TTL", 60*time.Second),
+		PresignTTL:          durationEnv("PRESIGN_TTL", 15*time.Minute),
+		RateMax:             intEnv("RATE_LIMIT_MAX", 5),
+		RateWindow:          durationEnv("RATE_LIMIT_WINDOW", 5*time.Minute),
+		RateBan:             durationEnv("RATE_LIMIT_BAN", 15*time.Minute),
+		AdminBasicUser:      strings.TrimSpace(os.Getenv("ADMIN_BASIC_USER")),
+		AdminBasicPass:      os.Getenv("ADMIN_BASIC_PASS"),
+		OIDCIssuer:          strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
+		OIDCClientID:        strings.TrimSpace(os.Getenv("OIDC_CLIENT_ID")),
+		OIDCClientSecret:    strings.TrimSpace(os.Getenv("OIDC_CLIENT_SECRET")),
+		OIDCRedirectURL:     strings.TrimSpace(os.Getenv("OIDC_REDIRECT_URL")),
+		OIDCAllowedUsers:    strings.TrimSpace(os.Getenv("OIDC_ALLOWED_USERS")),
+		SessionSecret:       strings.TrimSpace(os.Getenv("SESSION_SECRET")),
+		GrafanaDashboardURL: strings.TrimSpace(os.Getenv("GRAFANA_DASHBOARD_URL")),
 	}
 	if cfg.OSSBucket == "" || cfg.AccessKeyID == "" || cfg.AccessSecret == "" {
 		return cfg, fmt.Errorf("missing required OSS configuration (OSS_BUCKET, OSS_ACCESS_KEY_ID, OSS_ACCESS_KEY_SECRET)")
@@ -196,27 +223,41 @@ type updateManifest struct {
 	Platforms map[string]manifestPlatform `json:"platforms"`
 }
 
+type cachedManifest struct {
+	Channel   string
+	Available bool
+	Manifest  updateManifest
+	Body      []byte
+	FetchedAt time.Time
+}
+
 type server struct {
 	cfg        Config
 	httpClient *http.Client
 	limiter    *ipLimiter
 	metrics    *metricsStore
+	rollout    *rolloutStore
+	auth       *adminAuth
 	now        func() time.Time
 
-	cacheMu    sync.Mutex
-	cachedBody []byte
-	cachedAt   time.Time
+	cacheMu   sync.Mutex
+	manifests map[string]*cachedManifest
 }
 
 func newServer(cfg Config) *server {
 	nowFn := time.Now
-	return &server{
+	client := &http.Client{Timeout: 10 * time.Second}
+	srv := &server{
 		cfg:        cfg,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
+		httpClient: client,
 		limiter:    newIPLimiter(cfg.RateMax, cfg.RateWindow, cfg.RateBan),
 		metrics:    newMetricsStore(cfg.MetricsMaxIPs, cfg.MetricsStateFile, nowFn()),
+		rollout:    newRolloutStore(cfg.RolloutConfigFile),
 		now:        nowFn,
+		manifests:  make(map[string]*cachedManifest),
 	}
+	srv.auth = newAdminAuth(cfg, client, func() time.Time { return srv.now() })
+	return srv
 }
 
 func (s *server) objectKey(name string) string {
@@ -224,6 +265,13 @@ func (s *server) objectKey(name string) string {
 		return name
 	}
 	return s.cfg.OSSPrefix + "/" + name
+}
+
+func channelManifestObject(channel string) string {
+	if channel == "stable" || channel == "" {
+		return "latest.json"
+	}
+	return "channels/" + channel + ".json"
 }
 
 func signOSSV1(secret, stringToSign string) string {
@@ -245,17 +293,28 @@ func (s *server) presignDownloadURL(objectKey string, expires time.Time) string 
 	return fmt.Sprintf("https://%s.%s/%s?%s", s.cfg.OSSBucket, s.cfg.OSSEndpoint, objectKey, q.Encode())
 }
 
-func (s *server) fetchManifest() ([]byte, bool, error) {
-	now := s.now()
-	s.cacheMu.Lock()
-	if len(s.cachedBody) > 0 && now.Sub(s.cachedAt) < s.cfg.CacheTTL {
-		body := append([]byte(nil), s.cachedBody...)
-		s.cacheMu.Unlock()
-		return body, true, nil
+func cloneCachedManifest(src *cachedManifest) *cachedManifest {
+	if src == nil {
+		return nil
 	}
-	s.cacheMu.Unlock()
+	cp := *src
+	cp.Body = append([]byte(nil), src.Body...)
+	return &cp
+}
 
-	key := s.objectKey("latest.json")
+func (s *server) fetchChannelManifest(channel string, force bool) (*cachedManifest, bool, error) {
+	now := s.now()
+	if !force {
+		s.cacheMu.Lock()
+		if cached, ok := s.manifests[channel]; ok && now.Sub(cached.FetchedAt) < s.cfg.CacheTTL {
+			cp := cloneCachedManifest(cached)
+			s.cacheMu.Unlock()
+			return cp, true, nil
+		}
+		s.cacheMu.Unlock()
+	}
+
+	key := s.objectKey(channelManifestObject(channel))
 	dateHeader := now.UTC().Format(http.TimeFormat)
 	resource := fmt.Sprintf("/%s/%s", s.cfg.OSSBucket, key)
 	stringToSign := fmt.Sprintf("GET\n\n\n%s\n%s", dateHeader, resource)
@@ -279,13 +338,26 @@ func (s *server) fetchManifest() ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+
+	// 测试通道在 OSS 中尚无清单（404）属于正常状态，缓存为空标记避免频繁打 OSS。
+	if resp.StatusCode == http.StatusNotFound && channel != "stable" {
+		empty := &cachedManifest{
+			Channel:   channel,
+			Available: false,
+			FetchedAt: now,
+		}
+		s.cacheMu.Lock()
+		s.manifests[channel] = empty
+		s.cacheMu.Unlock()
+		return cloneCachedManifest(empty), false, nil
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("oss returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, false, fmt.Errorf("oss returned HTTP %d for %s: %s", resp.StatusCode, key, strings.TrimSpace(string(raw)))
 	}
 
 	var manifest updateManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, false, fmt.Errorf("invalid latest.json: %w", err)
+		return nil, false, fmt.Errorf("invalid %s: %w", key, err)
 	}
 	if plat, ok := manifest.Platforms["windows-x86_64"]; ok {
 		expectedName := fmt.Sprintf("poe2-realtime-filter-windows-x64-v%s-setup.exe", manifest.Version)
@@ -299,11 +371,39 @@ func (s *server) fetchManifest() ([]byte, bool, error) {
 		return nil, false, err
 	}
 
+	entry := &cachedManifest{
+		Channel:   channel,
+		Available: true,
+		Manifest:  manifest,
+		Body:      rewritten,
+		FetchedAt: now,
+	}
 	s.cacheMu.Lock()
-	s.cachedBody = rewritten
-	s.cachedAt = now
+	s.manifests[channel] = entry
 	s.cacheMu.Unlock()
-	return rewritten, false, nil
+	return cloneCachedManifest(entry), false, nil
+}
+
+func (s *server) loadAllChannelManifests(force bool) (*cachedManifest, map[string]*cachedManifest, bool, error) {
+	stable, stableHit, err := s.fetchChannelManifest("stable", force)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	prereleases := make(map[string]*cachedManifest, len(prereleaseChannels))
+	cfg := s.rollout.get()
+	for _, ch := range prereleaseChannels {
+		// 非强制刷新时，只有已开启灰度的通道才会在 /latest.json 路径上按需拉取 OSS，减少无效 OSS 请求。
+		if !force && !cfg.Channels[ch].Enabled {
+			continue
+		}
+		m, _, chErr := s.fetchChannelManifest(ch, force)
+		if chErr != nil {
+			log.Printf("fetch %s channel manifest warning: %v", ch, chErr)
+			continue
+		}
+		prereleases[ch] = m
+	}
+	return stable, prereleases, stableHit, nil
 }
 
 func clientIP(r *http.Request) string {
@@ -340,22 +440,31 @@ func (s *server) routes() http.Handler {
 	})
 	mux.HandleFunc("GET /latest.json", func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
-		body, hit, err := s.fetchManifest()
+		clientID := strings.TrimSpace(r.Header.Get("X-Client-Id"))
+		stable, prereleases, hit, err := s.loadAllChannelManifests(false)
 		if err != nil {
-			s.metrics.recordManifest(ip, "error", "miss")
+			s.metrics.recordManifest(ip, clientID, "error", "miss", "", "")
 			log.Printf("fetch latest.json error: %v", err)
 			http.Error(w, "failed to load update manifest", http.StatusBadGateway)
 			return
+		}
+		decision := s.rollout.selectManifest(clientID, stable, prereleases)
+		selected := decision.Manifest
+		if selected == nil || !selected.Available {
+			selected = stable
+			decision.Channel = "stable"
 		}
 		cacheLabel := "miss"
 		if hit {
 			cacheLabel = "hit"
 		}
-		s.metrics.recordManifest(ip, "ok", cacheLabel)
+		s.metrics.recordManifest(ip, clientID, "ok", cacheLabel, decision.Channel, selected.Manifest.Version)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Update-Channel", decision.Channel)
+		w.Header().Set("X-Update-Version", selected.Manifest.Version)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(body)
+		_, _ = w.Write(selected.Body)
 	})
 	mux.HandleFunc("GET /download/", func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
@@ -386,6 +495,8 @@ func (s *server) routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Redirect(w, r, signed, http.StatusFound)
 	})
+
+	s.registerAdminRoutes(mux)
 	return mux
 }
 
@@ -400,7 +511,7 @@ func (s *server) metricsRoutes() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
-		s.metrics.writePrometheus(w, s.limiter.activeBanned(s.now()))
+		s.metrics.writePrometheus(w, s.limiter.activeBanned(s.now()), s.rollout.effectivePercentages())
 	})
 	return mux
 }
@@ -416,6 +527,12 @@ func main() {
 	} else if cfg.MetricsStateFile != "" {
 		log.Printf("metrics persistence enabled (state=%s)", cfg.MetricsStateFile)
 	}
+	if err := srv.rollout.load(); err != nil {
+		log.Printf("load rollout config (%s) warning: %v", cfg.RolloutConfigFile, err)
+	} else if cfg.RolloutConfigFile != "" {
+		log.Printf("rollout config persistence enabled (state=%s)", cfg.RolloutConfigFile)
+	}
+	log.Printf("admin auth configured: oidc=%v basic=%v", srv.auth.oidcEnabled(), srv.auth.basicEnabled())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
