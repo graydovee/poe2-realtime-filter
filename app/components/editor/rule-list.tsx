@@ -41,6 +41,7 @@ function SortableRule({ rule, index, selected, onSelect }: {
   onSelect: () => void;
 }) {
   const { t } = useI18n();
+  const summary = useAppStore((state) => state.editorSnapshot?.ruleViews[rule.id]?.summary);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: rule.id });
   return (
     <li
@@ -90,7 +91,7 @@ function SortableRule({ rule, index, selected, onSelect }: {
             </Tooltip>
           )}
         </span>
-        <span className="line-clamp-2 pl-7 text-xs leading-snug text-ink-muted">{ruleSummary(rule)}</span>
+        <span className="line-clamp-2 pl-7 text-xs leading-snug text-ink-muted">{summary ?? ruleSummary(rule)}</span>
       </button>
     </li>
   );

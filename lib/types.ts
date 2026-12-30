@@ -127,7 +127,12 @@ export type DropOperator = ">=" | ">" | "=" | "<" | "<=";
 export type DropBound = { op: DropOperator; value: number };
 export type DropNumber = { enabled: boolean; bounds: DropBound[] };
 export type DropField = "stackSize" | "itemLevel" | "sockets" | "unidentifiedTier";
-export type DropConditions = Partial<Record<DropField, DropNumber>> & { rarity?: { enabled: boolean; value: ItemRarity } };
+export type DropRarity = { enabled: boolean; value?: ItemRarity; values?: ItemRarity[] };
+export type DropIdentified = { enabled: boolean; value: boolean };
+export type DropConditions = Partial<Record<DropField, DropNumber>> & {
+  rarity?: DropRarity;
+  identified?: DropIdentified;
+};
 
 /** 同时启用的物品、单件价格和掉落条件取交集。 */
 export type RuleTarget = {

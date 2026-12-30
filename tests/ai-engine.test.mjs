@@ -132,3 +132,16 @@ test("expandRuleCategories 展开装备分类并自动过滤不支持未鉴定�
   assert.ok(inferred.expandedCount > 20);
   assert.ok(!inferred.rule.target.itemIds.includes("equipment/body-armour"));
 });
+
+test("expandCategoryPaths 支持多选稀有度与鉴定状态过滤兼容物品", () => {
+  const mixed = call("expandCategoryPaths", {
+    categoryPaths: ["currency", "uniques/accessories/belts"],
+    dropConditions: {
+      rarity: { enabled: true, values: ["Magic", "Unique"] },
+      identified: { enabled: true, value: false },
+    },
+  });
+  assert.ok(mixed.itemIds.length > 0);
+  assert.ok(mixed.itemIds.every((id) => id.startsWith("unique:")));
+  assert.ok(mixed.skippedUnsupportedCount > 0);
+});

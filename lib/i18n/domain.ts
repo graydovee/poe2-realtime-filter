@@ -231,6 +231,18 @@ export const RARITY_LABELS_BY_LOCALE: Record<UiLocale, Record<ItemRarity, string
   "en-US": { Normal: "Normal", Magic: "Magic", Rare: "Rare", Unique: "Unique" },
 };
 
+export const IDENTIFIED_LABELS_BY_LOCALE: Record<UiLocale, { identified: string; unidentified: string }> = {
+  "zh-CN": { identified: "已鉴定", unidentified: "未鉴定" },
+  "zh-TW": { identified: "已鑑定", unidentified: "未鑑定" },
+  "en-US": { identified: "Identified", unidentified: "Unidentified" },
+};
+
+export const IDENTIFIED_FIELD_LABEL_BY_LOCALE: Record<UiLocale, string> = {
+  "zh-CN": "鉴定状态",
+  "zh-TW": "鑑定狀態",
+  "en-US": "Identified State",
+};
+
 export const DROP_CONDITION_ERRORS = {
   invalidFormat: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
     pickLocale(
@@ -315,9 +327,27 @@ export const DROP_CONDITION_ERRORS = {
   unidentifiedTierRequiresRare: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
     pickLocale(
       {
-        "zh-CN": "未鉴定阶级适用于稀有装备",
-        "zh-TW": "未鑑定階級適用於稀有裝備",
-        "en-US": "Unidentified Tier applies to Rare equipment",
+        "zh-CN": "未鉴定阶级适用于魔法或稀有装备",
+        "zh-TW": "未鑑定階級適用於魔法或稀有裝備",
+        "en-US": "Unidentified Tier applies to Magic or Rare equipment",
+      },
+      locale,
+    ),
+  unidentifiedTierRequiresUnidentified: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale(
+      {
+        "zh-CN": "未鉴定阶级仅适用于未鉴定装备",
+        "zh-TW": "未鑑定階級僅適用於未鑑定裝備",
+        "en-US": "Unidentified Tier only applies to Unidentified equipment",
+      },
+      locale,
+    ),
+  identifiedRequiresNonNormal: (locale: UiLocale = DEFAULT_UI_LOCALE): string =>
+    pickLocale(
+      {
+        "zh-CN": "鉴定状态不适用于普通物品",
+        "zh-TW": "鑑定狀態不適用於普通物品",
+        "en-US": "Identified state does not apply to Normal items",
       },
       locale,
     ),
