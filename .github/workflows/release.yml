@@ -95,19 +95,19 @@ jobs:
           $title = "PoE2 Realtime Filter $tag"
           Set-Content -Encoding utf8NoBOM -Path release-notes.md -Value $notes
           Get-Content -Encoding utf8 release-notes.md
-          $releaseFlags = if ($isPrerelease) { @('--prerelease') } else { @('--latest') }
+          $releaseFlag = if ($isPrerelease) { '--prerelease' } else { '--latest' }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $filename latest.json --clobber
             if ($LASTEXITCODE -ne 0) { throw 'GitHub release asset upload failed' }
-            gh release edit $tag @releaseFlags --title $title --notes-file release-notes.md
+            gh release edit $tag $releaseFlag --title $title --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
           } else {
-            gh release create $tag $filename latest.json --verify-tag @releaseFlags --title $title --notes-file release-notes.md
+            gh release create $tag $filename latest.json --verify-tag $releaseFlag --title $title --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) {
               gh release upload $tag $filename latest.json --clobber
               if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }
-              gh release edit $tag @releaseFlags --title $title --notes-file release-notes.md
+              gh release edit $tag $releaseFlag --title $title --notes-file release-notes.md
               if ($LASTEXITCODE -ne 0) { throw 'GitHub release metadata update failed' }
             }
           }
