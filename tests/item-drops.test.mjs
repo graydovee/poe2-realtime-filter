@@ -62,7 +62,7 @@ test("装备基底清单照物品列表", () => {
   const uniqueOnlyWands = uniqueWands.filter((item) => ["Runic Fork", "Twisted Wand"].includes(item.matcher.baseType));
   assert.equal(uniqueOnlyWands.length, 2);
   // 掉落等级取客户端的数值（1.0.0 中 Glorious Plate、Dueling Wand 掉落等级为 61）。
-  for (const [name, level] of [["Juggernaut Plate", 45], ["Glorious Plate", 61], ["Dueling Wand", 61], ["Sacred Bloom", 65], ["Breachstone", 68]]) {
+  for (const [name, level] of [["Juggernaut Plate", 45], ["Glorious Plate", 61], ["Dueling Wand", 61], ["Breachstone", 68]]) {
     assert.equal(data.PICKER_ITEMS.find((item) => item.name === name && item.category !== "unique")?.dropLevel, level, name);
   }
   // 药瓶各档也在客户端表里，收在「装备 › 饰品 › 药剂」下。
@@ -187,7 +187,7 @@ test("通货、材料和钥匙各在自己的分类里", () => {
 
 test("选择器里没有按名字片段匹配的词", () => {
   // 物品列表的 1590 件物品里有 1589 件是逐件条目（远征日志是一件整类条目），加只给传奇挂基底的 5 件和 40 个整类条目。
-  assert.equal(catalog.items.length, 1796);
+  assert.equal(catalog.items.length, 1783);
   assert.equal(data.getCatalog("0.5.5").itemCatalog.length, 1629);
   for (const item of data.PICKER_ITEMS) assert.notEqual(item.categoryPath.join("/"), "other/other-items", item.id);
   for (const id of ["gargantuan", "grand", "ultimate", "liquid", "omen", "rune", "tower-shield"]) {
@@ -227,4 +227,30 @@ test("分享码目录带着物品目录的版本", () => {
   assert.equal(data.CATALOG_VERSION, catalog.catalogVersion);
   assert.equal(data.shareCatalog().version, catalog.catalogVersion);
   assert.equal(data.shareCatalog("0.5.5").version, 1);
+});
+
+test("1.0.0 已移除获取的物品不在目录中，旧方案读取时按退役项平滑剔除", () => {
+  const retired100 = [
+    "lesser-vision-rune",
+    "vision-rune",
+    "greater-vision-rune",
+    "perfect-vision-rune",
+    "omen-of-chaotic-rarity",
+    "omen-of-chaotic-quantity",
+    "omen-of-chaotic-monsters",
+    "omen-of-chaotic-effectiveness",
+    "brutus-brain",
+    "catha-s-brilliance",
+    "refutation",
+    "base:stout-crossbow",
+    "sacred-bloom",
+  ];
+  for (const id of retired100) {
+    assert.equal(data.FILTER_ITEMS_BY_ID.has(id), false, `${id} 不应出现在 1.0.0 目录`);
+    assert.ok(data.RETIRED_ITEM_IDS.has(id), `${id} 应保留在 1.0.0 退役名单以兼容旧方案与分享码`);
+  }
+  const profile = build([itemRule("legacy", [...retired100, "divine-orb"])]);
+  assert.deepEqual(profile.rules[0].target.itemIds, ["divine-orb"]);
+  // 0.5.5 目录不受影响，仍保留幻象符文。
+  assert.ok(data.getCatalog("0.5.5").filterItemsById.has("greater-vision-rune"));
 });
