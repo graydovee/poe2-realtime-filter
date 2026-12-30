@@ -2613,7 +2613,7 @@ mod tests {
             })
             .map(|item| item["id"].clone())
             .collect();
-        assert_eq!(items.len(), 42);
+        assert_eq!(items.len(), 38);
         // 换界石 16 阶全选，和预兆一样合并成一条整类块。
         let tiers: Vec<Value> = catalog["items"]
             .as_array()

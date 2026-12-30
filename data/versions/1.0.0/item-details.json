@@ -611,9 +611,6 @@
     "Bronze Key": {
       "icon": "https://cdn.poe2db.tw/image/Art/2DItems/Currency/Sanctum/SanctumKeyBronze.webp"
     },
-    "Brutus' Brain": {
-      "listed": true
-    },
     "Cadigan's Epiphany": {
       "listed": true,
       "stackSize": [
@@ -653,9 +650,6 @@
         1,
         10
       ]
-    },
-    "Catha's Brilliance": {
-      "listed": true
     },
     "Celestial Alloy": {
       "listed": true,
@@ -1703,13 +1697,6 @@
         10
       ]
     },
-    "Greater Vision Rune": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
     "Greater Ward Rune": {
       "listed": true,
       "stackSize": [
@@ -2433,13 +2420,6 @@
         10
       ]
     },
-    "Lesser Vision Rune": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
     "Lesser Ward Rune": {
       "listed": true,
       "stackSize": [
@@ -2695,34 +2675,6 @@
       ]
     },
     "Omen of Chance": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    "Omen of Chaotic Effectiveness": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    "Omen of Chaotic Monsters": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    "Omen of Chaotic Quantity": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    "Omen of Chaotic Rarity": {
       "listed": true,
       "stackSize": [
         1,
@@ -3311,13 +3263,6 @@
         10
       ]
     },
-    "Perfect Vision Rune": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
-    },
     "Perfect Ward Rune": {
       "listed": true,
       "stackSize": [
@@ -3571,9 +3516,6 @@
         20
       ]
     },
-    "Refutation": {
-      "listed": true
-    },
     "Regal Orb": {
       "listed": true,
       "stackSize": [
@@ -3773,9 +3715,6 @@
     "Sabre": {
       "listed": true,
       "icon": "https://cdn.poe2db.tw/image/Art/2DItems/Weapons/OneHandWeapons/OneHandSwords/Basetypes/1HSword04.webp"
-    },
-    "Sacred Bloom": {
-      "listed": true
     },
     "Sanctuary Sword": {
       "listed": true,
@@ -4640,13 +4579,6 @@
     "Visceral Reliquary Key": {
       "listed": true,
       "icon": "https://cdn.poe2db.tw/image/Art/2DItems/Maps/EaterOfWorldsFoil.webp"
-    },
-    "Vision Rune": {
-      "listed": true,
-      "stackSize": [
-        1,
-        10
-      ]
     },
     "Void Flux": {
       "listed": true,

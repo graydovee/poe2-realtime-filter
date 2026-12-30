@@ -40,8 +40,8 @@ test("未切割宝石按等级拆成独立物品，宝石分组的叫法照物�
   assert.deepEqual(
     Object.fromEntries(["lineage", "skill", "spirit", "support", "runic"].map((key) => [key, count("gems/" + key)])),
     // 未切割精魂宝石从 4 级起才有，和交易所「Uncut Gems」栏里的 20 + 17 + 5 件一致。
-    // 符文技能里除了 23 颗符文技能宝石和 7 颗符文辅助宝石，还有按等级卖的 16 档泰瑟奇术通量。
-    { lineage: 92, skill: 20, spirit: 17, support: 5, runic: 46 },
+    // 符文技能里除了 22 颗符文技能宝石和 7 颗符文辅助宝石，还有按等级卖的 16 档泰瑟奇术通量。
+    { lineage: 90, skill: 20, spirit: 17, support: 5, runic: 45 },
   );
   // 客户端的 Support Gems 类别里是血脉宝石和符文辅助宝石，Skill Gems 类别里是符文技能宝石。
   assert.ok(gems.some((item) => item.categoryPath[1] === "lineage" && item.name === "Atalui's Bloodletting"));
