@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_PROFILE, cleanup, data, generateOnBase, makeRule, ruleBlocks, searchCatalog, snapshot, validateProfile, withPrice } from "./helpers.mjs";
+import { DEFAULT_PROFILE, cleanup, data, dropConditions, generateOnBase, makeRule, ruleBlocks, searchCatalog, snapshot, validateProfile, withPrice } from "./helpers.mjs";
 
 test.after(cleanup);
 
@@ -83,7 +83,8 @@ test("基底、同基底传奇和宝石从目录生成对应游戏条件", () =>
   assert.match(blocks.find((block) => block.includes("rule: gem / Uncut Skill Gem (Level 19)")), /^Show # poe2-filter rule: gem \/ Uncut Skill Gem \(Level 19\)\n\tBaseType == "Uncut Skill Gem"\n\tGemLevel = 19$/);
   assert.match(blocks.find((block) => block.includes("rule: gem / Uncut Support Gem (Level 5)")), /\n\tGemLevel = 5$/);
   assert.match(blocks.find((block) => block.includes("rule: gem / Uncut Spirit Gem (Level 19)")), /\n\tGemLevel = 19$/);
-  assert.match(blocks.find((block) => block.includes("rule: gear")), /ItemLevel >= 80\n\tSockets >= 2\n\tUnidentifiedItemTier >= 4\n\tRarity Rare\n\tIdentified False/);
+  assert.match(blocks.find((block) => block.includes("rule: gear")), /Rarity < Unique\n\tItemLevel >= 80\n\tSockets >= 2\n\tUnidentifiedItemTier >= 4\n\tIdentified False/);
+  assert.doesNotMatch(blocks.find((block) => block.includes("rule: gear")), /\tRarity Rare\b/);
   assert.match(blocks.find((block) => block.includes("rule: unique")), /BaseType == "Omen Crest Shield"\n\tRarity Unique/);
   assert.match(blocks.find((block) => block.includes("rule: ordinary")), /Rarity < Unique/);
 });
@@ -92,5 +93,127 @@ test("无法识别的掉落条件被拒绝", () => {
   assert.throws(
     () => profile(rule("unknown", ["uncut-skill-gem-1"], { unknownField: { enabled: true, bounds: [{ op: "=", value: 1 }] } })),
     /无法识别的掉落条件/,
+  );
+});
+
+test("未鉴定阶级默认同时匹配魔法与稀有装备，并允许显式限定魔法或稀有", () => {
+  const mace = "base:tawhoan-greatclub";
+  const both = profile(rule("tier-any", [mace], { unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] } }));
+  const bothBlock = ruleBlocks(generate(both).filterFile)[0];
+  assert.match(bothBlock, /BaseType == "Tawhoan Greatclub"\n\tRarity < Unique\n\tUnidentifiedItemTier >= 2\n\tIdentified False/);
+  assert.doesNotMatch(bothBlock, /\tRarity Rare\b/);
+
+  const magic = profile(rule("tier-magic", [mace], {
+    rarity: { enabled: true, value: "Magic" },
+    unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 3 }] },
+  }));
+  assert.match(ruleBlocks(generate(magic).filterFile)[0], /UnidentifiedItemTier >= 3\n\tRarity Magic\n\tIdentified False/);
+
+  const rare = profile(rule("tier-rare", [mace], {
+    rarity: { enabled: true, value: "Rare" },
+    unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] },
+  }));
+  assert.match(ruleBlocks(generate(rare).filterFile)[0], /UnidentifiedItemTier >= 2\n\tRarity Rare\n\tIdentified False/);
+
+  assert.throws(
+    () => profile(rule("tier-normal", [mace], {
+      rarity: { enabled: true, value: "Normal" },
+      unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] },
+    })),
+    /未鉴定阶级适用于魔法或稀有装备/,
+  );
+});
+
+test("稀有度支持多选输出且鉴定状态支持传奇与装备过滤", () => {
+  const mace = "base:tawhoan-greatclub";
+  const unique = "unique:omen-crest-shield";
+
+  // 魔法 + 稀有单条规则输出 Rarity Magic Rare。
+  const multi = profile(rule("magic-rare", [mace], {
+    rarity: { enabled: true, values: ["Rare", "Magic"] },
+    unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] },
+  }));
+  assert.match(ruleBlocks(generate(multi).filterFile)[0], /UnidentifiedItemTier >= 2\n\tRarity Magic Rare\n\tIdentified False/);
+
+  // 传奇支持独立的鉴定状态过滤（未鉴定 / 已鉴定共存不互相覆盖）。
+  const unidUnique = rule("unid-unique", [unique], { identified: { enabled: true, value: false } });
+  const idUnique = rule("id-unique", [unique], { identified: { enabled: true, value: true } });
+  const uniqueBundle = generate(profile(unidUnique, idUnique));
+  assert.equal(uniqueBundle.safetyReport.coveredRules.length, 0);
+  const uBlocks = ruleBlocks(uniqueBundle.filterFile);
+  assert.match(uBlocks[0], /Rarity Unique\n\tIdentified False/);
+  assert.match(uBlocks[1], /Rarity Unique\n\tIdentified True/);
+
+  // 覆盖检测：Rarity Magic Rare 覆盖单选 Magic，但不覆盖 Normal。
+  const coverTest = generate(profile(
+    rule("outer", [mace], { rarity: { enabled: true, values: ["Magic", "Rare"] } }),
+    rule("inner-magic", [mace], { rarity: { enabled: true, value: "Magic" } }),
+    rule("inner-normal", [mace], { rarity: { enabled: true, value: "Normal" } }),
+  ));
+  assert.deepEqual(coverTest.safetyReport.coveredRules, [{ ruleId: "inner-magic", ruleName: "inner-magic" }]);
+
+  // 未鉴定阶级与「已鉴定」冲突应被校验拒绝。
+  assert.throws(
+    () => profile(rule("tier-id", [mace], {
+      identified: { enabled: true, value: true },
+      unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] },
+    })),
+    /未鉴定阶级仅适用于未鉴定装备/,
+  );
+
+  // 普通物品没有鉴定状态；通货等可堆叠物品不支持鉴定状态。
+  assert.throws(
+    () => profile(rule("normal-unid", [mace], {
+      rarity: { enabled: true, value: "Normal" },
+      identified: { enabled: true, value: false },
+    })),
+    /鉴定状态不适用于普通物品/,
+  );
+  assert.throws(
+    () => profile(rule("normal-id", [mace], {
+      rarity: { enabled: true, value: "Normal" },
+      identified: { enabled: true, value: true },
+    })),
+    /鉴定状态不适用于普通物品/,
+  );
+  assert.throws(
+    () => profile(rule("currency-id", ["divine-orb"], {
+      identified: { enabled: true, value: false },
+    })),
+    /鉴定状态不适用于 Divine Orb/,
+  );
+
+  // 单选数组规范化回 value 以兼容旧版分享码；非连续多选（Normal + Rare）覆盖检测正确。
+  const normalizedSingle = profile(rule("norm-single", [mace], {
+    rarity: { enabled: true, values: ["Magic"] },
+  }));
+  assert.deepEqual(normalizedSingle.rules[0].target.dropConditions.rarity, { enabled: true, value: "Magic" });
+
+  const nonContiguous = generate(profile(
+    rule("outer-nr", [mace], { rarity: { enabled: true, values: ["Rare", "Normal"] } }),
+    rule("inner-magic", [mace], { rarity: { enabled: true, value: "Magic" } }),
+    rule("inner-rare", [mace], { rarity: { enabled: true, value: "Rare" } }),
+  ));
+  assert.deepEqual(nonContiguous.safetyReport.coveredRules, [{ ruleId: "inner-rare", ruleName: "inner-rare" }]);
+
+  // 规则摘要：启用未鉴定阶级时不重复显示「未鉴定」，单独启用鉴定状态时正常显示。
+  assert.deepEqual(
+    dropConditions.summarizeDrop({
+      unidentifiedTier: { enabled: true, bounds: [{ op: ">=", value: 2 }] },
+      identified: { enabled: true, value: false },
+    }),
+    ["未鉴定阶级 >= 2"],
+  );
+  assert.deepEqual(
+    dropConditions.summarizeDrop({
+      identified: { enabled: true, value: false },
+    }),
+    ["未鉴定"],
+  );
+  assert.deepEqual(
+    dropConditions.summarizeDrop({
+      rarity: { enabled: true, values: ["Magic", "Rare"] },
+    }),
+    ["魔法 / 稀有"],
   );
 });

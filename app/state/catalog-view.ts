@@ -35,6 +35,9 @@ export type EditorRuleView = {
   };
   resolvedItemIds: string[];
   supportedDropFields: DropField[];
+  allowedRarities?: ItemRarity[];
+  supportsIdentified?: boolean;
+  supportsUnidentifiedTier?: boolean;
   dropIssue?: string;
   priceBoundsValid: boolean;
 };

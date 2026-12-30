@@ -2,7 +2,7 @@ import { hiddenByOverlays, inspectBaseStyles } from "./baseline-effects";
 import { applyOverlays, overlayWarnings, resolveOverlays, type OverlayState } from "./base-overlays";
 import { FALLBACK_SNAPSHOT, getCatalog, marketItemId, type CatalogBundle, type ClassMatch } from "./data";
 import { CURRENT_GAME_VERSION, VERSION_META, profileGameVersion } from "./versions";
-import { DROP_KEYS, dropInterval, dropLines, rarityInterval, type Interval } from "./drop-conditions";
+import { DROP_KEYS, dropInterval, dropLines, effectiveIdentified, rarityInterval, rarityMask, selectedRarities, type Interval } from "./drop-conditions";
 import { parseFilterBlocks, soundLine, tokenize, type FilterBlock, type ParsedFilter } from "./filter-blocks";
 import { FILTER_ENGINE_TEXT as T } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
@@ -86,7 +86,7 @@ function effectLines(rule: FilterRule, distinguishCustom: boolean): string[] {
 function ruleBlock(rule: FilterRule, item: ItemDefinition, actions: string[]): string {
   const head = (rule.hidden ? "Hide" : "Show") + " # poe2-filter rule: " + rule.id + " / " + item.name;
   const drop = rule.target.dropConditions;
-  return [head, ...matcherLines(item, !(drop?.rarity?.enabled || drop?.unidentifiedTier?.enabled)), ...dropLines(drop), ...actions, ...(rule.continue ? ["\tContinue"] : [])].join("\n");
+  return [head, ...matcherLines(item, !drop?.rarity?.enabled), ...dropLines(drop), ...actions, ...(rule.continue ? ["\tContinue"] : [])].join("\n");
 }
 
 function encloses(outer: Interval, inner: Interval): boolean {
@@ -98,9 +98,12 @@ type Candidate = { rule: FilterRule; item: ItemDefinition };
 /** 规则之间和跳过物品之间按它比较是不是同一件物品：逐件物品的基底。 */
 const matchKey = (item: ItemDefinition) => item.matcher.baseType;
 
-function candidateRarity({ item, rule }: Candidate): Interval {
+function candidateRarityMask({ item, rule }: Candidate): number {
   const drop = rule.target.dropConditions;
-  return rarityInterval(item, drop?.rarity?.enabled ? drop.rarity.value : drop?.unidentifiedTier?.enabled ? "Rare" : undefined);
+  if (drop?.rarity?.enabled) return rarityMask(item, selectedRarities(drop.rarity));
+  const mask = rarityMask(item);
+  if (drop?.unidentifiedTier?.enabled) return mask & ((1 << 1) | (1 << 2));
+  return mask;
 }
 
 function covers(earlier: Candidate, current: Candidate, classOfItem: Map<string, ClassMatch>): boolean {
@@ -118,7 +121,12 @@ function covers(earlier: Candidate, current: Candidate, classOfItem: Map<string,
   const outerClass = outer.class ?? classOfItem.get(earlier.item.id)?.item.matcher.class;
   const innerClass = inner.class ?? classOfItem.get(current.item.id)?.item.matcher.class;
   if (outerClass && outerClass !== innerClass) return false;
-  if (!encloses(candidateRarity(earlier), candidateRarity(current))) return false;
+  const outerRarity = candidateRarityMask(earlier);
+  const innerRarity = candidateRarityMask(current);
+  if ((innerRarity & ~outerRarity) !== 0) return false;
+  const outerId = effectiveIdentified(earlier.rule.target.dropConditions);
+  const innerId = effectiveIdentified(current.rule.target.dropConditions);
+  if (outerId !== undefined && outerId !== innerId) return false;
   return DROP_KEYS.every((field) => {
     const previous = earlier.rule.target.dropConditions?.[field];
     if (!previous?.enabled) return true;

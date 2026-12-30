@@ -47,10 +47,11 @@
 
 可用 `dropConditions` 字段：
 - `itemLevel`：`{ "enabled": true, "bounds": [{ "op": ">=", "value": 81 }] }`，`op` 取 `>=`、`>`、`=`、`<`、`<=`
-- `unidentifiedTier`：非传奇装备（不含珠宝/圣物），同 `bounds` 结构
+- `unidentifiedTier`：未鉴定非传奇装备（不含珠宝/圣物），同 `bounds` 结构；启用时隐式限定为未鉴定魔法/稀有装备
+- `identified`：`{ "enabled": true, "value": false | true }`（`false` 未鉴定、`true` 已鉴定，适用于装备、传奇、换界石、碑牌等；与 `unidentifiedTier` 互斥当 `value: true`）
 - `sockets`：带孔装备，同 `bounds` 结构
 - `stackSize`：可堆叠物品（金币、通货等），同 `bounds` 结构
-- `rarity`：`{ "enabled": true, "value": "Normal" | "Magic" | "Rare" | "Unique" }`
+- `rarity`：单选 `{ "enabled": true, "value": "Normal" | "Magic" | "Rare" | "Unique" }` 或多选 `{ "enabled": true, "values": ["Magic", "Rare"] }`
 
 ## 3. 固定特效 `effects` 格式
 

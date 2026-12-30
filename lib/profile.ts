@@ -3,8 +3,9 @@ import { getCatalog, isSupportedGameVersion, legacyEffectItemId, profileGameVers
 import { DEFAULT_PROFILE } from "./default-profile";
 import { PROFILE_VALIDATION_ERRORS as E } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
+import { RARITIES, selectedRarities } from "./drop-conditions";
 import { normalizeRuleTargetSelection } from "./rule-target";
-import type { BaseOverlay, FilterProfile, FilterRule, PresetSound, PriceCurrency, PricePoint, PriceRange, RuleTarget, UnifiedSoundEntry, UnifiedSoundSettings } from "./types";
+import type { BaseOverlay, DropConditions, FilterProfile, FilterRule, PresetSound, PriceCurrency, PricePoint, PriceRange, RuleTarget, UnifiedSoundEntry, UnifiedSoundSettings } from "./types";
 
 const legacyEffectSnapshots = new Map(rulesData.rules.map((rule) => [rule.id, rule]));
 
@@ -65,6 +66,24 @@ function normalizeCustomSound(sound?: PresetSound): PresetSound | undefined {
     return copy;
   }
   return sound;
+}
+
+function normalizeDropConditions(drop?: DropConditions): DropConditions | undefined {
+  if (!drop || typeof drop !== "object" || Array.isArray(drop)) return drop;
+  const rarity = drop.rarity;
+  if (!rarity || typeof rarity !== "object" || Array.isArray(rarity)) return drop;
+  const rawList = rarity.values !== undefined
+    ? rarity.values
+    : rarity.value !== undefined
+      ? [rarity.value]
+      : [];
+  if (!Array.isArray(rawList) || rawList.some((entry) => !RARITIES.includes(entry))) return drop;
+  const rarities = selectedRarities(rarity);
+  if (!rarities.length) return drop;
+  const normalizedRarity = rarities.length === 1
+    ? { enabled: rarity.enabled, value: rarities[0] }
+    : { enabled: rarity.enabled, values: rarities };
+  return { ...drop, rarity: normalizedRarity };
 }
 
 /** 检查本地方案的规则列表和格式版本，补齐默认字段，统一赛季名，去掉物品目录里已经没有的物品。 */
@@ -133,7 +152,7 @@ export function normalizeProfile(input: unknown, uiLocale: UiLocale = DEFAULT_UI
       itemIds: items(rawTarget?.itemIds),
       ...(rawCategoryPaths !== undefined ? { categoryPaths: rawCategoryPaths } : {}),
       ...(rawExcludedItemIds !== undefined ? { excludedItemIds: rawExcludedItemIds } : {}),
-      ...(rawTarget?.dropConditions !== undefined ? { dropConditions: rawTarget.dropConditions } : {}),
+      ...(rawTarget?.dropConditions !== undefined ? { dropConditions: normalizeDropConditions(rawTarget.dropConditions) } : {}),
       ...(rawTarget?.range ? { range: normalizeRange(rawTarget.range) } : {}),
       ...(rawTarget?.itemEnabled === false ? { itemEnabled: false } : {}),
       ...(rawTarget?.priceEnabled === false ? { priceEnabled: false } : {}),

@@ -6,7 +6,7 @@ import { blockKey, conditionLineIssue } from "./base-overlays";
 import { canFollowBaselineItem } from "./baseline-effects";
 import { buildCatalogTree, catalogIcons, groupName, groupOrder, itemLabel, searchCatalog, type CatalogNode } from "./catalog";
 import { getCatalog, marketItemId, profileGameVersion, type CatalogBundle } from "./data";
-import { DROP_KEYS, dropConditionsIssue, summarizeDrop, supportsDropField } from "./drop-conditions";
+import { DROP_KEYS, RARITIES, dropConditionsIssue, rarityMask, summarizeDrop, supportsDropField, supportsIdentified } from "./drop-conditions";
 import { DEFAULT_UI_LOCALE, isUiLocale, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
 import { expandCategoryPaths, expandRuleCategories, regexBuild } from "./ai-engine";
 import { PRICE_UNITS, PRICE_UNIT_ITEMS, formatPrice, formatUnit, getPriceUnitFallback, getPriceUnitName, itemPrice, marketSource, toExalted } from "./pricing";
@@ -50,6 +50,7 @@ import type {
   FilterProfile,
   FilterRule,
   GameServer,
+  ItemRarity,
   Locale,
   MarketSnapshot,
   PriceCurrency,
@@ -591,6 +592,9 @@ export type EditorRuleView = {
   targetSummary: RuleTargetSummary;
   resolvedItemIds: string[];
   supportedDropFields: DropField[];
+  allowedRarities: ItemRarity[];
+  supportsIdentified: boolean;
+  supportsUnidentifiedTier: boolean;
   dropIssue?: string;
   priceBoundsValid: boolean;
 };
@@ -624,6 +628,13 @@ export function editorSnapshot(input: {
         selectedItems.length === 0 ||
         selectedItems.some((item) => supportsDropField(item, field, catalog.equipmentClasses)),
     );
+    const allowedRarities: ItemRarity[] = selectedItems.length === 0
+      ? [...RARITIES]
+      : RARITIES.filter((_, idx) => selectedItems.some((item) => (rarityMask(item) & (1 << idx)) !== 0));
+    const canIdentify = selectedItems.length === 0
+      || selectedItems.every((item) => supportsIdentified(item, catalog.equipmentClasses));
+    const canUnidentifiedTier = selectedItems.length === 0
+      || selectedItems.every((item) => supportsDropField(item, "unidentifiedTier", catalog.equipmentClasses));
     const dropIssue = dropConditionsIssue(rule, catalog.version, uiLocale);
     let priceBoundsValid = true;
     const range = rule.target.range;
@@ -637,6 +648,9 @@ export function editorSnapshot(input: {
       targetSummary,
       resolvedItemIds,
       supportedDropFields,
+      allowedRarities,
+      supportsIdentified: canIdentify,
+      supportsUnidentifiedTier: canUnidentifiedTier,
       ...(dropIssue ? { dropIssue } : {}),
       priceBoundsValid,
     };

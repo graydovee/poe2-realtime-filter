@@ -4,7 +4,7 @@ import { CLASS_MATCH_BY_ID, FILTER_ITEMS_BY_ID, ITEM_CATALOG, PICKER_ITEMS, UNIQ
 import { DEFAULT_PROFILE } from "./default-profile";
 import { AI_ENGINE_TEXT as T } from "./i18n/domain";
 import { DEFAULT_UI_LOCALE, isUiLocale, uiLocaleToCatalogLocale, type UiLocale } from "./i18n/locale";
-import { DROP_KEYS, rarityInterval, supportsDropField } from "./drop-conditions";
+import { DROP_KEYS, rarityMask, selectedRarities, supportsDropField, supportsIdentified } from "./drop-conditions";
 import { displayPrice, itemPrice, marketSource, toDivines, toExalted } from "./pricing";
 import { normalizeRuleTargetSelection } from "./rule-target";
 import { restoreConditions, type StoredConditions } from "./saved-conditions";
@@ -373,8 +373,10 @@ function itemsForCategoryPath(rawPath: string, league?: string): ItemDefinition[
 function compatibleWithDrop(item: ItemDefinition, drop: DropConditions | undefined, equipmentClasses?: ReadonlySet<number>): boolean {
   if (!drop || typeof drop !== "object") return true;
   if (drop.rarity?.enabled) {
-    const [lo, hi] = rarityInterval(item, drop.rarity.value);
-    if (lo > hi) return false;
+    if (rarityMask(item, selectedRarities(drop.rarity)) === 0) return false;
+  }
+  if (drop.identified?.enabled) {
+    if (!supportsIdentified(item, equipmentClasses)) return false;
   }
   for (const field of DROP_KEYS) {
     if (drop[field]?.enabled && !supportsDropField(item, field, equipmentClasses)) return false;
