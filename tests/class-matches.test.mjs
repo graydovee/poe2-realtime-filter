@@ -54,9 +54,9 @@ test("登记表里的每条整类匹配，成员是它那个类别的逐件物�
     "class-omen", "class-pinnacle-keys", "class-quest-items", "class-skill-gems", "class-support-gems", "class-vault-keys", "class-waystones", "class-wombgifts",
   ]);
   // 预兆的类别里也有探险的五个传说（Vorana's Saga 这些），它们在客户端里的类别同样是 Omen。
-  assert.equal(memberIds("class-omen").length, 42);
-  assert.equal(memberIds("class-skill-gems").length, 23);
-  assert.equal(memberIds("class-support-gems").length, 99);
+  assert.equal(memberIds("class-omen").length, 38);
+  assert.equal(memberIds("class-skill-gems").length, 22);
+  assert.equal(memberIds("class-support-gems").length, 97);
   // 换界石每一阶是一件物品，16 阶合起来是 Waystones 这一个类别。
   assert.deepEqual(memberIds("class-waystones").map(leafOf), Array(16).fill("endgame/waystones"));
   // 一个类别的物品可以分布在几个分类里：预兆分在四个玩法下，头盔的普通基底按属性分成七个；1.0.0 盾牌拆成三类。
@@ -175,7 +175,7 @@ test("全选一个类别时输出一条整类块", () => {
   const output = generateOnBase(build([itemRule("omens", omenIds())]), null, snapshot);
   // 注释和逐件块一样用条目自己的名字，不另加「整类」标记。
   assert.deepEqual(ruleBlocks(output.filterFile), ['Show # poe2-filter rule: omens / Omen\n\tClass == "Omen"']);
-  assert.equal(output.appliedRules[0].itemCount, 42);
+  assert.equal(output.appliedRules[0].itemCount, 38);
   assert.equal(output.safetyReport.ambiguousItems, 0);
   assert.ok(!output.safetyReport.warnings.some((line) => line.includes("歧义")), output.safetyReport.warnings.join(" / "));
   // 预兆分散在四个玩法的叶子下：只全选其中一个叶子，或者全选「祭祀」，都还不是整个类别，按逐件输出。
@@ -202,11 +202,11 @@ test("少选一件、或者这一类里有物品被跳过时，按逐件输出",
   const ids = omenIds();
   const partial = generateOnBase(build([itemRule("omens", ids.slice(1))]), null, snapshot).filterFile;
   assert.equal(classLines(partial).length, 0);
-  assert.equal(ruleBlocks(partial).length, 41);
+  assert.equal(ruleBlocks(partial).length, 37);
   // 跳过物品只在有基础过滤器时生效，所以这里带着基础过滤器生成。
   const skipped = engine.generateFilter(build([itemRule("omens", ids)], [ids[0]]), snapshot).filterFile;
   assert.equal(classLines(skipped).length, 0);
-  assert.equal(ruleBlocks(skipped).length, 41);
+  assert.equal(ruleBlocks(skipped).length, 37);
 });
 
 test("装备按普通基底和传奇分别整类，各带稀有度条件", () => {

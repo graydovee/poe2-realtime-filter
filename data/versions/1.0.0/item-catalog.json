@@ -3517,28 +3517,6 @@
       ]
     },
     {
-      "id": "brutus-brain",
-      "name": "Brutus' Brain",
-      "localeNames": {
-        "cn": "布鲁特斯之脑",
-        "tw": "布魯特斯的腦",
-        "us": "Brutus' Brain"
-      },
-      "category": "base",
-      "baseType": "Brutus' Brain",
-      "marketKey": "Brutus' Brain",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Brutus' Brain"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gems",
-        "lineage"
-      ]
-    },
-    {
       "id": "buckled-wraps",
       "name": "Buckled Wraps",
       "localeNames": {
@@ -3898,28 +3876,6 @@
       "categoryPath": [
         "runes",
         "idols"
-      ]
-    },
-    {
-      "id": "catha-s-brilliance",
-      "name": "Catha's Brilliance",
-      "localeNames": {
-        "cn": "卡莎的光辉",
-        "tw": "凱莎的輝煌",
-        "us": "Catha's Brilliance"
-      },
-      "category": "base",
-      "baseType": "Catha's Brilliance",
-      "marketKey": "Catha's Brilliance",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Catha's Brilliance"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gems",
-        "lineage"
       ]
     },
     {
@@ -10840,28 +10796,6 @@
       ]
     },
     {
-      "id": "greater-vision-rune",
-      "name": "Greater Vision Rune",
-      "localeNames": {
-        "cn": "高级幻象符文",
-        "tw": "高階遠見符文",
-        "us": "Greater Vision Rune"
-      },
-      "category": "rune",
-      "baseType": "Greater Vision Rune",
-      "marketKey": "Greater Vision Rune",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Greater Vision Rune"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "runes",
-        "normal"
-      ]
-    },
-    {
       "id": "greater-ward-rune",
       "name": "Greater Ward Rune",
       "localeNames": {
@@ -14841,28 +14775,6 @@
       ]
     },
     {
-      "id": "lesser-vision-rune",
-      "name": "Lesser Vision Rune",
-      "localeNames": {
-        "cn": "次级幻象符文",
-        "tw": "低階遠見符文",
-        "us": "Lesser Vision Rune"
-      },
-      "category": "rune",
-      "baseType": "Lesser Vision Rune",
-      "marketKey": "Lesser Vision Rune",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Lesser Vision Rune"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "runes",
-        "normal"
-      ]
-    },
-    {
       "id": "lesser-ward-rune",
       "name": "Lesser Ward Rune",
       "localeNames": {
@@ -16526,98 +16438,6 @@
         "gameplay",
         "ritual",
         "equipment-omens"
-      ]
-    },
-    {
-      "id": "omen-of-chaotic-effectiveness",
-      "name": "Omen of Chaotic Effectiveness",
-      "localeNames": {
-        "cn": "混沌效能预兆",
-        "tw": "混沌效用之兆",
-        "us": "Omen of Chaotic Effectiveness"
-      },
-      "category": "currency",
-      "baseType": "Omen of Chaotic Effectiveness",
-      "marketKey": "Omen of Chaotic Effectiveness",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Omen of Chaotic Effectiveness"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "ritual",
-        "map-omens"
-      ]
-    },
-    {
-      "id": "omen-of-chaotic-monsters",
-      "name": "Omen of Chaotic Monsters",
-      "localeNames": {
-        "cn": "混沌怪物预兆",
-        "tw": "混沌怪物之兆",
-        "us": "Omen of Chaotic Monsters"
-      },
-      "category": "currency",
-      "baseType": "Omen of Chaotic Monsters",
-      "marketKey": "Omen of Chaotic Monsters",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Omen of Chaotic Monsters"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "ritual",
-        "map-omens"
-      ]
-    },
-    {
-      "id": "omen-of-chaotic-quantity",
-      "name": "Omen of Chaotic Quantity",
-      "localeNames": {
-        "cn": "混沌数量预兆",
-        "tw": "混沌數量之兆",
-        "us": "Omen of Chaotic Quantity"
-      },
-      "category": "currency",
-      "baseType": "Omen of Chaotic Quantity",
-      "marketKey": "Omen of Chaotic Quantity",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Omen of Chaotic Quantity"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "ritual",
-        "map-omens"
-      ]
-    },
-    {
-      "id": "omen-of-chaotic-rarity",
-      "name": "Omen of Chaotic Rarity",
-      "localeNames": {
-        "cn": "混沌稀有预兆",
-        "tw": "混沌稀有度之兆",
-        "us": "Omen of Chaotic Rarity"
-      },
-      "category": "currency",
-      "baseType": "Omen of Chaotic Rarity",
-      "marketKey": "Omen of Chaotic Rarity",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Omen of Chaotic Rarity"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "ritual",
-        "map-omens"
       ]
     },
     {
@@ -18984,28 +18804,6 @@
       ]
     },
     {
-      "id": "perfect-vision-rune",
-      "name": "Perfect Vision Rune",
-      "localeNames": {
-        "cn": "完美幻象符文",
-        "tw": "完美遠見符文",
-        "us": "Perfect Vision Rune"
-      },
-      "category": "rune",
-      "baseType": "Perfect Vision Rune",
-      "marketKey": "Perfect Vision Rune",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Perfect Vision Rune"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "runes",
-        "perfect"
-      ]
-    },
-    {
       "id": "perfect-ward-rune",
       "name": "Perfect Ward Rune",
       "localeNames": {
@@ -20558,28 +20356,6 @@
       ]
     },
     {
-      "id": "refutation",
-      "name": "Refutation",
-      "localeNames": {
-        "cn": "反制",
-        "tw": "駁斥",
-        "us": "Refutation"
-      },
-      "category": "base",
-      "baseType": "Refutation",
-      "marketKey": "Refutation",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Refutation"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gems",
-        "runic"
-      ]
-    },
-    {
       "id": "regal-orb",
       "name": "Regal Orb",
       "localeNames": {
@@ -21769,29 +21545,6 @@
         "equipment",
         "body-armour",
         "int"
-      ]
-    },
-    {
-      "id": "sacred-bloom",
-      "name": "Sacred Bloom",
-      "localeNames": {
-        "cn": "神圣之花",
-        "tw": "聖綻之花",
-        "us": "Sacred Bloom"
-      },
-      "category": "base",
-      "baseType": "Sacred Bloom",
-      "marketKey": "Sacred Bloom",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Sacred Bloom"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "gameplay",
-        "ritual",
-        "fragments"
       ]
     },
     {
@@ -24614,29 +24367,6 @@
       "categoryPath": [
         "runes",
         "normal"
-      ]
-    },
-    {
-      "id": "stout-crossbow",
-      "name": "Stout Crossbow",
-      "localeNames": {
-        "cn": "粗壮战弩",
-        "tw": "牢固十字弓",
-        "us": "Stout Crossbow"
-      },
-      "category": "base",
-      "baseType": "Stout Crossbow",
-      "marketKey": "Stout Crossbow",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Stout Crossbow"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "equipment",
-        "two-hand",
-        "crossbows"
       ]
     },
     {
@@ -29410,28 +29140,6 @@
         "equipment",
         "off-hand",
         "quivers"
-      ]
-    },
-    {
-      "id": "vision-rune",
-      "name": "Vision Rune",
-      "localeNames": {
-        "cn": "幻象符文",
-        "tw": "遠見符文",
-        "us": "Vision Rune"
-      },
-      "category": "rune",
-      "baseType": "Vision Rune",
-      "marketKey": "Vision Rune",
-      "known": true,
-      "priceable": true,
-      "matcher": {
-        "baseType": "Vision Rune"
-      },
-      "ambiguous": false,
-      "categoryPath": [
-        "runes",
-        "normal"
       ]
     },
     {

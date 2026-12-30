@@ -3054,13 +3054,6 @@
     {
       "category": "two_hand_weapons",
       "subcategory": "crossbows",
-      "name": "Stout Crossbow",
-      "cn": "粗壮战弩",
-      "tw": "牢固十字弓"
-    },
-    {
-      "category": "two_hand_weapons",
-      "subcategory": "crossbows",
       "name": "Trarthan Cannon",
       "cn": "特拉珊火炮",
       "tw": "特拉特斯巨砲"
@@ -6348,13 +6341,6 @@
     {
       "category": "skills_gem",
       "subcategory": "lineage_gem",
-      "name": "Catha's Brilliance",
-      "cn": "卡莎的光辉",
-      "tw": "凱莎的輝煌"
-    },
-    {
-      "category": "skills_gem",
-      "subcategory": "lineage_gem",
       "name": "Esh's Prowess",
       "cn": "艾许的骁勇",
       "tw": "艾許的威能"
@@ -6442,13 +6428,6 @@
       "name": "Doedre's Undoing",
       "cn": "德瑞的毁灭",
       "tw": "德瑞的毀滅"
-    },
-    {
-      "category": "skills_gem",
-      "subcategory": "lineage_gem",
-      "name": "Brutus' Brain",
-      "cn": "布鲁特斯之脑",
-      "tw": "布魯特斯的腦"
     },
     {
       "category": "skills_gem",
@@ -7407,31 +7386,9 @@
     {
       "category": "ritual",
       "subcategory": "map_omens",
-      "name": "Omen of Chaotic Quantity",
-      "cn": "混沌数量预兆",
-      "tw": "混沌數量之兆",
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    {
-      "category": "ritual",
-      "subcategory": "map_omens",
       "name": "Omen of Reinforcements",
       "cn": "增援预兆",
       "tw": "增援之兆",
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    {
-      "category": "ritual",
-      "subcategory": "map_omens",
-      "name": "Omen of Chaotic Rarity",
-      "cn": "混沌稀有预兆",
-      "tw": "混沌稀有度之兆",
       "stackSize": [
         1,
         10
@@ -7451,31 +7408,9 @@
     {
       "category": "ritual",
       "subcategory": "map_omens",
-      "name": "Omen of Chaotic Monsters",
-      "cn": "混沌怪物预兆",
-      "tw": "混沌怪物之兆",
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    {
-      "category": "ritual",
-      "subcategory": "map_omens",
       "name": "Omen of Resurgence",
       "cn": "复苏预兆",
       "tw": "復興之兆",
-      "stackSize": [
-        1,
-        10
-      ]
-    },
-    {
-      "category": "ritual",
-      "subcategory": "map_omens",
-      "name": "Omen of Chaotic Effectiveness",
-      "cn": "混沌效能预兆",
-      "tw": "混沌效用之兆",
       "stackSize": [
         1,
         10
@@ -8279,13 +8214,6 @@
     {
       "category": "runes",
       "subcategory": "normal_runes",
-      "name": "Vision Rune",
-      "cn": "幻象符文",
-      "tw": "遠見符文"
-    },
-    {
-      "category": "runes",
-      "subcategory": "normal_runes",
       "name": "Tempered Rune",
       "cn": "淬炼符文",
       "tw": "鍛煉符文"
@@ -8391,13 +8319,6 @@
       "name": "Lesser Ward Rune",
       "cn": "次级结界符文",
       "tw": "低階保護符文"
-    },
-    {
-      "category": "runes",
-      "subcategory": "normal_runes",
-      "name": "Lesser Vision Rune",
-      "cn": "次级幻象符文",
-      "tw": "低階遠見符文"
     },
     {
       "category": "runes",
@@ -8686,13 +8607,6 @@
     {
       "category": "runes",
       "subcategory": "perfect_runes",
-      "name": "Perfect Vision Rune",
-      "cn": "完美幻象符文",
-      "tw": "完美遠見符文"
-    },
-    {
-      "category": "runes",
-      "subcategory": "perfect_runes",
       "name": "Perfect Storm Rune",
       "cn": "完美风暴符文",
       "tw": "完美暴風符文"
@@ -8791,13 +8705,6 @@
       "name": "Greater Ward Rune",
       "cn": "高级结界符文",
       "tw": "高階保護符文"
-    },
-    {
-      "category": "runes",
-      "subcategory": "normal_runes",
-      "name": "Greater Vision Rune",
-      "cn": "高级幻象符文",
-      "tw": "高階遠見符文"
     },
     {
       "category": "runes",
@@ -8928,13 +8835,6 @@
       "name": "Remnants of Kalguur",
       "cn": "卡爾葛之痕",
       "tw": "卡爾葛之痕"
-    },
-    {
-      "category": "skills_gem",
-      "subcategory": "runic_skills",
-      "name": "Refutation",
-      "cn": "駁斥",
-      "tw": "駁斥"
     },
     {
       "category": "skills_gem",
@@ -13200,15 +13100,6 @@
     {
       "category": "unique_equipment",
       "subcategory": "unique_gloves",
-      "name": "Aerisvane's Wings",
-      "cn": "艾瑞斯维恩之翼",
-      "tw": "艾瑞斯凡恩之翼",
-      "unique": true,
-      "base": "Burnished Gauntlets"
-    },
-    {
-      "category": "unique_equipment",
-      "subcategory": "unique_gloves",
       "name": "Valako's Vice",
       "cn": "瓦拉库的离奇",
       "tw": "瓦拉庫之惡",
@@ -16354,13 +16245,6 @@
       "name": "Soul Core of Vizoma",
       "cn": "威索瑪靈魂核心",
       "tw": "威索瑪靈魂核心"
-    },
-    {
-      "category": "ritual",
-      "subcategory": "ritual_fragments",
-      "name": "Sacred Bloom",
-      "cn": "聖綻之花",
-      "tw": "聖綻之花"
     },
     {
       "category": "one_hand_weapons",
