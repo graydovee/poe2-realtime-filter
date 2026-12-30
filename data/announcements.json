@@ -1,6 +1,101 @@
 {
   "announcements": [
     {
+      "id": "release-0.8.1",
+      "enabled": true,
+      "category": "version",
+      "badge": {
+        "zh-CN": "版本更新",
+        "zh-TW": "版本更新",
+        "en-US": "Release"
+      },
+      "version": "0.8.1",
+      "publishedAt": "2026-12-31",
+      "title": {
+        "zh-CN": "客户端 v0.8.1 更新：稀有度多选、鉴定状态联动与 1.0.0 目录清理",
+        "zh-TW": "用戶端 v0.8.1 更新：稀有度多選、鑑定狀態聯動與 1.0.0 目錄清理",
+        "en-US": "Client v0.8.1: Multi-Select Rarity, Identified State Linkage & 1.0.0 Catalog Cleanup"
+      },
+      "summary": {
+        "zh-CN": "掉落条件新增稀有度多选与独立「鉴定状态」筛选，并与「未鉴定阶级」实现双向联动，完整支持魔法与稀有装备的未鉴定阶级过滤；清理 PoE2 1.0.0 中已移除获取途径的 13 件物品及传奇旧名残留，并修复规则列表副标题刷新。",
+        "zh-TW": "掉落條件新增稀有度多選與獨立「鑑定狀態」篩選，並與「未鑑定階級」實現雙向聯動，完整支援魔法與稀有裝備的未鑑定階級過濾；清理 PoE2 1.0.0 中已移除取得途徑的 13 件物品及傳奇舊名殘留，並修復規則清單副標題重新整理。",
+        "en-US": "Added multi-select rarity and an independent Identified State drop condition linked bidirectionally with Unidentified Item Tier (supporting both Magic and Rare gear); retired 13 items removed in PoE2 1.0.0 along with a stale unique alias, and made sidebar rule summaries update reactively."
+      },
+      "sections": [
+        {
+          "title": {
+            "zh-CN": "新功能",
+            "zh-TW": "新功能",
+            "en-US": "New Features"
+          },
+          "items": [
+            {
+              "label": {
+                "zh-CN": "稀有度多选与鉴定状态条件",
+                "zh-TW": "稀有度多選與鑑定狀態條件",
+                "en-US": "Multi-Select Rarity & Identified State Condition"
+              },
+              "text": {
+                "zh-CN": "规则掉落条件支持同时多选多个稀有度（例如魔法与稀有，生成原生 Rarity Magic Rare），并新增独立「鉴定状态」筛选（不限 / 未鉴定 / 已鉴定），适用于装备、传奇、换界石、碑牌、巨灵之币、最后通牒铭文与先祖日志，方便区分未鉴定传奇与已鉴定装备。",
+                "zh-TW": "規則掉落條件支援同時多選多個稀有度（例如魔法與稀有，生成原生 Rarity Magic Rare），並新增獨立「鑑定狀態」篩選（不限 / 未鑑定 / 已鑑定），適用於裝備、傳奇、換界石、碑牌、巨靈之幣、最後通牒銘文與先祖日誌，方便區分未鑑定傳奇與已鑑定裝備。",
+                "en-US": "Drop conditions now support selecting multiple rarities at once (e.g., Magic and Rare, emitting native Rarity Magic Rare), plus an independent Identified State filter (Any / Unidentified / Identified) for gear, uniques, waystones, tablets, Djinn Barya, Inscribed Ultimatum, and Expedition Logbooks."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "鉴定状态与未鉴定阶级联动",
+                "zh-TW": "鑑定狀態與未鑑定階級聯動",
+                "en-US": "Bidirectional Identified & Unidentified Tier Linkage"
+              },
+              "text": {
+                "zh-CN": "重构「高级匹配条件」布局，实现鉴定状态与未鉴定阶级双向联动：开启「未鉴定阶级」时自动设为「未鉴定」并限定为魔法或稀有装备，切换为「已鉴定」或所选物品不支持时自动关闭并显示提示；「未鉴定阶级」完整支持魔法与稀有装备，且保留显式稀有度设置。",
+                "zh-TW": "重構「進階匹配條件」配置，實現鑑定狀態與未鑑定階級雙向聯動：開啟「未鑑定階級」時自動設為「未鑑定」並限定為魔法或稀有裝備，切換為「已鑑定」或所選物品不支援時自動關閉並顯示提示；「未鑑定階級」完整支援魔法與稀有裝備，且保留顯式稀有度設定。",
+                "en-US": "Redesigned Advanced Match Conditions so Identified State and Unidentified Item Tier stay linked bidirectionally: enabling Unidentified Tier automatically selects Unidentified and restricts rarity to Magic or Rare, while switching to Identified or selecting unsupported items disables it with a clear hint. Unidentified Tier supports both Magic and Rare gear while preserving explicit rarity choices."
+              }
+            }
+          ]
+        },
+        {
+          "title": {
+            "zh-CN": "修复与清理",
+            "zh-TW": "修復與清理",
+            "en-US": "Fixes & Catalog Cleanup"
+          },
+          "items": [
+            {
+              "label": {
+                "zh-CN": "PoE2 1.0.0 物品目录清理",
+                "zh-TW": "PoE2 1.0.0 物品目錄清理",
+                "en-US": "PoE2 1.0.0 Item Catalog Cleanup"
+              },
+              "text": {
+                "zh-CN": "清理 PoE2 1.0.0 中已移除掉落与获取途径的 13 件物品及旧版传奇别名残留，保持物品目录与当前游戏版本一致。",
+                "zh-TW": "清理 PoE2 1.0.0 中已移除掉落與取得途徑的 13 件物品及舊版傳奇別名殘留，保持物品目錄與目前遊戲版本一致。",
+                "en-US": "Retired 13 items whose drops and acquisition paths were removed in PoE2 1.0.0, along with a stale unique alias, keeping the catalog aligned with the current patch."
+              }
+            },
+            {
+              "label": {
+                "zh-CN": "规则列表副标题即时刷新",
+                "zh-TW": "規則清單副標題即時重新整理",
+                "en-US": "Reactive Rule List Subtitles"
+              },
+              "text": {
+                "zh-CN": "规则列表订阅最新规则视图摘要，修改掉落条件后侧栏副标题即时同步更新。",
+                "zh-TW": "規則清單訂閱最新規則檢視摘要，修改掉落條件後側欄副標題即時同步更新。",
+                "en-US": "The rule list now subscribes directly to the latest rule view summary so sidebar subtitles update immediately when drop conditions change."
+              }
+            }
+          ]
+        }
+      ],
+      "note": {
+        "zh-CN": "欢迎加入 QQ 交流群 1139913744 反馈使用问题或分享过滤器方案。",
+        "zh-TW": "歡迎加入 QQ 交流群 1139913744 回饋使用問題或分享過濾器方案。",
+        "en-US": "Feedback and filter scheme sharing are welcome in QQ group 1139913744."
+      }
+    },
+    {
       "id": "release-0.8.0",
       "enabled": true,
       "category": "version",
